@@ -1,0 +1,76 @@
+/* mb_harness.cpp — локальный тест-драйвер аддонов (часть SDK).
+ *
+ * Запуск: mb_harness <addon.so> <tests.txt>
+ * Формат tests.txt — строки, поля через TAB:
+ *     <op>	<args JSON>	<ожидаемая подстрока>
+ * Пустая третья колонка означает «ожидается пустой результат».
+ */
+import mb.plugin;
+import std;
+
+#include <dlfcn.h>
+
+namespace {
+
+void log_cb(mb_ctx_v1*, int level, const char* msg) {
+    std::printf("  [log %d] %s\n", level, msg);
+}
+
+int json_emit_cb(mb_ctx_v1*, const char* json) {
+    std::printf("  [event] %s\n", json);
+    return 0;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    if (argc != 3) {
+        std::cerr << "usage: mb_harness <addon.so> <tests.txt>\n";
+        return 2;
+    }
+
+    void* handle = dlopen(argv[1], RTLD_NOW);
+    if (!handle) { std::cerr << "dlopen: " << dlerror() << "\n"; return 1; }
+    auto* entry = reinterpret_cast<mb_plugin_entry_fn>(dlsym(handle, "mb_plugin_entry"));
+    if (!entry) { std::cerr << "dlsym: " << dlerror() << "\n"; return 1; }
+
+    const mb_plugin_v1* p = entry();
+    std::printf("addon: %s\n", p->manifest_json());
+
+    mb_ctx_v1 ctx{nullptr, log_cb, json_emit_cb, nullptr};
+    p->init(&ctx);
+
+    int passed = 0, failed = 0;
+    std::ifstream in(argv[2]);
+    std::string line;
+    int lineno = 0;
+    while (std::getline(in, line)) {
+        ++lineno;
+        if (line.empty() || line[0] == '#') continue;
+        const auto t1 = line.find('\t');
+        const auto t2 = (t1 == std::string::npos) ? std::string::npos : line.find('\t', t1 + 1);
+        const std::string op = line.substr(0, t1);
+        const std::string args = (t1 == std::string::npos) ? "" : line.substr(t1 + 1, (t2 == std::string::npos ? std::string::npos : t2 - t1 - 1));
+        const std::string expect = (t2 == std::string::npos) ? "" : line.substr(t2 + 1);
+
+        char* out = nullptr;
+        int rc = -1;
+        if (op == "metadata_search") rc = p->ops.metadata_search(&ctx, args.c_str(), &out);
+        else if (op == "import_submit") rc = p->ops.import_submit(&ctx, args.c_str(), &out);
+        else { std::printf("  FAIL line %d: unknown op '%s'\n", lineno, op.c_str()); ++failed; continue; }
+
+        const bool ok = (rc == 0) && ((expect.empty() && !out) || (out && std::strstr(out, expect.c_str())));
+        std::printf("  %s line %d: %s\n", ok ? "PASS" : "FAIL", lineno, op.c_str());
+        if (!ok) {
+            std::printf("    rc=%d out=%s\n", rc, out ? out : "(null)");
+            if (!expect.empty()) std::printf("    expected substring: %s\n", expect.c_str());
+            ++failed;
+        } else ++passed;
+        std::free(out);
+    }
+
+    p->shutdown(&ctx);
+    dlclose(handle);
+    std::printf("%d passed, %d failed\n", passed, failed);
+    return failed == 0 ? 0 : 1;
+}

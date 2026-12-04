@@ -115,8 +115,56 @@ GCC ≥ 15; CMake ≥ 4 при GCC 16 делает это автоматичес
 Сборка аддонов — тем же Nix-тулчейном, что и ядро.
 
 Рабочий пример: [server/plugins/examples/mock/](../server/plugins/examples/mock/README.md) —
-модуль SDK, аддон с `import std;` и хост с `dlopen`; проверен сборкой на GCC 16.2
-(Makefile) и CMake 4.5 (авто-std).
+аддон на `mb.kit` (один класс + точка входа), хост с `dlopen` и декларативные тесты через
+харнесс; проверен сборкой на GCC 16.2 (Makefile) и CMake 4.5 (авто-std).
+
+### DX для авторов аддонов
+
+Цель: человек пишет аддон руками, без LLM и без чтения этого документа целиком.
+
+**Что пишет автор** — ровно один класс и три строки входа:
+
+```cpp
+import mb.kit;   // даёт и ABI (mb.plugin), и std, и базовый класс
+
+class my_addon : public mb::addon {
+public:
+    std::string id() const override { return "org.musicbox.my"; }
+    std::string manifest() const override { return R"({ ... })"; }
+    std::string metadata_search(const std::string& q) override {
+        if (q.find("metal") == std::string::npos) return {};  // пусто = нет результатов
+        log(0, "hit: " + q);
+        return R"({"cards":[ ... ]})";
+    }
+};
+
+extern "C" __attribute__((visibility("default")))
+const mb_plugin_v1* mb_plugin_entry() {
+    return mb::bridge<my_addon>::vtable();
+}
+```
+
+**Что за автора делает SDK** (модуль `mb.kit` в `server/plugins/sdk/`):
+
+- `mb::bridge` строит vtable и точку входа: исключения, вылетевшие из методов, ловятся и
+  превращаются в коды ошибок + лог (границу они не пересекают — правило §4 соблюдено);
+- владение памятью `char**` (malloc/free) — целиком за мостом;
+- `mb.kit` реэкспортирует `std` — `import std;` автору не нужен;
+- помощники `log()/emit()/param()` и конфиг приходят готовыми строками `std::string`.
+
+**Что делает инструментарий** (`server/plugins/mb-addon.sh`):
+
+- `mb-addon new <name>` — генерирует каркас: `src/addon.cpp`, `Makefile` (модули, `std.o` из
+  `bits/std.cc`, SDK из `../sdk`), `tests.txt`, README;
+- `mb-addon build` / `mb-addon test` — сборка и прогон локальных декларативных тестов через
+  харнесс SDK (`sdk/host/mb_harness.cpp`): строки `<op> TAB <args> TAB <ожидаемая подстрока>`.
+
+**Чего автору знать не нужно:** ABI, dlopen, владение памятью, коды ошибок, флаги модулей,
+правило std.o. **Нужно знать:** базовый C++, структуру манифеста (§3) и контент-контракты (§6).
+Для парсинга JSON внутри аддона SDK будет поставлять `nlohmann/json` (header-only, MIT).
+
+Оценка по факту проверки: `mb-addon new` → `build` → `test` даёт зелёный «привет-мир» за
+минуты; дальше автор дописывает только методы своего класса.
 
 ## 5. Жизненный цикл и изоляция
 

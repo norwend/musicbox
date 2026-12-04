@@ -1,15 +1,19 @@
-/* mock_addon.cpp — пример аддона на C++23 с модулями.
+/* mock_addon.cpp — пример аддона на C++23, поверх эргономичного mb.kit.
  *
- * Реализация — обычный потребитель SDK: `import mb.plugin;` + `import std;`.
- * Точка входа — extern "C" (нет стабильного C++ ABI через dlopen, docs/addons.md §4);
- * внутри — обычный C++23.
+ * Весь boilerplate ABI (vtable, extern "C", исключения, владение памятью)
+ * за модулем mb.kit: автор пишет только класс. Единственное, что остаётся
+ * «ручным» — три строки точки входа внизу.
  */
-import mb.plugin;
-import std;
+import mb.kit;
 
 namespace {
 
-constexpr std::string_view kManifest = R"({
+class mock_addon : public mb::addon {
+public:
+    std::string id() const override { return "org.musicbox.example.mock"; }
+
+    std::string manifest() const override {
+        return R"({
   "schema": 1,
   "id": "org.musicbox.example.mock",
   "name": "Mock Source",
@@ -25,8 +29,23 @@ constexpr std::string_view kManifest = R"({
   "runtime": "shared",
   "defaultEnabled": false
 })";
+    }
 
-constexpr std::string_view kCards = R"({
+    std::string metadata_search(const std::string& query_json) override {
+        if (query_json.find("mock") == std::string::npos) return {};   // пусто = нет результатов
+        log(0, "mock: metadata_search hit");
+        return std::string(kCards);
+    }
+
+    std::string import_submit(const std::string& params_json) override {
+        (void)params_json;
+        const std::string url = param("url");                          // параметры job от ядра
+        if (!url.empty()) emit(std::string(R"({"event":"import.start","url":")") + url + "\"}");
+        return std::string(kCards);
+    }
+
+private:
+    static constexpr std::string_view kCards = R"({
   "cards": [
     {
       "id": "mock-album-1",
@@ -40,64 +59,13 @@ constexpr std::string_view kCards = R"({
     }
   ]
 })";
-
-char* dup_string(std::string_view s) {
-    auto* p = static_cast<char*>(std::malloc(s.size() + 1));
-    if (p) std::memcpy(p, s.data(), s.size() + 1);
-    return p;
-}
-
-mb_ctx_v1* g_ctx = nullptr;   /* контекст ядра — для log/json_emit в операциях */
-
-const char* manifest_json() { return kManifest.data(); }
-
-int metadata_search(mb_ctx_v1* ctx, const char* query_json, char** out_json) {
-    (void)ctx;
-    if (!query_json || !out_json) return -1;
-    if (std::string_view(query_json).find("mock") == std::string_view::npos) {
-        *out_json = nullptr;  /* пустой результат — штатная ситуация */
-        return 0;
-    }
-    if (g_ctx && g_ctx->log) g_ctx->log(g_ctx, 0, "mock: metadata_search hit");
-    *out_json = dup_string(kCards);
-    return *out_json ? 0 : -2;
-}
-
-int import_submit(mb_ctx_v1* ctx, const char* params_json, char** out_json) {
-    (void)params_json;
-    if (!out_json) return -1;
-    if (ctx && ctx->get_param) {
-        const char* url = ctx->get_param(ctx, "url");  /* параметры job от ядра */
-        if (url) {
-            const std::string payload = std::string(R"({"event":"import.start","url":")") + url + "\"}";
-            if (ctx->json_emit) ctx->json_emit(ctx, payload.c_str());
-        }
-    }
-    *out_json = dup_string(kCards);
-    return *out_json ? 0 : -2;
-}
-
-int init(mb_ctx_v1* ctx) {
-    g_ctx = ctx;
-    return 0;
-}
-
-int configure(mb_ctx_v1* ctx, const char* json) {
-    (void)json;
-    if (ctx && ctx->log) ctx->log(ctx, 0, "mock: configure() called");
-    return 0;
-}
-
-void shutdown(mb_ctx_v1* ctx) {
-    if (ctx && ctx->log) ctx->log(ctx, 0, "mock: shutdown()");
-}
+};
 
 }  // namespace
 
-/* --- точка входа: ровно то, что ждёт загрузчик ядра --- */
+/* --- точка входа: единственный ручной boilerplate --- */
 
-extern "C" __attribute__((visibility("default"))) const mb_plugin_v1* mb_plugin_entry(void) {
-    static const mb_plugin_v1 vtable{manifest_json, init, configure, shutdown,
-                                     {metadata_search, import_submit}};
-    return &vtable;
+extern "C" __attribute__((visibility("default")))
+const mb_plugin_v1* mb_plugin_entry() {
+    return mb::bridge<mock_addon>::vtable();
 }

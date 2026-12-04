@@ -1,0 +1,5 @@
+# Формат: <op>	<args JSON>	<ожидаемая подстрока>
+# Пустая третья колонка = ожидается пустой результат.
+metadata_search	{"query":"mock rock"}	Mock Album
+metadata_search	{"query":"jazz"}	
+import_submit	{"url":"https://example.invalid/album"}	mock-album-1
