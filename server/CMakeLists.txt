@@ -1,0 +1,44 @@
+cmake_minimum_required(VERSION 3.28)
+project(musicbox_server LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# GCC требует явного -fmodules.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(-fmodules)
+endif()
+
+add_compile_options(-Wall -Wextra)
+
+# Boost/Beast — header-only; SQLite3/TagLib — через pkg-config (nix-окружение
+# выставляет PKG_CONFIG_PATH и BOOST_ROOT).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
+pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
+
+find_path(BOOST_INCLUDE_DIR boost/beast.hpp HINTS "$ENV{BOOST_ROOT}/include" REQUIRED)
+find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
+
+add_library(mb_modules OBJECT)
+target_sources(mb_modules
+  PUBLIC
+    FILE_SET CXX_MODULES FILES
+      src/mb.core.cppm
+      src/mb.db.cppm
+      src/mb.library.cppm
+      src/mb.http.cppm
+)
+target_sources(mb_modules PRIVATE src/mb.http_impl.cpp)
+target_include_directories(mb_modules PUBLIC
+  "${BOOST_INCLUDE_DIR}"
+  "${NLOHMANN_INCLUDE_DIR}"
+)
+target_link_libraries(mb_modules PUBLIC
+  PkgConfig::SQLITE3
+  PkgConfig::TAGLIB
+)
+
+add_executable(musicbox-server src/main.cpp)
+target_link_libraries(musicbox-server PRIVATE mb_modules)

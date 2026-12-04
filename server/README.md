@@ -1,0 +1,43 @@
+# musicbox-server
+
+Серверное ядро MusicBox (фаза 1 роадмапа): скан библиотеки (TagLib), SQLite,
+REST API и Range-стриминг.
+
+## Сборка
+
+```sh
+nix develop path:$PWD/infra#server -c bash -c \
+  'cmake -S server -B build/server -G Ninja && cmake --build build/server'
+```
+
+Требования вне nix: GCC ≥ 15 (или Clang ≥ 19 + libc++), CMake ≥ 3.28, Boost.Beast,
+SQLite3, TagLib, nlohmann/json.
+
+## Запуск
+
+```sh
+scripts/make-fixtures.sh                     # тестовые файлы (ffmpeg)
+./build/server/musicbox-server \
+  --library tests/fixtures/music \
+  --data build/test-data \
+  --port 18080
+```
+
+Токен по умолчанию — `musicbox-dev` (`--no-auth` отключает авторизацию для dev).
+
+## API (фаза 1)
+
+| Метод | Путь | Описание |
+|---|---|---|
+| GET | `/api/v1/healthz` | живость (без авторизации) |
+| GET | `/api/v1/library/albums?sort=year|artist|title|added` | альбомы |
+| GET | `/api/v1/library/albums/{id}` | альбом с треками |
+| GET | `/api/v1/library/artists` | исполнители |
+| GET | `/api/v1/search?q=` | поиск (title/artist/album) |
+| GET | `/api/v1/tracks/{id}/stream` | аудио; обязателен `Range` (206) |
+| POST | `/api/v1/library/scan` | пересканировать корни |
+
+Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.
+
+Проект документации: [../docs/architecture.md](../docs/architecture.md),
+[../docs/api/openapi.yaml](../docs/api/openapi.yaml), [../docs/roadmap.md](../docs/roadmap.md).

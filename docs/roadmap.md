@@ -20,6 +20,14 @@
 HLS-лесенка, многопользовательность, ListenBrainz, `bridge.matrix`, интеграционные тесты против
 локального Funkwhale.
 
+## Статус реализации
+
+- **Фаза 1 (в работе):** сервер-ядро готово — C++23-модули (`mb.core/mb.db/mb.library/mb.http`),
+  скан библиотеки (TagLib: FLAC/MP3/WAV/…), SQLite-индекс, REST API (альбомы/артисты/поиск/скан),
+  Range-стриминг (206 + `Content-Range`), bearer-авторизация, nix dev-shell (`infra/flake.nix`),
+  тестовые фикстуры (`scripts/make-fixtures.sh`). См. [server/README.md](../server/README.md).
+  Дальше по фазе: `mbcore` (C++-ядро клиента) и SwiftUI-каркас.
+
 ## Зависимости
 
 Фаза 2 зависит от 1 (конвейер импорта); 3 — от 1–2 (модель users, шина событий, GC поверх

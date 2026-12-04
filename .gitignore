@@ -35,3 +35,8 @@ xcuserdata/
 .vscode/
 *.swp
 gcm.cache/
+
+# Generated test data
+tests/fixtures/music/
+build/test-data/
+build/server.log
