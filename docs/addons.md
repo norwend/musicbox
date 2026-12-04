@@ -109,6 +109,10 @@ ABI, а у модулей — ABI-истории через границы share
 `import std;` на тулчейне сервера ([ADR-0001](decisions/0001-cpp23-modules.md)). Сборка аддонов —
 тем же Nix-тулчейном, что и ядро.
 
+Рабочий пример: [server/plugins/examples/mock/](../server/plugins/examples/mock/README.md) —
+C-ABI заголовок, модульный фасад, аддон с `import` и хост с `dlopen`; проверен сборкой на
+GCC 16.2 и CMake 4.5.
+
 ## 5. Жизненный цикл и изоляция
 
 - Загрузка: `plugins/*.so`, dlopen, проверка `mb_plugin_entry` и `abi`.
