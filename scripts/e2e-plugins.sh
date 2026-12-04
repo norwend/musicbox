@@ -53,6 +53,20 @@ stop() {
 }
 trap stop EXIT
 
+# Ожидает завершения задачи; печатает финальный JSON, возвращает 0 (done) / 1 (failed|timeout).
+poll_job() {
+    local id="$1" label="$2" state=""
+    for _ in $(seq 1 200); do
+        state=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/$id")
+        case "$state" in
+            *'"status":"done"'*) echo "$state"; return 0 ;;
+            *'"status":"failed"'*) echo "$state"; echo "FAIL: $label failed"; return 1 ;;
+        esac
+        sleep 0.1
+    done
+    echo "FAIL: $label timed out"; return 1
+}
+
 rm -rf "$DATA"
 TOKEN="Authorization: Bearer musicbox-dev"
 
@@ -91,17 +105,7 @@ JOB=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
 echo "$JOB"
 JOB_ID=$(printf '%s' "$JOB" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 [ -n "$JOB_ID" ] || { echo "FAIL: no job id"; exit 1; }
-
-STATE=""
-for _ in $(seq 1 100); do
-    STATE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/$JOB_ID")
-    case "$STATE" in
-        *'"status":"done"'*) break ;;
-        *'"status":"failed"'*) echo "$STATE"; echo "FAIL: job failed"; exit 1 ;;
-    esac
-    sleep 0.1
-done
-echo "$STATE"
+STATE=$(poll_job "$JOB_ID" "import") || exit 1
 case "$STATE" in
     *'mock-album-1'*) ;;
     *) echo "FAIL: job result"; exit 1 ;;
@@ -116,17 +120,7 @@ FJOB=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
 echo "$FJOB"
 FJOB_ID=$(printf '%s' "$FJOB" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 [ -n "$FJOB_ID" ] || { echo "FAIL: no fixtures job id"; exit 1; }
-
-FSTATE=""
-for _ in $(seq 1 100); do
-    FSTATE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/$FJOB_ID")
-    case "$FSTATE" in
-        *'"status":"done"'*) break ;;
-        *'"status":"failed"'*) echo "$FSTATE"; echo "FAIL: fixtures job failed"; exit 1 ;;
-    esac
-    sleep 0.1
-done
-echo "$FSTATE"
+FSTATE=$(poll_job "$FJOB_ID" "fixtures") || exit 1
 case "$FSTATE" in
     *'"imported":1'*) ;;
     *) echo "FAIL: staging import did not add a track"; exit 1 ;;
@@ -142,17 +136,7 @@ EJOB=$(curl -s -X POST -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/enric
 echo "$EJOB"
 EJOB_ID=$(printf '%s' "$EJOB" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 [ -n "$EJOB_ID" ] || { echo "FAIL: no enrich job id"; exit 1; }
-
-ESTATE=""
-for _ in $(seq 1 100); do
-    ESTATE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/$EJOB_ID")
-    case "$ESTATE" in
-        *'"status":"done"'*) break ;;
-        *'"status":"failed"'*) echo "$ESTATE"; echo "FAIL: enrich job failed"; exit 1 ;;
-    esac
-    sleep 0.1
-done
-echo "$ESTATE"
+ESTATE=$(poll_job "$EJOB_ID" "enrich") || exit 1
 case "$ESTATE" in
     *'stub-mbid-1'*) ;;
     *) echo "FAIL: enrich candidates missing stub recording"; exit 1 ;;

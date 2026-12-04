@@ -4,7 +4,9 @@ info:
   version: 1.0.0
   description: |
     REST API персонального музыкального сервера MusicBox.
-    Фаза 1 — всё, кроме помеченных `x-phase: 3` (федерация).
+    Это целевой контракт; реализованное подмножество — в server/README.md и в
+    docs/roadmap.md («Статус реализации»). Фаза 1 — всё, кроме помеченных `x-phase: 3`
+    (федерация).
     Авторизация: `Authorization: Bearer <token>` (кроме federation-эндпоинтов — HTTP Signatures).
     Ошибки: RFC 7807 `application/problem+json`. Пагинация: курсорная (`cursor`, `limit`, `next_cursor`).
 servers:

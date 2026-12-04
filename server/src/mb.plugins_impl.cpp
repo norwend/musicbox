@@ -109,6 +109,23 @@ struct Mb::PluginHost::Impl {
         if (p.initialized && p.vtable->shutdown) p.vtable->shutdown(&p.ctx);
         p.initialized = false;
     }
+
+    // Общий вызов операции ABI: проверка enabled/наличия op + перехват ошибок.
+    std::expected<std::string, std::string> runOp(Loaded* p, const char* op_name,
+                                                  int (*op)(MbCtxV1*, const char*, char**),
+                                                  const std::string& input) {
+        if (!p->info.enabled) return std::unexpected("provider disabled: " + p->info.id);
+        if (!op) return std::unexpected(std::string("provider has no ") + op_name);
+        char* out = nullptr;
+        const int rc = op(&p->ctx, input.c_str(), &out);
+        if (rc != 0 || !out) {
+            if (out) std::free(out);
+            return std::unexpected(std::string("provider error (rc=") + std::to_string(rc) + ")");
+        }
+        std::string result(out);
+        std::free(out);
+        return result;
+    }
 };
 
 Mb::PluginHost::PluginHost(Db& database, std::filesystem::path dir)
@@ -175,18 +192,7 @@ std::expected<std::string, std::string> Mb::PluginHost::metadataSearch(
     std::lock_guard lock(impl_->mu);
     Impl::Loaded* p = impl_->find(id);
     if (!p) return std::unexpected("provider not found: " + id);
-    if (!p->info.enabled) return std::unexpected("provider disabled: " + id);
-    if (!p->vtable->ops.metadataSearch) return std::unexpected("provider has no metadataSearch");
-
-    char* out = nullptr;
-    const int rc = p->vtable->ops.metadataSearch(&p->ctx, query_json.c_str(), &out);
-    if (rc != 0 || !out) {
-        if (out) std::free(out);
-        return std::unexpected("provider error (rc=" + std::to_string(rc) + ")");
-    }
-    std::string result(out);
-    std::free(out);
-    return result;
+    return impl_->runOp(p, "metadataSearch", p->vtable->ops.metadataSearch, query_json);
 }
 
 std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
@@ -194,16 +200,5 @@ std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
     std::lock_guard lock(impl_->mu);
     Impl::Loaded* p = impl_->find(id);
     if (!p) return std::unexpected("provider not found: " + id);
-    if (!p->info.enabled) return std::unexpected("provider disabled: " + id);
-    if (!p->vtable->ops.importSubmit) return std::unexpected("provider has no importSubmit");
-
-    char* out = nullptr;
-    const int rc = p->vtable->ops.importSubmit(&p->ctx, params_json.c_str(), &out);
-    if (rc != 0 || !out) {
-        if (out) std::free(out);
-        return std::unexpected("provider error (rc=" + std::to_string(rc) + ")");
-    }
-    std::string result(out);
-    std::free(out);
-    return result;
+    return impl_->runOp(p, "importSubmit", p->vtable->ops.importSubmit, params_json);
 }

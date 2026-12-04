@@ -100,6 +100,27 @@ bool authorized(const Mb::Config& cfg, const http::request<http::string_body>& r
     return std::string(it->value()) == "Bearer " + cfg.token;
 }
 
+// Разбирает :id из пути; при неудаче шлёт 400 и возвращает nullopt.
+std::optional<std::int64_t> pathId(tcp::socket& sock, const http::request<http::string_body>& req,
+                                   const std::string& value) {
+    try {
+        return std::stoll(value);
+    } catch (const std::exception&) {
+        sendError(sock, req, http::status::bad_request, "bad id");
+        return std::nullopt;
+    }
+}
+
+// Разбирает JSON-тело; при неудаче шлёт 400 и возвращает nullopt.
+std::optional<json> parseBody(tcp::socket& sock, const http::request<http::string_body>& req) {
+    try {
+        return json::parse(req.body());
+    } catch (const std::exception&) {
+        sendError(sock, req, http::status::bad_request, "bad json body");
+        return std::nullopt;
+    }
+}
+
 json albumJson(const Mb::AlbumRow& a) {
     return makeObject({{"id", a.id}, {"title", a.title}, {"artist", a.artist},
                         {"year", a.year}, {"genre", a.genre}, {"track_count", a.track_count},
@@ -269,14 +290,13 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
             return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
         }
         if (seg.size() == 5 && seg[3] == "albums" && req.method() == http::verb::get) {
-            std::int64_t id = 0;
-            try { id = std::stoll(seg[4]); }
-            catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad album id"); }
-            auto album = database.album(id);
+            const auto id = pathId(sock, req, seg[4]);
+            if (!id) return;
+            auto album = database.album(*id);
             if (!album) return sendError(sock, req, http::status::not_found, "album not found");
             json j = albumJson(*album);
             json tracks = json::array();
-            for (const auto& t : database.tracksOfAlbum(id)) tracks.push_back(trackJson(t));
+            for (const auto& t : database.tracksOfAlbum(*id)) tracks.push_back(trackJson(t));
             j["tracks"] = tracks;
             return sendJson(sock, req, http::status::ok, j);
         }
@@ -303,20 +323,18 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     }
 
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "stream" && req.method() == http::verb::get) {
-        std::int64_t id = 0;
-        try { id = std::stoll(seg[3]); }
-        catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad track id"); }
-        return streamTrack(sock, req, id, database);
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        return streamTrack(sock, req, *id, database);
     }
 
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "enrich" &&
         req.method() == http::verb::post) {
-        std::int64_t id = 0;
-        try { id = std::stoll(seg[3]); }
-        catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad track id"); }
-        const auto track = database.track(id);
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto track = database.track(*id);
         if (!track) return sendError(sock, req, http::status::not_found, "track not found");
-        const std::string job_id = jobs.create("enrich:track:" + std::to_string(id));
+        const std::string job_id = jobs.create("enrich:track:" + std::to_string(*id));
         std::thread([job_id, song = *track, &jobs, base = cfg.musicbrainz_url]() {
             jobs.markRunning(job_id);
             try {
@@ -344,13 +362,12 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
     }
     if (seg.size() == 4 && seg[2] == "providers" && req.method() == http::verb::patch) {
-        json body;
-        try { body = json::parse(req.body()); }
-        catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad json body"); }
-        if (!body.contains("enabled") || !body["enabled"].is_boolean()) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!body->contains("enabled") || !(*body)["enabled"].is_boolean()) {
             return sendError(sock, req, http::status::bad_request, "enabled (bool) is required");
         }
-        if (!plugins.setEnabled(seg[3], body["enabled"].get<bool>())) {
+        if (!plugins.setEnabled(seg[3], (*body)["enabled"].get<bool>())) {
             return sendError(sock, req, http::status::not_found, "provider not found");
         }
         const auto info = plugins.get(seg[3]);
@@ -359,10 +376,9 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     }
     if (seg.size() == 5 && seg[2] == "providers" && seg[4] == "search" &&
         req.method() == http::verb::post) {
-        json body;
-        try { body = json::parse(req.body()); }
-        catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad json body"); }
-        const std::string query = body.value("query", "");
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        const std::string query = body->value("query", "");
         if (query.empty()) return sendError(sock, req, http::status::bad_request, "query is required");
         auto result = plugins.metadataSearch(seg[3], makeObject({{"query", query}}).dump());
         if (!result) return sendError(sock, req, http::status::bad_gateway, result.error());
@@ -374,15 +390,14 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     }
 
     if (seg.size() == 3 && seg[2] == "import" && req.method() == http::verb::post) {
-        json body;
-        try { body = json::parse(req.body()); }
-        catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad json body"); }
-        const std::string source = body.value("source", "");
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        const std::string source = body->value("source", "");
         if (source.empty()) return sendError(sock, req, http::status::bad_request, "source is required");
         const auto info = plugins.get(source);
         if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
         if (!info->enabled) return sendError(sock, req, http::status::conflict, "provider disabled");
-        json params_json = body.contains("params") ? body["params"] : json::object();
+        json params_json = body->contains("params") ? (*body)["params"] : json::object();
         params_json["staging_dir"] = cfg.staging_dir.string();  // аддон скачивает сюда файлы
         const std::string params = params_json.dump();
         const std::string job_id = jobs.create("import:" + source);
