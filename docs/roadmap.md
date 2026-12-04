@@ -77,6 +77,11 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   отдаёт `cover_url` (`/api/v1/artwork/{album_id}`); миграция схемы (ALTER TABLE) для старых БД.
   E2E: stub CAA → обложка скачана, `/artwork/1` отдаёт 200, `cover_url` в альбоме.
   Далее: тексты LRCLIB, `GET /packs`, персистентность job, WS-события.
+- **Тексты и клиентские паки (инкремент 11):** `mb.lyrics` — клиент LRCLIB
+  (`--lrclib-url`), `GET /tracks/{id}/lyrics` → `{plain, synced (LRC), source}`;
+  `GET /packs` — манифесты паков из `--packs` (для iOS: шейдер-паки/темы).
+  Юнит-тест разбора LRCLIB + E2E через stub (синхронные строки и список паков).
+  Далее: персистентность job, WS-события, last.fm-аддон, федерация (фаза 3).
 
 ## Зависимости
 

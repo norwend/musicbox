@@ -36,6 +36,7 @@ target_sources(mb_modules
       src/mb.jobs.cppm
       src/mb.net.cppm
       src/mb.enrich.cppm
+      src/mb.lyrics.cppm
       plugins/sdk/mb.plugin.cppm
 )
 target_sources(mb_modules PRIVATE
@@ -43,6 +44,7 @@ target_sources(mb_modules PRIVATE
   src/mb.plugins_impl.cpp
   src/mb.net_impl.cpp
   src/mb.enrich_impl.cpp
+  src/mb.lyrics_impl.cpp
 )
 target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS} OpenSSL::SSL OpenSSL::Crypto)
 target_include_directories(mb_modules PUBLIC
@@ -61,3 +63,6 @@ enable_testing()
 add_executable(mb-enrich-tests tests/test_enrich.cpp)
 target_link_libraries(mb-enrich-tests PRIVATE mb_modules)
 add_test(NAME mb-enrich-tests COMMAND mb-enrich-tests)
+add_executable(mb-lyrics-tests tests/test_lyrics.cpp)
+target_link_libraries(mb-lyrics-tests PRIVATE mb_modules)
+add_test(NAME mb-lyrics-tests COMMAND mb-lyrics-tests)

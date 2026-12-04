@@ -19,11 +19,18 @@ cp server/plugins/examples/fixtures/build/libfixtures_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 
-echo "== MusicBrainz stub"
-mkdir -p build/mb-stub/ws/2/recording build/mb-stub/release/rel-mbid-1
+echo "== stubs (MusicBrainz, CAA, LRCLIB) и клиентский пак"
+mkdir -p build/mb-stub/ws/2/recording build/mb-stub/release/rel-mbid-1 build/mb-stub/api/search
 printf "\xff\xd8\xff\xe0stub-cover-bytes" > build/mb-stub/release/rel-mbid-1/front-500
 cat > build/mb-stub/ws/2/recording/index.html <<'JSON'
 {"recordings":[{"id":"stub-mbid-1","title":"Alpha (stub)","score":100,"artist-credit":[{"name":"Test Artist"}],"releases":[{"id":"rel-mbid-1","title":"Test Album","date":"2020-05-01"}]}]}
+JSON
+cat > build/mb-stub/api/search/index.html <<'JSON'
+[{"id":1,"trackName":"Alpha","artistName":"Test Artist","plainLyrics":"first line\nsecond line","syncedLyrics":"[00:01.00]first line\n[00:05.00]second line"}]
+JSON
+mkdir -p build/packs/shaders-default
+cat > build/packs/shaders-default/manifest.json <<'JSON'
+{"id":"shaders-default","name":"Default shaders","kind":"shaders","version":"1.0.0"}
 JSON
 python3 -m http.server "$MB_PORT" --directory build/mb-stub > build/mb-stub.log 2>&1 &
 STUB_PID=$!
@@ -33,7 +40,8 @@ start() {
     ./build/server/musicbox-server --library tests/fixtures/music --data "$DATA" \
         --plugins build/plugins --port "$PORT" \
         --musicbrainz-url "http://127.0.0.1:$MB_PORT" \
-        --coverart-url "http://127.0.0.1:$MB_PORT" > "$LOG" 2>&1 &
+        --coverart-url "http://127.0.0.1:$MB_PORT" \
+        --lrclib-url "http://127.0.0.1:$MB_PORT" --packs build/packs > "$LOG" 2>&1 &
     SERVER_PID=$!
     for _ in $(seq 1 100); do
         curl -sf "http://127.0.0.1:$PORT/api/v1/healthz" >/dev/null && return 0
@@ -153,6 +161,26 @@ ALBUM_COVER=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/
 case "$ALBUM_COVER" in
     *'"cover_url":"/api/v1/artwork/1"'*) ;;
     *) echo "$ALBUM_COVER"; echo "FAIL: album cover_url"; exit 1 ;;
+esac
+
+echo "== lyrics (LRCLIB stub)"
+LYRICS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/lyrics")
+echo "$LYRICS"
+case "$LYRICS" in
+    *'[00:01.00]first line'*) ;;
+    *) echo "FAIL: synced lyrics"; exit 1 ;;
+esac
+case "$LYRICS" in
+    *'"source":"lrclib"'*) ;;
+    *) echo "FAIL: lyrics source"; exit 1 ;;
+esac
+
+echo "== packs"
+PACKS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/packs")
+echo "$PACKS"
+case "$PACKS" in
+    *'"shaders-default"'*) ;;
+    *) echo "FAIL: packs list"; exit 1 ;;
 esac
 
 echo "== addon network via ABI httpGet"

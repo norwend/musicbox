@@ -15,8 +15,10 @@ struct Config {
     std::filesystem::path staging_dir;  // пусто → data_dir/staging
     std::vector<std::filesystem::path> library_roots{"library"};
     std::filesystem::path plugins_dir{"plugins"};
+    std::filesystem::path packs_dir;  // пусто → data/packs
     std::string musicbrainz_url{"https://musicbrainz.org"};
     std::string coverart_url{"https://coverartarchive.org"};
+    std::string lrclib_url{"https://lrclib.net"};
     bool auth_required = true;
 };
 
@@ -39,6 +41,8 @@ void printUsage(const char* argv0) {
         << "  --staging DIR      каталог импорта (default data/staging)\n"
         << "  --musicbrainz-url  базовый URL MusicBrainz (default https://musicbrainz.org)\n"
         << "  --coverart-url     базовый URL Cover Art Archive (default https://coverartarchive.org)\n"
+        << "  --lrclib-url       базовый URL LRCLIB (default https://lrclib.net)\n"
+        << "  --packs DIR        каталог клиентских паков (default data/packs)\n"
         << "  --token TOKEN      bearer-токен (default musicbox-dev)\n"
         << "  --no-auth          отключить авторизацию (только для dev)\n";
 }
@@ -60,6 +64,8 @@ Config parseArgs(int argc, char** argv) {
         else if (arg == "--staging") cfg.staging_dir = next("--staging");
         else if (arg == "--musicbrainz-url") cfg.musicbrainz_url = next("--musicbrainz-url");
         else if (arg == "--coverart-url") cfg.coverart_url = next("--coverart-url");
+        else if (arg == "--lrclib-url") cfg.lrclib_url = next("--lrclib-url");
+        else if (arg == "--packs") cfg.packs_dir = next("--packs");
         else if (arg == "--token") cfg.token = next("--token");
         else if (arg == "--no-auth") cfg.auth_required = false;
         else if (arg == "--help" || arg == "-h") { printUsage(argv[0]); std::exit(0); }

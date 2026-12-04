@@ -29,7 +29,9 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 `--plugins DIR` — каталог аддонов (`.so`, ABI `mb.plugin`); `--staging DIR` — каталог импорта
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует).
 `--musicbrainz-url` — базовый URL MusicBrainz (default https://musicbrainz.org; для тестов — локальный stub);
-`--coverart-url` — базовый URL Cover Art Archive (default https://coverartarchive.org).
+`--coverart-url` — базовый URL Cover Art Archive (default https://coverartarchive.org);
+`--lrclib-url` — базовый URL LRCLIB (default https://lrclib.net);
+`--packs DIR` — каталог клиентских паков (default `data/packs`).
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
 
@@ -50,6 +52,8 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | POST | `/api/v1/import` | импорт: `{"source","params"}` → job (202) |
 | GET | `/api/v1/jobs/{id}` | статус/результат задачи |
 | GET | `/api/v1/artwork/{album_id}` | обложка альбома (JPEG, после обогащения) |
+| GET | `/api/v1/tracks/{id}/lyrics` | тексты (plain + synced LRC) из LRCLIB |
+| GET | `/api/v1/packs` | клиентские паки (манифесты из `--packs`) |
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.

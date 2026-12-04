@@ -20,6 +20,7 @@ import mb.library;
 import mb.plugins;
 import mb.jobs;
 import mb.enrich;
+import mb.lyrics;
 
 namespace {
 
@@ -356,6 +357,26 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         return sendBytes(sock, req, "image/jpeg", bytes);
     }
 
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "lyrics" && req.method() == http::verb::get) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto track = database.track(*id);
+        if (!track) return sendError(sock, req, http::status::not_found, "track not found");
+        try {
+            const auto lyrics = Mb::fetchLyrics(cfg.lrclib_url, track->artist, track->title,
+                                                track->album);
+            if (!lyrics) return sendError(sock, req, http::status::not_found, "lyrics not found");
+            return sendJson(sock, req, http::status::ok,
+                            makeObject({{"plain", lyrics->plain.empty() ? json(nullptr)
+                                                                       : json(lyrics->plain)},
+                                        {"synced", lyrics->synced.empty() ? json(nullptr)
+                                                                          : json(lyrics->synced)},
+                                        {"source", lyrics->source}}));
+        } catch (const std::exception& e) {
+            return sendError(sock, req, http::status::bad_gateway, e.what());
+        }
+    }
+
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "enrich" &&
         req.method() == http::verb::post) {
         const auto id = pathId(sock, req, seg[3]);
@@ -462,6 +483,27 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         } catch (const std::exception&) {
             return sendJson(sock, req, http::status::ok, makeObject({{"raw", *result}}));
         }
+    }
+
+    if (seg.size() == 3 && seg[2] == "packs" && req.method() == http::verb::get) {
+        json items = json::array();
+        std::error_code ec;
+        if (std::filesystem::is_directory(cfg.packs_dir, ec)) {
+            for (const auto& entry : std::filesystem::directory_iterator(cfg.packs_dir, ec)) {
+                if (!entry.is_directory(ec)) continue;
+                const auto manifest_path = entry.path() / "manifest.json";
+                if (!std::filesystem::exists(manifest_path, ec)) continue;
+                std::ifstream manifest_stream(manifest_path);
+                try {
+                    json manifest = json::parse(manifest_stream);
+                    manifest["dir"] = entry.path().filename().string();
+                    items.push_back(manifest);
+                } catch (const std::exception&) {
+                    // битый манифест пропускаем
+                }
+            }
+        }
+        return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
     }
 
     if (seg.size() == 3 && seg[2] == "import" && req.method() == http::verb::post) {
