@@ -402,9 +402,15 @@ void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body
     const auto key_id = Mb::signatureKeyId(signature);
     if (!key_id) return sendError(sock, req, http::status::unauthorized, "signature keyId missing");
 
+    if (!Mb::isDateFresh(std::string(date_header->value()))) {
+        return sendError(sock, req, http::status::unauthorized, "stale or malformed Date");
+    }
+
     std::string public_pem;
+    std::string actor_inbox;
     if (key_id->rfind(cfg.public_url + "/federation/actors/", 0) == 0) {
         public_pem = cfg.federation_public_key_pem;  // наш актор: локальный ключ
+        actor_inbox = cfg.public_url + "/federation/actors/" + cfg.actor_name + "/inbox";
     } else {
         // Внешний актор: фетчим его документ и берём publicKey.publicKeyPem.
         const auto hash = key_id->find('#');
@@ -421,6 +427,9 @@ void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body
                 return sendError(sock, req, http::status::unauthorized, "actor has no publicKey");
             }
             public_pem = document["publicKey"]["publicKeyPem"].get<std::string>();
+            if (document.contains("inbox") && document["inbox"].is_string()) {
+                actor_inbox = document["inbox"].get<std::string>();
+            }
         } catch (const std::exception& e) {
             return sendError(sock, req, http::status::unauthorized,
                              std::string("actor fetch failed: ") + e.what());
@@ -445,11 +454,49 @@ void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body
     if (id.empty() || type.empty() || actor.empty()) {
         return sendError(sock, req, http::status::bad_request, "activity needs id/type/actor");
     }
+    // Подпись должна принадлежать актору активности (иначе любой мог бы действовать от чужого имени).
+    const auto key_hash = key_id->find('#');
+    const std::string signer_actor =
+        key_hash == std::string::npos ? *key_id : key_id->substr(0, key_hash);
+    if (actor != signer_actor) {
+        return sendError(sock, req, http::status::forbidden,
+                         "activity actor does not match signature key");
+    }
     if (database.hasActivity(id)) {
         return sendJson(sock, req, http::status::ok, makeObject({{"status", "duplicate"}}));
     }
-    database.saveActivity(id, type, actor, req.body());
-    if (type == "Follow") database.addFollower(actor, false);  // allowlist: одобрение вручную
+    database.saveActivity(id, type, actor, req.body(), "in");
+
+    if (type == "Follow") {
+        // allowlist: одобрение вручную; Accept доставляем лучшим усилием.
+        database.addFollower(actor, actor_inbox, false);
+        if (!actor_inbox.empty()) {
+            const Mb::FederationIdentity identity{cfg.federation_private_key_pem,
+                                                  cfg.federation_public_key_pem};
+            const std::string key_id =
+                cfg.public_url + "/federation/actors/" + cfg.actor_name + "#main-key";
+            json accept;
+            accept["@context"] = "https://www.w3.org/ns/activitystreams";
+            accept["id"] = cfg.public_url + "/federation/activities/accept-" +
+                           std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
+            accept["type"] = "Accept";
+            accept["actor"] = cfg.public_url + "/federation/actors/" + cfg.actor_name;
+            accept["object"] = activity;
+            const std::string payload = accept.dump();
+            database.saveActivity(accept["id"].get<std::string>(), "Accept",
+                                  accept["actor"].get<std::string>(), payload, "out");
+            std::thread([identity, key_id, inbox = actor_inbox, payload]() {
+                for (int attempt = 0; attempt < 3; ++attempt) {
+                    std::string error;
+                    if (Mb::deliverActivity(identity, key_id, inbox, payload, &error)) return;
+                    std::cerr << "[federation] Accept delivery attempt " << attempt + 1
+                              << " failed: " << error << '\n';
+                }
+            }).detach();
+        }
+    } else if (type == "Undo") {
+        database.removeFollower(actor);
+    }
     return sendJson(sock, req, http::status::accepted,
                     makeObject({{"status", "accepted"}, {"type", type}}));
 }
@@ -489,6 +536,29 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
                 return sendError(sock, req, http::status::not_found, "unknown actor");
             }
             return handleInboxRequest(sock, req, cfg, database);
+        }
+        if (seg.size() == 4 && seg[0] == "federation" && seg[1] == "actors" && seg[3] == "outbox" &&
+            req.method() == http::verb::get) {
+            if (seg[2] != cfg.actor_name) {
+                return sendError(sock, req, http::status::not_found, "unknown actor");
+            }
+            json items = json::array();
+            for (const auto& payload : database.activityPayloads("out")) {
+                try {
+                    items.push_back(json::parse(payload));
+                } catch (const std::exception&) {
+                    // битую полезную нагрузку пропускаем
+                }
+            }
+            json document;
+            document["@context"] = "https://www.w3.org/ns/activitystreams";
+            document["id"] = federation.public_url + "/federation/actors/" + cfg.actor_name +
+                             "/outbox";
+            document["type"] = "OrderedCollection";
+            document["totalItems"] = items.size();
+            document["orderedItems"] = items;
+            return sendTypedJson(sock, req, http::status::ok, "application/activity+json",
+                                 document.dump());
         }
         if (seg.size() == 4 && seg[0] == "federation" && seg[1] == "actors" && seg[3] == "followers" &&
             req.method() == http::verb::get) {
@@ -710,6 +780,50 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
         return sendJson(sock, req, http::status::ok, providerJson(*info));
     }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "publish" &&
+        req.method() == http::verb::post) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        const std::string type = body->value("type", "");
+        if (type != "Listen" && type != "Like") {
+            return sendError(sock, req, http::status::bad_request, "type must be Listen or Like");
+        }
+        if (!cfg.federation_enabled) {
+            return sendError(sock, req, http::status::conflict, "federation is disabled");
+        }
+        const std::string actor_url =
+            cfg.public_url + "/federation/actors/" + cfg.actor_name;
+        const std::string id = cfg.public_url + "/federation/activities/" +
+                               std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
+        json activity;
+        activity["@context"] = "https://www.w3.org/ns/activitystreams";
+        activity["id"] = id;
+        activity["type"] = type;
+        activity["actor"] = actor_url;
+        activity["to"] = json::array({actor_url + "/followers"});
+        activity["object"] = body->contains("object") ? (*body)["object"] : json::object();
+        const std::string payload = activity.dump();
+        database.saveActivity(id, type, actor_url, payload, "out");
+
+        const auto inboxes = database.approvedFollowerInboxes();
+        if (!inboxes.empty()) {
+            const Mb::FederationIdentity identity{cfg.federation_private_key_pem,
+                                                  cfg.federation_public_key_pem};
+            const std::string key_id = actor_url + "#main-key";
+            std::thread([identity, key_id, inboxes, payload]() {
+                for (const auto& [follower, inbox] : inboxes) {
+                    for (int attempt = 0; attempt < 3; ++attempt) {
+                        std::string error;
+                        if (Mb::deliverActivity(identity, key_id, inbox, payload, &error)) break;
+                        std::cerr << "[federation] delivery to " << follower << " attempt "
+                                  << attempt + 1 << " failed: " << error << '\n';
+                    }
+                }
+            }).detach();
+        }
+        return sendJson(sock, req, http::status::accepted, makeObject({{"id", id}, {"type", type}}));
+    }
+
     if (seg.size() == 5 && seg[2] == "providers" && seg[4] == "search" &&
         req.method() == http::verb::post) {
         const auto body = parseBody(sock, req);

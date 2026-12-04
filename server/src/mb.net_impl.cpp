@@ -52,13 +52,18 @@ ParsedUrl parseUrl(const std::string& url) {
     return parsed;
 }
 
-http::request<http::empty_body> buildRequest(const std::string& host_header, const std::string& target,
+http::request<http::string_body> buildRequest(http::verb method, const std::string& host_header,
+                                             const std::string& target, const std::string& body,
                                              const std::vector<std::pair<std::string, std::string>>& headers) {
-    http::request<http::empty_body> req{http::verb::get, target, 11};
+    http::request<http::string_body> req{method, target, 11};
     req.set(http::field::host, host_header);
     req.set(http::field::user_agent, "MusicBox/0.1 (https://github.com/example/musicbox)");
     req.set(http::field::accept, "application/json");
     req.set(http::field::connection, "close");
+    if (!body.empty()) {
+        req.body() = body;
+        req.prepare_payload();
+    }
     for (const auto& [name, value] : headers) req.set(name, value);
     return req;
 }
@@ -70,10 +75,11 @@ struct InternalResult {
 };
 
 template <class Stream>
-InternalResult doRequest(Stream& stream, const std::string& host_header, const std::string& target,
+InternalResult doRequest(Stream& stream, http::verb method, const std::string& host_header,
+                         const std::string& target, const std::string& body,
                          const std::vector<std::pair<std::string, std::string>>& headers) {
     beast::error_code ec;
-    const auto req = buildRequest(host_header, target, headers);
+    const auto req = buildRequest(method, host_header, target, body, headers);
     http::write(stream, req, ec);
     if (ec) throw std::runtime_error("http write failed: " + ec.message());
 
@@ -100,8 +106,10 @@ std::string absoluteLocation(const ParsedUrl& base, const std::string& location)
 
 }  // namespace
 
-Mb::GetResult Mb::httpGet(const std::string& url,
-                          const std::vector<std::pair<std::string, std::string>>& headers) {
+namespace {
+
+Mb::GetResult request(http::verb method, const std::string& url, const std::string& body,
+                      const std::vector<std::pair<std::string, std::string>>& headers) {
     // TODO: добавить таймаут DNS-резолва (asio::async_resolve + таймер) —
     // в некоторых окружениях getaddrinfo может висеть дольше IO-таймаутов.
     std::string current = url;
@@ -117,7 +125,7 @@ Mb::GetResult Mb::httpGet(const std::string& url,
             beast::tcp_stream socket{io};
             socket.expires_after(std::chrono::seconds(10));
             socket.connect(endpoints);
-            result = doRequest(socket, host_header, parsed.target, headers);
+            result = doRequest(socket, method, host_header, parsed.target, body, headers);
         } else {
             asio::ssl::context ctx{asio::ssl::context::tls_client};
             ctx.set_default_verify_paths();
@@ -131,14 +139,28 @@ Mb::GetResult Mb::httpGet(const std::string& url,
             }
             stream.set_verify_callback(asio::ssl::host_name_verification(parsed.host));
             stream.handshake(asio::ssl::stream_base::client);
-            result = doRequest(stream, host_header, parsed.target, headers);
+            result = doRequest(stream, method, host_header, parsed.target, body, headers);
         }
 
         if (result.status >= 300 && result.status < 400 && !result.location.empty()) {
             current = absoluteLocation(parsed, result.location);
             continue;
         }
-        return GetResult{result.status, std::move(result.body)};
+        return Mb::GetResult{result.status, std::move(result.body)};
     }
     throw std::runtime_error("too many redirects");
+}
+
+}  // namespace
+
+Mb::GetResult Mb::httpGet(const std::string& url,
+                          const std::vector<std::pair<std::string, std::string>>& headers) {
+    return request(http::verb::get, url, {}, headers);
+}
+
+Mb::GetResult Mb::httpPost(const std::string& url, const std::string& body,
+                           const std::vector<std::pair<std::string, std::string>>& headers) {
+    auto with_type = headers;
+    with_type.emplace_back("Content-Type", "application/activity+json");
+    return request(http::verb::post, url, body, with_type);
 }

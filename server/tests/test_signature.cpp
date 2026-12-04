@@ -45,6 +45,16 @@ int main() {
 
     check(!Mb::signatureKeyId("no-params").has_value(), "missing keyId");
 
+    const std::time_t now = std::time(nullptr);
+    const std::tm* tm_ptr = std::gmtime(&now);
+    std::array<char, 64> date_buf{};
+    if (tm_ptr) {
+        std::strftime(date_buf.data(), date_buf.size(), "%a, %d %b %Y %H:%M:%S GMT", tm_ptr);
+    }
+    check(Mb::isDateFresh(date_buf.data()), "fresh date accepted");
+    check(!Mb::isDateFresh("Thu, 01 Jan 1970 00:00:00 GMT"), "stale date rejected");
+    check(!Mb::isDateFresh("not a date"), "malformed date rejected");
+
     if (failures == 0) {
         std::cout << "mb-signature-tests: OK\n";
         std::filesystem::remove_all(dir, ec);

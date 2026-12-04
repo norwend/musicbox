@@ -118,7 +118,8 @@ case "$ACTOR_DOC" in
 esac
 
 echo "== federation: HTTP Signatures + inbox"
-BODY='{"id":"https://remote.example/follows/1","type":"Follow","actor":"https://remote.example/users/bob","object":"https://music.example.test/federation/actors/me"}'
+SELF_ACTOR="https://music.example.test/federation/actors/me"
+BODY="{\"id\":\"https://music.example.test/federation/activities/follow-1\",\"type\":\"Follow\",\"actor\":\"$SELF_ACTOR\",\"object\":\"$SELF_ACTOR\"}"
 UNSIGNED_INBOX=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
     -H 'Content-Type: application/activity+json' --data-binary "$BODY" \
     "http://127.0.0.1:$PORT/federation/inbox")
@@ -136,8 +137,37 @@ SIGNED_INBOX=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
 [ "$SIGNED_INBOX" = "202" ] || { echo "FAIL: signed Follow should be 202, got $SIGNED_INBOX"; exit 1; }
 FOLLOWERS=$(curl -s "http://127.0.0.1:$PORT/federation/actors/me/followers")
 case "$FOLLOWERS" in
-    *'https://remote.example/users/bob'*) ;;
+    *"$SELF_ACTOR"*) ;;
     *) echo "$FOLLOWERS"; echo "FAIL: follower not stored"; exit 1 ;;
+esac
+
+echo "== federation: publish Listen + outbox + Undo"
+PUBLISHED=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"type":"Listen","object":{"type":"Track","name":"Alpha"}}' \
+    "http://127.0.0.1:$PORT/api/v1/federation/publish")
+echo "$PUBLISHED"
+case "$PUBLISHED" in *'"type":"Listen"'*) ;;
+    *) echo "FAIL: publish Listen"; exit 1 ;; esac
+OUTBOX=$(curl -s "http://127.0.0.1:$PORT/federation/actors/me/outbox")
+case "$OUTBOX" in *'"type":"Listen"'*) ;;
+    *) echo "$OUTBOX"; echo "FAIL: Listen not in outbox"; exit 1 ;; esac
+
+UNDO_BODY="{\"id\":\"https://music.example.test/federation/activities/undo-1\",\"type\":\"Undo\",\"actor\":\"$SELF_ACTOR\",\"object\":\"https://music.example.test/federation/activities/follow-1\"}"
+SIGNED_UNDO=$(printf '%s' "$UNDO_BODY" | ./build/server/mb-sign-helper \
+    "build/plugin-data/federation" "https://music.example.test/federation/actors/me#main-key" \
+    "POST" "/federation/inbox" "music.example.test")
+U_DATE=$(printf '%s\n' "$SIGNED_UNDO" | sed -n 's/^Date: //p')
+U_DIGEST=$(printf '%s\n' "$SIGNED_UNDO" | sed -n 's/^Digest: //p')
+U_SIG=$(printf '%s\n' "$SIGNED_UNDO" | sed -n 's/^Signature: //p')
+UNDO_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/activity+json' -H "Host: music.example.test" \
+    -H "Date: $U_DATE" -H "Digest: $U_DIGEST" -H "Signature: $U_SIG" \
+    --data-binary "$UNDO_BODY" "http://127.0.0.1:$PORT/federation/inbox")
+[ "$UNDO_CODE" = "202" ] || { echo "FAIL: signed Undo should be 202, got $UNDO_CODE"; exit 1; }
+FOLLOWERS_AFTER=$(curl -s "http://127.0.0.1:$PORT/federation/actors/me/followers")
+case "$FOLLOWERS_AFTER" in
+    *'"totalItems":0'*) ;;
+    *) echo "$FOLLOWERS_AFTER"; echo "FAIL: Undo did not remove follower"; exit 1 ;;
 esac
 
 echo "== stream integrity (sha256)"

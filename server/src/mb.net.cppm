@@ -19,4 +19,8 @@ struct GetResult {
 GetResult httpGet(const std::string& url,
                   const std::vector<std::pair<std::string, std::string>>& headers = {});
 
+// POST с JSON-телом (ActivityPub-доставка); Content-Type задаётся заголовками.
+GetResult httpPost(const std::string& url, const std::string& body,
+                   const std::vector<std::pair<std::string, std::string>>& headers = {});
+
 }  // namespace Mb

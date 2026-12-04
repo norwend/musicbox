@@ -77,10 +77,12 @@ public:
                 type TEXT NOT NULL,
                 actor TEXT NOT NULL,
                 payload TEXT NOT NULL,
+                direction TEXT NOT NULL DEFAULT 'in',
                 created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS followers (
                 actor TEXT PRIMARY KEY,
+                inbox TEXT NOT NULL DEFAULT '',
                 approved INTEGER NOT NULL DEFAULT 0,
                 created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
@@ -98,12 +100,17 @@ public:
                 enabled INTEGER NOT NULL DEFAULT 0
             );
         )");
-        // Миграция старых БД: cover_path появился в инкременте 10.
-        try {
-            exec("ALTER TABLE albums ADD COLUMN cover_path TEXT NOT NULL DEFAULT '';");
-        } catch (const std::exception&) {
-            // колонка уже есть — штатно
-        }
+        // Миграции старых БД (инкременты 10+).
+        const auto tryAlter = [this](const char* sql) {
+            try {
+                exec(sql);
+            } catch (const std::exception&) {
+                // колонка уже есть — штатно
+            }
+        };
+        tryAlter("ALTER TABLE albums ADD COLUMN cover_path TEXT NOT NULL DEFAULT '';");
+        tryAlter("ALTER TABLE followers ADD COLUMN inbox TEXT NOT NULL DEFAULT '';");
+        tryAlter("ALTER TABLE activities ADD COLUMN direction TEXT NOT NULL DEFAULT 'in';");
     }
 
     ~Db() { sqlite3_close(db_); }
@@ -292,22 +299,43 @@ public:
     }
 
     void saveActivity(const std::string& id, const std::string& type, const std::string& actor,
-                      const std::string& payload) {
+                      const std::string& payload, const std::string& direction) {
         std::lock_guard lock(mu_);
-        Stmt s(db_, "INSERT OR IGNORE INTO activities(id, type, actor, payload) VALUES (?, ?, ?, ?);");
+        Stmt s(db_,
+               "INSERT OR IGNORE INTO activities(id, type, actor, payload, direction) "
+               "VALUES (?, ?, ?, ?, ?);");
         s.bindText(1, id);
         s.bindText(2, type);
         s.bindText(3, actor);
         s.bindText(4, payload);
+        s.bindText(5, direction);
         s.exec();
     }
 
-    void addFollower(const std::string& actor, bool approved) {
+    std::vector<std::string> activityPayloads(const std::string& direction) {
         std::lock_guard lock(mu_);
-        Stmt s(db_, "INSERT INTO followers(actor, approved) VALUES (?, ?) "
-                    "ON CONFLICT(actor) DO UPDATE SET approved = excluded.approved;");
+        std::vector<std::string> out;
+        Stmt s(db_, "SELECT payload FROM activities WHERE direction = ? ORDER BY created;");
+        s.bindText(1, direction);
+        while (s.step()) out.push_back(s.colText(0));
+        return out;
+    }
+
+    void addFollower(const std::string& actor, const std::string& inbox, bool approved) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO followers(actor, inbox, approved) VALUES (?, ?, ?) "
+                    "ON CONFLICT(actor) DO UPDATE SET inbox = excluded.inbox, "
+                    "approved = excluded.approved;");
         s.bindText(1, actor);
-        s.bindInt64(2, approved ? 1 : 0);
+        s.bindText(2, inbox);
+        s.bindInt64(3, approved ? 1 : 0);
+        s.exec();
+    }
+
+    void removeFollower(const std::string& actor) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "DELETE FROM followers WHERE actor = ?;");
+        s.bindText(1, actor);
         s.exec();
     }
 
@@ -316,6 +344,14 @@ public:
         std::vector<std::string> out;
         Stmt s(db_, "SELECT actor FROM followers ORDER BY actor;");
         while (s.step()) out.push_back(s.colText(0));
+        return out;
+    }
+
+    std::vector<std::pair<std::string, std::string>> approvedFollowerInboxes() {
+        std::lock_guard lock(mu_);
+        std::vector<std::pair<std::string, std::string>> out;
+        Stmt s(db_, "SELECT actor, inbox FROM followers WHERE approved = 1 AND inbox != '';");
+        while (s.step()) out.emplace_back(s.colText(0), s.colText(1));
         return out;
     }
 

@@ -112,8 +112,11 @@ NodeInfo 2.1, RSA-2048 идентичность (`data/federation/`), HTTP Signa
 `(request-target) host date digest`, rsa-sha256, SHA-256 digest), inbox с верификацией
 (`/federation/inbox` и `/federation/actors/{name}/inbox`), идемпотентное хранение активностей,
 `Follow` → подписчик (allowlist: одобрение вручную), `/followers`. Включается `--instance HOST`.
-Осталось: outbox и доставка (воркеры/ретраи), `Accept/Undo`, `Listen/Like`, окно `Date` ±60с,
-блок-лист доменов.
+Готовы также: `deliverActivity` с 3 ретраями, `Accept` на `Follow`, `Undo` (удаление
+подписчика), окно `Date` ±60 с, привязка подписи к `actor`, `outbox` (OrderedCollection),
+`POST /api/v1/federation/publish` для `Listen/Like` с доставкой одобренным подписчикам.
+Осталось: одобрение подписчиков (allowlist API), доставка в персистентной очереди с
+воркерами, Listen-троттлинг, блок-лист доменов, тесты на реальный Funkwhale/Mastodon.
 
 
 1. **Идентичность**: `@user@host`; WebFinger; NodeInfo 2.1.

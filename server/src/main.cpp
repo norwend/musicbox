@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
         if (cfg.federation_enabled) {
             const auto identity = Mb::loadOrCreateIdentity(cfg.data_dir / "federation");
             cfg.federation_public_key_pem = identity.public_pem;
+            cfg.federation_private_key_pem = identity.private_pem;
         }
         std::filesystem::create_directories(cfg.packs_dir);
 

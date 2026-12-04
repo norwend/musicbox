@@ -24,7 +24,8 @@ struct Config {
     std::string instance_host;      // music.alice.example
     std::string actor_name{"me"};
     std::string public_url;         // https://music.alice.example
-    std::string federation_public_key_pem;  // заполняется в main из data/federation
+    std::string federation_public_key_pem;   // заполняется в main из data/federation
+    std::string federation_private_key_pem;  // только для подписи исходящих
     bool auth_required = true;
 };
 
