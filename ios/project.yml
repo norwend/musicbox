@@ -27,6 +27,8 @@ targets:
           - $(SRCROOT)/../build/mbcore-ios-sim/$(CONFIGURATION)-$(PLATFORM_NAME)
         OTHER_LDFLAGS:
           - -lmbcore
+          - -lc++
+          - -lc++abi
     info:
       path: MusicBox/Info.plist
       properties:
