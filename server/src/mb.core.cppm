@@ -37,6 +37,7 @@ void print_usage(const char* argv0) {
 
 config parse_args(int argc, char** argv) {
     config cfg;
+    std::vector<std::filesystem::path> custom_roots;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         auto next = [&](const char* name) -> std::string {
@@ -46,12 +47,13 @@ config parse_args(int argc, char** argv) {
         if (arg == "--host") cfg.host = next("--host");
         else if (arg == "--port") cfg.port = static_cast<std::uint16_t>(std::stoi(next("--port")));
         else if (arg == "--data") cfg.data_dir = next("--data");
-        else if (arg == "--library") cfg.library_roots.emplace_back(next("--library"));
+        else if (arg == "--library") custom_roots.emplace_back(next("--library"));
         else if (arg == "--token") cfg.token = next("--token");
         else if (arg == "--no-auth") cfg.auth_required = false;
         else if (arg == "--help" || arg == "-h") { print_usage(argv[0]); std::exit(0); }
         else throw std::runtime_error("неизвестный аргумент: " + std::string(arg));
     }
+    if (!custom_roots.empty()) cfg.library_roots = std::move(custom_roots);
     return cfg;
 }
 
