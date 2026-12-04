@@ -121,7 +121,7 @@ NodeInfo 2.1, RSA-2048 идентичность (`data/federation/`), HTTP Signa
 `POST /api/v1/federation/publish` для `Listen/Like` с доставкой одобренным подписчикам.
 Готовы также: персистентная очередь доставки (воркер, бэкофф, 5 попыток), allowlist-API
 подписчиков, блок-лист доменов, троттлинг `Listen` (1/5 мин), аудитории now_playing
-(`public/followers/off`, `GET/PATCH /api/v1/federation/settings`). Осталось (сверено аудитом фаз 1–4): RBAC/квоты/GC (§8), плейлисты и их шаринг,
+(`public/followers/off`, `GET/PATCH /api/v1/federation/settings`). Осталось (сверено аудитом фаз 1–4): полный RBAC с ролями (§8), плейлисты и их шаринг,
 `Create/Update/Delete` (inbox обрабатывает только Follow/Undo), `Delete(Listen)` (§6),
 подписанный доступ к аудио (§6), fed-клиент в mbcore и экран
 «Друзья»; тесты на реальный Funkwhale/Mastodon.
@@ -145,6 +145,20 @@ NodeInfo 2.1, RSA-2048 идентичность (`data/federation/`), HTTP Signa
 
 **Идентичность ≠ права.** HTTP Signatures отвечают «кто это» (в AP это из коробки);
 «что можно» — наш слой `mb.authz`:
+
+**Статус реализации (инкремент 21):** у треков есть `provenance` (`local` — владелец;
+`federated:<actor>` — друг) и `size_bytes` (сканер пишет реальный размер файла).
+Квоты: таблица `quotas` (actor → max_bytes), API `GET/PATCH /api/v1/federation/quotas`.
+GC: `POST /api/v1/federation/gc` — для каждой группы federated-треков с квотой > 0,
+сумма размеров которой превышает лимит, удаляются самые старые (по id) треки
+(файл + строка; `playlist_items` — каскадом) до входа в квоту; ответ
+`{deleted, freed_bytes, actors:{<provenance>:{deleted, freed}}}`.
+**«Своё — никогда»: `local`-треки GC не трогает** (явная проверка
+`provenance == "local"`); удаляются только `federated:<actor>` сверх квоты актора.
+`POST /api/v1/federation/tracks` — плейсхолдер «семени» federated-трека до обработки
+входящего `Create(Track)` в inbox (в БД — метаданные + provenance + size, файла ещё нет).
+Осталось: роли `friend`/`trusted` и полный RBAC (`mb.authz`), политика
+`while referenced` + grace-период и сухой прогон.
 
 - **Principals**: локальный владелец; федеративные акторы-друзья (роли: `friend`,
   опц. `trusted`); служебный актёр инстанса.

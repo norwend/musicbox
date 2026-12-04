@@ -295,6 +295,23 @@ AUD_OFF=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" -H 'Content
 curl -s -o /dev/null -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
   -d '{"now_playing_audience":"followers"}' "http://127.0.0.1:$PORT/api/v1/federation/settings"
 
+echo "== federation: квоты и GC (своё — никогда)"
+BOB="https://remote.example/users/bob"
+curl -s -o /dev/null -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"actor\":\"$BOB\",\"size_bytes\":300,\"track\":{\"title\":\"Fed Big\",\"artist\":\"Bob\",\"album\":\"Bob Album\",\"track_no\":1,\"duration\":180,\"format\":\"flac\"}}" \
+  "http://127.0.0.1:$PORT/api/v1/federation/tracks"
+curl -s -o /dev/null -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"actor\":\"$BOB\",\"size_bytes\":100,\"track\":{\"title\":\"Fed Small\",\"artist\":\"Bob\",\"album\":\"Bob Album\",\"track_no\":2,\"duration\":120,\"format\":\"flac\"}}" \
+  "http://127.0.0.1:$PORT/api/v1/federation/tracks"
+curl -s -o /dev/null -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"actor\":\"$BOB\",\"max_bytes\":350}" "http://127.0.0.1:$PORT/api/v1/federation/quotas"
+GC=$(curl -s -X POST -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/federation/gc")
+echo "$GC"
+case "$GC" in *'"deleted":0'*) echo "FAIL: GC ничего не удалил при превышении квоты"; exit 1 ;; esac
+# локальные треки не тронуты
+LOCAL_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" -r 0-99 "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream")
+[ "$LOCAL_CODE" = "206" ] || { echo "FAIL: GC удалил локальный трек"; exit 1; }
+
 echo "== last.fm: scrobble + recommendations"
 LASTFM_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
     -H 'Content-Type: application/json' -d '{"enabled":true}' \

@@ -40,8 +40,9 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   клиентский discovery-UI (подписка iOS на live-события).
 - **Фаза 3** ✅ ядро федерации — WebFinger/Actor/NodeInfo 2.1, RSA-2048, HTTP Signatures,
   inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
-  доставки с бэкоффом, троттлинг Listen, аудитории now_playing (`public/followers/off`);
-  E2E двух инстансов. Не сделано: fed-клиент в `mbcore`,
+  доставки с бэкоффом, троттлинг Listen, аудитории now_playing (`public/followers/off`),
+  provenance/квоты/GC («своё — никогда»);
+  E2E двух инстансов. Не сделано: полный RBAC с ролями (friend/trusted), fed-клиент в `mbcore`,
   экран «Друзья», подписанный доступ к аудио (сейчас аудио закрыто токеном).
 - **Плейлисты (сервер, инкремент фазы 2):** таблицы `playlists`/`playlist_items`
   (позиция, FK-каскады), API по контракту OpenAPI: `GET/POST /playlists`
@@ -90,6 +91,17 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `followers` → `actor/followers` (как раньше); `Like` от настройки не зависит.
   E2E: PATCH public → out-активность с `https://www.w3.org/ns/activitystreams#Public`,
   PATCH off → 409, возврат к `followers`.
+- **Provenance, квоты и GC (инкремент 21, фаза 3):** у треков — `provenance`
+  (`local`/`federated:<actor>`) и `size_bytes` (сканер пишет размер файла; миграция
+  ALTER TABLE для старых БД); таблица `quotas` (actor → max_bytes) и API
+  `GET/PATCH /api/v1/federation/quotas`. `POST /api/v1/federation/gc` группирует
+  не-локальные треки по provenance: у группы с квотой > 0 при превышении удаляет самые
+  старые (по id) треки (файл + строка, `playlist_items` — каскадом) до входа в квоту;
+  ответ `{deleted, freed_bytes, actors}`. «Своё — никогда»: `local`-треки не трогаются
+  (явная проверка provenance). `POST /api/v1/federation/tracks` — плейсхолдер семени
+  federated-трека до обработки входящего Create(Track) в inbox. E2E: 300+100 байт при
+  квоте 350 → GC удалил трек, локальный стрим по-прежнему 206. Осталось: полный RBAC
+  с ролями (friend/trusted), политика while-referenced + grace.
 - **WS-шина событий (инкремент, фаза 2):** модуль `mb.events` — потокобезопасный синглтон
   с подпиской/публикацией JSON-сообщений (`{"type","data"}`); `GET /ws` (WebSocket,
   токен через `?token=`) отдаёт live-события: `job` (create/running/done/failed,

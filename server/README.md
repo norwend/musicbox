@@ -84,6 +84,10 @@ inotify-watch (дебаунс 1 с → автоскан) — отключить:
 | GET/POST | `/api/v1/federation/blocked` | блок-лист доменов |
 | GET | `/api/v1/federation/settings` | аудитория «сейчас играет» (`now_playing_audience`) |
 | PATCH | `/api/v1/federation/settings` | аудитория `now_playing_audience`: `public\|followers\|off` |
+| POST | `/api/v1/federation/tracks` | семя federated-трека (`{"actor","size_bytes","track"}`) → 201 (плейсхолдер до Create(Track)) |
+| GET | `/api/v1/federation/quotas` | квоты акторов (`{"items":[{"actor","max_bytes"}]}`) |
+| PATCH | `/api/v1/federation/quotas` | задать квоту актора (`{"actor","max_bytes"}`) |
+| POST | `/api/v1/federation/gc` | GC: удаляет federated-треки сверх квоты актора; `local` — никогда |
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.

@@ -1336,6 +1336,139 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         database.blockDomain((*body)["domain"].get<std::string>());
         return sendJson(sock, req, http::status::accepted, makeObject({{"status", "blocked"}}));
     }
+    // «Семя» federated-трека: плейсхолдер до обработки входящего Create(Track) в inbox —
+    // файла ещё нет, в БД хранятся только метаданные/provenance/size (для квот и GC).
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "tracks" &&
+        req.method() == http::verb::post) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        const std::string actor = body->value("actor", "");
+        const json track = (body->contains("track") && (*body)["track"].is_object())
+                               ? (*body)["track"]
+                               : json::object();
+        const std::string title = track.value("title", "");
+        if (actor.empty() || title.empty()) {
+            return sendError(sock, req, http::status::bad_request,
+                             "actor and track.title are required");
+        }
+        // Числовые поля необязательны; мусорные значения отбрасываем в дефолты.
+        const auto intField = [](const json& j, const char* key, int fallback) {
+            return (j.contains(key) &&
+                    (j[key].is_number_integer() || j[key].is_number_unsigned()))
+                       ? j[key].get<int>()
+                       : fallback;
+        };
+        const std::string artist = track.value("artist", "Unknown Artist");
+        const std::string album = track.value("album", "Unknown Album");
+        const int year = intField(track, "year", 0);
+        const int track_no = intField(track, "track_no", 0);
+        const int duration = intField(track, "duration", 0);
+        const std::string format = track.value("format", "");
+        std::int64_t size_bytes = 0;
+        if (body->contains("size_bytes") &&
+            ((*body)["size_bytes"].is_number_integer() || (*body)["size_bytes"].is_number_unsigned())) {
+            size_bytes = (*body)["size_bytes"].get<std::int64_t>();
+        }
+        const std::string provenance = "federated:" + actor;
+        // Плейсхолдерный путь уникален; настоящий файл появится при обработке Create(Track).
+        const std::string path = "federated://" + actor + "/" +
+                                 std::to_string(
+                                     std::chrono::system_clock::now().time_since_epoch().count());
+        const auto artist_id = database.getOrCreateArtist(artist);
+        const auto album_id = database.getOrCreateAlbum(artist_id, album, year, "");
+        const auto track_id = database.insertTrack(album_id, artist_id, title, track_no, duration,
+                                                   format, path, provenance, size_bytes);
+        Mb::TrackRow row;
+        row.id = track_id;
+        row.album_id = album_id;
+        row.title = title;
+        row.artist = artist;
+        row.album = album;
+        row.track_no = track_no;
+        row.duration = duration;
+        row.format = format;
+        row.path = path;
+        row.provenance = provenance;
+        row.size_bytes = size_bytes;
+        return sendJson(sock, req, http::status::created, trackJson(row));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "quotas" &&
+        req.method() == http::verb::get) {
+        json items = json::array();
+        for (const auto& [actor, max_bytes] : database.quotas()) {
+            items.push_back(makeObject({{"actor", actor}, {"max_bytes", max_bytes}}));
+        }
+        return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "quotas" &&
+        req.method() == http::verb::patch) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!body->contains("actor") || !(*body)["actor"].is_string() ||
+            (*body)["actor"].get<std::string>().empty() ||
+            !body->contains("max_bytes") ||
+            !((*body)["max_bytes"].is_number_integer() || (*body)["max_bytes"].is_number_unsigned())) {
+            return sendError(sock, req, http::status::bad_request,
+                             "actor and max_bytes (>= 0) are required");
+        }
+        const std::string actor = (*body)["actor"].get<std::string>();
+        const std::int64_t max_bytes = (*body)["max_bytes"].get<std::int64_t>();
+        if (max_bytes < 0) {
+            return sendError(sock, req, http::status::bad_request, "max_bytes must be >= 0");
+        }
+        database.setQuota(actor, max_bytes);
+        return sendJson(sock, req, http::status::ok,
+                        makeObject({{"actor", actor}, {"max_bytes", max_bytes}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "gc" &&
+        req.method() == http::verb::post) {
+        // Квоты: actor → max_bytes (ключи таблицы quotas — акторы без префикса).
+        std::map<std::string, std::int64_t> quota_by_actor;
+        for (const auto& [actor, max_bytes] : database.quotas()) quota_by_actor[actor] = max_bytes;
+        // Группируем по provenance; nonLocalTracks уже отсортированы по id (старые первыми).
+        std::map<std::string, std::vector<Mb::TrackRow>> groups;
+        for (const auto& t : database.nonLocalTracks()) groups[t.provenance].push_back(t);
+
+        std::int64_t deleted = 0;
+        std::int64_t freed = 0;
+        json actors = json::object();
+        for (auto& [key, group] : groups) {
+            // Ключ квоты для группы: сам provenance либо actor-часть после "federated:".
+            std::int64_t max_bytes = 0;
+            if (const auto it = quota_by_actor.find(key); it != quota_by_actor.end()) {
+                max_bytes = it->second;
+            } else if (key.starts_with("federated:")) {
+                const std::string actor = key.substr(std::string("federated:").size());
+                if (const auto it = quota_by_actor.find(actor); it != quota_by_actor.end()) {
+                    max_bytes = it->second;
+                }
+            }
+            if (max_bytes <= 0) continue;
+            std::int64_t sum = 0;
+            for (const auto& t : group) sum += t.size_bytes;
+            std::int64_t group_deleted = 0;
+            std::int64_t group_freed = 0;
+            for (const auto& track : group) {
+                if (sum <= max_bytes) break;
+                if (track.provenance == "local") continue;  // «своё — никогда»: local не трогаем
+                std::error_code ec;
+                std::filesystem::remove(track.path, ec);  // ошибки удаления файла игнорируем
+                database.deleteTrack(track.id);
+                sum -= track.size_bytes;
+                ++group_deleted;
+                group_freed += track.size_bytes;
+            }
+            if (group_deleted > 0) {
+                deleted += group_deleted;
+                freed += group_freed;
+                actors[key] = makeObject({{"deleted", group_deleted}, {"freed", group_freed}});
+            }
+        }
+        return sendJson(sock, req, http::status::ok,
+                        makeObject({{"deleted", deleted},
+                                     {"freed_bytes", freed},
+                                     {"actors", actors}}));
+    }
 
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "scrobble" &&
         req.method() == http::verb::post) {

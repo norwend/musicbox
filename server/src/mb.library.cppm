@@ -24,8 +24,10 @@ struct ScanStats {
 ScanStats scan(Db& database, const std::vector<std::filesystem::path>& roots);
 
 // split_dir: куда ffmpeg складывает части cue-файлов; пустой путь — cue не обрабатывать.
+// provenance: источник индексируемых треков ("local" — владелец, "federated:<actor>" — друг).
 ScanStats scan(Db& database, const std::vector<std::filesystem::path>& roots,
-               const std::filesystem::path& split_dir);
+               const std::filesystem::path& split_dir,
+               const std::string& provenance = "local");
 
 }  // namespace Mb
 
@@ -84,7 +86,8 @@ std::string shellQuote(const std::string& value) {
     return out;
 }
 
-void indexFile(Mb::Db& database, const std::filesystem::path& path, Mb::ScanStats& stats) {
+void indexFile(Mb::Db& database, const std::filesystem::path& path, Mb::ScanStats& stats,
+               const std::string& provenance) {
     const std::string path_str = path.string();
     try {
         if (database.trackExists(path_str)) {
@@ -107,10 +110,16 @@ void indexFile(Mb::Db& database, const std::filesystem::path& path, Mb::ScanStat
         if (artist.empty()) artist = "Unknown Artist";
         if (album.empty()) album = "Unknown Album";
 
+        // Размер файла для квот/GC; при ошибке (файл исчез) считаем 0.
+        std::error_code size_ec;
+        const auto file_size = std::filesystem::file_size(path, size_ec);
+        const std::int64_t size_bytes = size_ec ? 0 : static_cast<std::int64_t>(file_size);
+
         const auto artist_id = database.getOrCreateArtist(artist);
         const auto album_id = database.getOrCreateAlbum(artist_id, album, year, genre);
         database.insertTrack(album_id, artist_id, title, track_no,
-                             file.audioProperties()->lengthInSeconds(), formatOf(path), path_str);
+                             file.audioProperties()->lengthInSeconds(), formatOf(path), path_str,
+                             provenance, size_bytes);
         ++stats.added;
     } catch (const std::exception&) {
         ++stats.failed;
@@ -129,7 +138,7 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
 }
 
 Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path>& roots,
-                       const std::filesystem::path& split_dir) {
+                       const std::filesystem::path& split_dir, const std::string& provenance) {
     ScanStats stats;
 
     // 1) Собрать cue-листы и «занятые» ими аудиофайлы.
@@ -178,7 +187,7 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
             if (!hasAudioExtension(path)) continue;
             ++stats.files;
             if (claimed.contains(path.string())) continue;  // обработает cue-пайплайн
-            indexFile(database, path, stats);
+            indexFile(database, path, stats, provenance);
         }
     }
 
@@ -231,11 +240,11 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
                         std::cerr << "[warn] cue split failed: " << entry.cue_path.string()
                                   << " track " << track.number << '\n';
                         // Fallback по доке: файл целиком.
-                        indexFile(database, audio, stats);
+                        indexFile(database, audio, stats, provenance);
                         continue;
                     }
                 }
-                indexFile(database, out_path, stats);
+                indexFile(database, out_path, stats, provenance);
             }
         }
     }
