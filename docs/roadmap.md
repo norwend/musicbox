@@ -26,7 +26,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   скан библиотеки (TagLib: FLAC/MP3/WAV/…), SQLite-индекс, REST API (альбомы/артисты/поиск/скан),
   Range-стриминг (206 + `Content-Range`), bearer-авторизация, nix dev-shell (`infra/flake.nix`),
   тестовые фикстуры (`scripts/make-fixtures.sh`). См. [server/README.md](../server/README.md).
-  Дальше по фазе: `mbcore` (C++-ядро клиента) и SwiftUI-каркас.
+- **`mbcore` готов (инкремент 2):** модели (`Album/Track/Artist/AlbumDetail`), API-клиент над
+  абстрактным `HttpClient` (JSON, URL-энкодинг, коды ошибок), очередь воспроизведения
+  (shuffle/repeat/select/advance), модель библиотеки (избранное), POSIX-транспорт для
+  Linux/Android. 11 юнит-тестов (`ctest`) и интеграционный тест против живого сервера
+  (реальный HTTP + Range 206). См. [core/README.md](../core/README.md).
+  Дальше по фазе: SwiftUI-каркас поверх `mbcore` (C-API-мост) и сборка `.ipa` в CI.
 
 ## Зависимости
 

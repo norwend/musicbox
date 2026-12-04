@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.28)
+project(mbcore LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_compile_options(-Wall -Wextra)
+
+find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
+
+add_library(mbcore STATIC
+  src/api.cpp
+  src/http.cpp
+  src/http_posix.cpp
+  src/library.cpp
+  src/queue.cpp
+)
+target_include_directories(mbcore PUBLIC include "${NLOHMANN_INCLUDE_DIR}")
+
+enable_testing()
+add_executable(mbcore-tests tests/test_main.cpp tests/fake_http.hpp)
+target_link_libraries(mbcore-tests PRIVATE mbcore)
+add_test(NAME mbcore-tests COMMAND mbcore-tests)
+
+add_executable(mbcore-integration tests/integration.cpp)
+target_link_libraries(mbcore-integration PRIVATE mbcore)
