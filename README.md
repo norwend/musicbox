@@ -1,3 +1,9 @@
+[![Certified AI Slop Pro Max](https://narusenia.github.io/ai-slop-badge/badges/ai-slop-deluxe.svg)](https://narusenia.github.io/ai-slop-badge/)
+
+[![WARN-LLM GENERATED](https://img.shields.io/badge/WARN-LLM%20GENERATED-FF6347)](https://github.com/40ants/ai-badges)
+
+# BEWARE: AI SLOP AHEAD
+
 # MusicBox
 
 Персональный музыкальный стриминг-сервер с федерацией: ваша музыка стримится на iPhone
@@ -28,7 +34,7 @@ C++-ядро `mbcore` (C-API), UI — нативный SwiftUI (iOS 26+).
 ## Быстрый старт (Nix, Linux)
 
 ```sh
-git clone https://github.com/<user>/musicbox.git && cd musicbox
+git clone https://github.com/norwend/musicbox.git && cd musicbox
 
 # сборка сервера и клиентского ядра
 nix develop path:$PWD/infra#server -c bash -c \
