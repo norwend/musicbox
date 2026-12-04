@@ -1,58 +1,93 @@
 # MusicBox
 
-Персональный музыкальный стриминг: ваш сервер отдаёт музыку на iPhone, друзья со своими серверами
-объединяются через федерацию (ActivityPub, Funkwhale-совместимо). Сервер — C++23 с модулями,
-бизнес-логика клиента — общее C++-ядро, UI — нативный SwiftUI (iOS 26+).
+Персональный музыкальный стриминг-сервер с федерацией: ваша музыка стримится на iPhone
+(Range-стриминг FLAC/MP3/…), метаданные, обложки и тексты подтягиваются из интернета через
+подключаемые аддоны, друзья со своими серверами объединяются через ActivityPub
+(Funkwhale-совместимое подмножество). Сервер — C++23 с модулями, общая логика клиентов —
+C++-ядро `mbcore` (C-API), UI — нативный SwiftUI (iOS 26+).
 
-**Статус: фаза 0 — проектирование завершено, реализация по роадмапу.**
+> Статус: **фазы 1–4 в активной работе** — стриминг-ядро, аддон-экосистема и протокольное
+> ядро федерации реализованы и покрыты тестами; точный список сделанного и пробелов —
+> в [docs/roadmap.md](docs/roadmap.md#статус-реализации).
+
+## Что уже работает
+
+- **Стриминг**: сканирование «хаотичной» библиотеки (FLAC/MP3/WAV/OGG/Opus/M4A/AAC, TagLib),
+  SQLite-индекс, REST API, потоковая отдача с `Range`/206, `ETag`/`If-Range` — проверяется
+  бит-в-бит (sha256 полного стрима и диапазонов в E2E);
+- **Загрузка**: `POST /api/v1/upload` (multipart) и импорт из аддонов через staging;
+- **Метаданные — аддоны** (ядро провайдеров не знает): `musicbrainz`, `coverart` (CAA),
+  `lrclib` (синхро-тексты), `lastfm` (scrobble с подписью + рекомендации), `urlimport`
+  (прямые ссылки), `bridge.telegram` (уведомления о «сейчас играет»);
+- **Федерация**: WebFinger, ActivityPub Actor, NodeInfo 2.1, RSA-2048 + HTTP Signatures,
+  inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
+  доставки с бэкоффом — проверяется тестом **двух живых инстансов**;
+- **Клиент**: C++-ядро `mbcore` (модели/API/очередь, POSIX-транспорт) + C-API + SwiftUI-каркас
+  (библиотека → альбом → плеер с буферизацией 15 с и обложками).
+
+## Быстрый старт (Nix, Linux)
+
+```sh
+git clone https://github.com/<user>/musicbox.git && cd musicbox
+
+# сборка сервера и клиентского ядра
+nix develop path:$PWD/infra#server -c bash -c \
+  'cmake -S server -B build/server -G Ninja && cmake --build build/server'
+
+# тестовые фикстуры и запуск
+nix develop path:$PWD/infra#server -c bash -c 'scripts/make-fixtures.sh'
+nix develop path:$PWD/infra#server -c bash -c \
+  './build/server/musicbox-server --library tests/fixtures/music --data data/server --port 18080'
+
+# проверка
+curl http://127.0.0.1:18080/api/v1/healthz   # {"status":"ok","version":...}
+curl -r 0-99 http://127.0.0.1:18080/api/v1/tracks/1/stream -o part.bin   # 206, 100 байт
+```
+
+В песочницах с переопределёнными XDG-каталогами добавьте:
+`export XDG_CACHE_HOME=$PWD/.nixcache XDG_STATE_HOME=$PWD/.nixstate XDG_CONFIG_HOME=$PWD/.nixconfig`.
+Все опции — `--help` или [server/README.md](server/README.md).
+
+## Тесты
+
+```sh
+nix develop path:$PWD/infra#server -c bash -c \
+  'ctest --test-dir build/server --output-on-failure && ctest --test-dir build/core --output-on-failure'
+nix develop path:$PWD/infra#server -c bash -c 'scripts/e2e-plugins.sh'   # → PLUGINS E2E OK
+```
+
+E2E поднимает локальные stub-сервисы (MusicBrainz/CAA/LRCLIB/last.fm/Telegram) и проверяет
+весь конвейер: аддоны → импорт → обогащение → обложки → тексты → скробблинг → мост → два
+федеративных инстанса. То же самое гоняет CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)),
+плюс интеграцию mbcore против живого сервера.
 
 ## Компоненты
 
-| Компонент | Стек | Где описано |
+| Компонент | Стек | Описание |
 |---|---|---|
-| `server/` — музыкальный сервер | C++23 (модули), Boost.Beast, SQLite, ffmpeg, TagLib | [docs/architecture.md](docs/architecture.md) |
-| `core/` — общее ядро клиента `mbcore` | C++23 (module-first), мост C API | [docs/client-core.md](docs/client-core.md) |
-| `ios/` — приложение (UI только) | Swift 6, SwiftUI, iOS 26+ | [docs/ios.md](docs/ios.md) |
-| Аддоны | C-ABI `.so`, dlopen, контент-контракты | [docs/addons.md](docs/addons.md) |
-| Федерация | ActivityPub (подмножество Funkwhale) | [docs/federation.md](docs/federation.md) |
+| [`server/`](server/README.md) | C++23 (модули `mb.*`), Boost.Beast, SQLite, TagLib, OpenSSL | библиотека, REST, стриминг, реестр аддонов, федерация |
+| [`server/plugins/sdk`](docs/addons.md) | ABI v3 (`mb.plugin`) + `mb.kit` | SDK аддонов: `import mb.kit;` и класс — всё остальное скрыто |
+| [`server/plugins/examples`](docs/addons.md#3a-готовые-аддоны-в-репозитории) | C++23 | 8 аддонов: musicbrainz, coverart, lrclib, lastfm, urlimport, bridge.telegram + демо mock/fixtures |
+| [`core/`](core/README.md) | C++23, мост C-API | `mbcore`: модели, API, очередь, транспорт (POSIX; iOS — URLSession позже) |
+| [`ios/`](ios/README.md) | Swift 6, SwiftUI, iOS 26+ | UI-каркас: библиотека/альбом/плеер (сборка — macOS-CI) |
+| [`infra/flake.nix`](infra/flake.nix) | Nix | воспроизводимый тулчейн (GCC 16, CMake, OpenSSL, ffmpeg…) |
+| [`docs/`](docs/roadmap.md) | — | архитектура, роадмап, ADR, OpenAPI |
 
 ## Документация
 
-- [architecture.md](docs/architecture.md) — карта системы, модули сервера, потоки данных, безопасность, эксплуатация
-- [library.md](docs/library.md) — сканирование «хаотичной» библиотеки, форматы, cue, дедупликация
-- [metadata.md](docs/metadata.md) — обогащение метаданных из интернета (MusicBrainz, AcoustID, LRCLIB)
-- [addons.md](docs/addons.md) — аддон-движок: ABI, манифест, контент-контракты, discovery, паки
-- [ingestion.md](docs/ingestion.md) — источники загрузки: Bandcamp, Telegram (TDLib), вручную
-- [client-core.md](docs/client-core.md) — C++-ядро клиента, SPI плеера, мост Swift
-- [ios.md](docs/ios.md) — SwiftUI-только-UI, аудио-движки, CI без Mac
-- [ui-and-shaders.md](docs/ui-and-shaders.md) — Liquid Glass/HIG, каталог шейдеров
-- [federation.md](docs/federation.md) — ActivityPub, Funkwhale-совместимость, квоты, GC, хабы
-- [dsl.md](docs/dsl.md) — DSL для UI (фаза 6)
-- [api/openapi.yaml](docs/api/openapi.yaml) — контракт REST API
-- [roadmap.md](docs/roadmap.md) — фазы 0–7 с критериями приёмки
-- [decisions/](docs/decisions/) — записи архитектурных решений (ADR 0000–0011)
+[architecture.md](docs/architecture.md) · [roadmap.md](docs/roadmap.md) (фазы 0–7, статус) ·
+[addons.md](docs/addons.md) · [federation.md](docs/federation.md) · [metadata.md](docs/metadata.md) ·
+[ingestion.md](docs/ingestion.md) · [client-core.md](docs/client-core.md) · [ios.md](docs/ios.md) ·
+[ui-and-shaders.md](docs/ui-and-shaders.md) · [dsl.md](docs/dsl.md) ·
+[api/openapi.yaml](docs/api/openapi.yaml) · [decisions/](docs/decisions/) (ADR 0000–0011)
 
-## Быстрый старт (spike сервера)
+## iOS
 
-```sh
-# Linux с GCC ≥15 (или Clang ≥19 + libc++), CMake ≥3.28, Ninja:
-cmake -S server -B build/server -G Ninja
-cmake --build build/server
-build/server/mb-core-test
-```
+SwiftUI-каркас готов; сборка — в GitHub Actions (macOS), включается переменной
+`ENABLE_IOS_CI=true` (Settings → Actions → Variables): xcodegen → xcodebuild → unsigned
+`.ipa`-артефакт (установка на телефон — самоподпись AltStore/SideStore, см. [docs/ios.md](docs/ios.md)).
+Подробный план доводки до «рабочего» приложения — в [docs/roadmap.md](docs/roadmap.md#статус-реализации).
 
-Либо через Nix (пиннит тот же тулчейн, что и CI):
+## Лицензия
 
-```sh
-nix develop ./infra#server -c cmake -S server -B build/server -G Ninja
-nix develop ./infra#server -c cmake --build build/server
-```
-
-## Принципы
-
-1. Файлы пользователя неприкосновенны: индексация на месте, никаких перемещений.
-2. Swift — только UI; вся логика клиента в `mbcore` (C++23), Android позже — через DSL на то же ядро.
-3. Аддоны живут на сервере; приложение рендерит стандартизированные контент-контракты.
-4. Музыка остаётся музыкой: в федерации нет чатов и комментариев — только подписки, «сейчас
-   играет», лайки, шаринг плейлистов. Уведомления наружу — отдельный класс аддонов `bridge`.
-5. Легально: с Bandcamp качаем только бесплатный контент, аудио в федерации закрыто по умолчанию.
+[MIT](LICENSE) © 2026 MusicBox contributors

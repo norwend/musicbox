@@ -64,7 +64,7 @@ Low Power Mode (статичный фон), тёмная/светлая темы
 Установка на устройство: платный Apple Developer ($99/год) → TestFlight; бесплатно — личный
 аккаунт + **AltStore/SideStore** (самоподпись, 7 дней с автообновлением; приложение этому не
 мешает). Минуты: публичный репозиторий — бесплатные macOS-минуты GitHub Actions; частный —
-лимит меньше, запасной вариант Codemagic/Bitrise. Workflow: `infra/.github/workflows/ios.yml`.
+лимит меньше, запасной вариант Codemagic/Bitrise. Workflow: `.github/workflows/ci.yml`.
 
 ## 6. Тестирование UI
 
