@@ -9,7 +9,7 @@
       pkgs = import nixpkgs { inherit system; };
 
       # Серверные зависимости (C++23-модули требуют GCC >= 15 или Clang >= 19).
-      serverDeps = with pkgs; [ boost sqlite taglib nlohmann_json ffmpeg pkg-config zlib ];
+      serverDeps = with pkgs; [ boost sqlite taglib nlohmann_json ffmpeg pkg-config zlib openssl cacert python3 ];
 
       serverShell = pkgs.mkShell {
         packages = [ pkgs.gcc16 pkgs.cmake pkgs.ninja ] ++ serverDeps;

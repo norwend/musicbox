@@ -1,0 +1,144 @@
+/* mb.net_impl.cpp — HTTP/HTTPS клиент на Boost.Beast + OpenSSL (с редиректами). */
+module;
+
+#include <boost/asio/connect.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ssl.hpp>
+#include <boost/beast/core.hpp>
+#include <boost/beast/http.hpp>
+#include <boost/beast/ssl.hpp>
+#include <openssl/ssl.h>
+
+module mb.net;
+
+import std;
+
+namespace {
+
+namespace asio = boost::asio;
+namespace beast = boost::beast;
+namespace http = beast::http;
+using tcp = asio::ip::tcp;
+
+struct ParsedUrl {
+    bool https = false;
+    std::string host;
+    std::string port;
+    std::string target;
+};
+
+ParsedUrl parseUrl(const std::string& url) {
+    ParsedUrl parsed;
+    std::string_view rest = url;
+    if (rest.starts_with("https://")) {
+        parsed.https = true;
+        parsed.port = "443";
+        rest.remove_prefix(8);
+    } else if (rest.starts_with("http://")) {
+        parsed.port = "80";
+        rest.remove_prefix(7);
+    } else {
+        throw std::runtime_error("unsupported URL scheme: " + url);
+    }
+    const auto slash = rest.find('/');
+    const std::string_view authority = slash == std::string_view::npos ? rest : rest.substr(0, slash);
+    if (const auto colon = authority.rfind(':'); colon != std::string_view::npos) {
+        parsed.host = std::string(authority.substr(0, colon));
+        parsed.port = std::string(authority.substr(colon + 1));
+    } else {
+        parsed.host = std::string(authority);
+    }
+    parsed.target = slash == std::string_view::npos ? "/" : std::string(rest.substr(slash));
+    return parsed;
+}
+
+http::request<http::empty_body> buildRequest(const std::string& host_header, const std::string& target,
+                                             const std::vector<std::pair<std::string, std::string>>& headers) {
+    http::request<http::empty_body> req{http::verb::get, target, 11};
+    req.set(http::field::host, host_header);
+    req.set(http::field::user_agent, "MusicBox/0.1 (https://github.com/example/musicbox)");
+    req.set(http::field::accept, "application/json");
+    req.set(http::field::connection, "close");
+    for (const auto& [name, value] : headers) req.set(name, value);
+    return req;
+}
+
+struct InternalResult {
+    int status = 0;
+    std::string body;
+    std::string location;
+};
+
+template <class Stream>
+InternalResult doRequest(Stream& stream, const std::string& host_header, const std::string& target,
+                         const std::vector<std::pair<std::string, std::string>>& headers) {
+    beast::error_code ec;
+    const auto req = buildRequest(host_header, target, headers);
+    http::write(stream, req, ec);
+    if (ec) throw std::runtime_error("http write failed: " + ec.message());
+
+    beast::flat_buffer buffer;
+    http::response<http::string_body> res;
+    http::read(stream, buffer, res, ec);
+    if (ec) throw std::runtime_error("http read failed: " + ec.message());
+
+    InternalResult result;
+    result.status = static_cast<int>(res.result_int());
+    result.body = std::move(res.body());
+    if (const auto it = res.find(http::field::location); it != res.end()) {
+        result.location = std::string(it->value());
+    }
+    return result;
+}
+
+std::string absoluteLocation(const ParsedUrl& base, const std::string& location) {
+    if (location.starts_with("http://") || location.starts_with("https://")) return location;
+    const std::string scheme = base.https ? "https://" : "http://";
+    return scheme + base.host + ":" + base.port +
+           (location.starts_with("/") ? location : "/" + location);
+}
+
+}  // namespace
+
+Mb::GetResult Mb::httpGet(const std::string& url,
+                          const std::vector<std::pair<std::string, std::string>>& headers) {
+    // TODO: добавить таймаут DNS-резолва (asio::async_resolve + таймер) —
+    // в некоторых окружениях getaddrinfo может висеть дольше IO-таймаутов.
+    std::string current = url;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        const ParsedUrl parsed = parseUrl(current);
+        asio::io_context io;
+        tcp::resolver resolver{io};
+        const auto endpoints = resolver.resolve(parsed.host, parsed.port);
+        const std::string host_header = parsed.host + ":" + parsed.port;
+
+        InternalResult result;
+        if (!parsed.https) {
+            beast::tcp_stream socket{io};
+            socket.expires_after(std::chrono::seconds(10));
+            socket.connect(endpoints);
+            result = doRequest(socket, host_header, parsed.target, headers);
+        } else {
+            asio::ssl::context ctx{asio::ssl::context::tls_client};
+            ctx.set_default_verify_paths();
+            ctx.set_verify_mode(asio::ssl::verify_peer);
+
+            beast::ssl_stream<beast::tcp_stream> stream{io, ctx};
+            stream.next_layer().expires_after(std::chrono::seconds(10));
+            stream.next_layer().connect(endpoints);
+            if (SSL_set_tlsext_host_name(stream.native_handle(), parsed.host.c_str()) != 1) {
+                throw std::runtime_error("TLS SNI failed");
+            }
+            stream.set_verify_callback(asio::ssl::host_name_verification(parsed.host));
+            stream.handshake(asio::ssl::stream_base::client);
+            result = doRequest(stream, host_header, parsed.target, headers);
+        }
+
+        if (result.status >= 300 && result.status < 400 && !result.location.empty()) {
+            current = absoluteLocation(parsed, result.location);
+            continue;
+        }
+        return GetResult{result.status, std::move(result.body)};
+    }
+    throw std::runtime_error("too many redirects");
+}

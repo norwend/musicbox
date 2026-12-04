@@ -19,6 +19,7 @@ import mb.db;
 import mb.library;
 import mb.plugins;
 import mb.jobs;
+import mb.enrich;
 
 namespace {
 
@@ -306,6 +307,33 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         try { id = std::stoll(seg[3]); }
         catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad track id"); }
         return streamTrack(sock, req, id, database);
+    }
+
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "enrich" &&
+        req.method() == http::verb::post) {
+        std::int64_t id = 0;
+        try { id = std::stoll(seg[3]); }
+        catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad track id"); }
+        const auto track = database.track(id);
+        if (!track) return sendError(sock, req, http::status::not_found, "track not found");
+        const std::string job_id = jobs.create("enrich:track:" + std::to_string(id));
+        std::thread([job_id, song = *track, &jobs, base = cfg.musicbrainz_url]() {
+            jobs.markRunning(job_id);
+            try {
+                const std::string candidates = Mb::searchCandidates(base, song.title, song.artist);
+                const json result = makeObject(
+                    {{"track", makeObject({{"id", song.id},
+                                           {"title", song.title},
+                                           {"artist", song.artist},
+                                           {"album", song.album}})},
+                     {"candidates", json::parse(candidates)}});
+                jobs.finish(job_id, result.dump());
+            } catch (const std::exception& e) {
+                jobs.fail(job_id, std::string("enrich failed: ") + e.what());
+            }
+        }).detach();
+        return sendJson(sock, req, http::status::accepted,
+                        makeObject({{"id", job_id}, {"status", "queued"}}));
     }
 
     if (seg.size() == 3 && seg[2] == "providers" && req.method() == http::verb::get) {

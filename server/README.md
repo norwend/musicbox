@@ -27,6 +27,8 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 
 Токен по умолчанию — `musicbox-dev` (`--no-auth` отключает авторизацию для dev).
 `--plugins DIR` — каталог аддонов (`.so`, ABI `mb.plugin`); `--staging DIR` — каталог импорта
+(по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует).
+`--musicbrainz-url` — базовый URL MusicBrainz (default https://musicbrainz.org; для тестов — локальный stub).
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
 

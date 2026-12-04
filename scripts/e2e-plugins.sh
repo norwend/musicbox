@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# E2E реестра аддонов: mock-аддон загружается, включается, вызывается через API,
-# состояние включённости переживает рестарт сервера.
+# E2E: реестр аддонов, импорт через staging, обогащение метаданных (MusicBrainz stub),
+# персистентность состояния аддонов между рестартами.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
 PORT="${PORT:-18081}"
+MB_PORT="${MB_PORT:-18090}"
 DATA="build/plugin-data"
 LOG="build/plugin-server.log"
 
-echo "== build mock addon"
+echo "== build addons"
 make -C server/plugins/examples/mock >/dev/null
 make -C server/plugins/examples/fixtures >/dev/null
 mkdir -p build/plugins
@@ -18,10 +19,19 @@ cp server/plugins/examples/fixtures/build/libfixtures_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 
+echo "== MusicBrainz stub"
+mkdir -p build/mb-stub/ws/2/recording
+cat > build/mb-stub/ws/2/recording/index.html <<'JSON'
+{"recordings":[{"id":"stub-mbid-1","title":"Alpha (stub)","score":100,"artist-credit":[{"name":"Test Artist"}],"releases":[{"title":"Test Album","date":"2020-05-01"}]}]}
+JSON
+python3 -m http.server "$MB_PORT" --directory build/mb-stub > build/mb-stub.log 2>&1 &
+STUB_PID=$!
+
 SERVER_PID=""
 start() {
     ./build/server/musicbox-server --library tests/fixtures/music --data "$DATA" \
-        --plugins build/plugins --port "$PORT" > "$LOG" 2>&1 &
+        --plugins build/plugins --port "$PORT" \
+        --musicbrainz-url "http://127.0.0.1:$MB_PORT" > "$LOG" 2>&1 &
     SERVER_PID=$!
     for _ in $(seq 1 100); do
         curl -sf "http://127.0.0.1:$PORT/api/v1/healthz" >/dev/null && return 0
@@ -35,6 +45,11 @@ stop() {
         wait "$SERVER_PID" 2>/dev/null || true
         SERVER_PID=""
     fi
+    if [ -n "$STUB_PID" ]; then
+        kill "$STUB_PID" 2>/dev/null || true
+        wait "$STUB_PID" 2>/dev/null || true
+        STUB_PID=""
+    fi
 }
 trap stop EXIT
 
@@ -42,6 +57,7 @@ rm -rf "$DATA"
 TOKEN="Authorization: Bearer musicbox-dev"
 
 start
+
 echo "== providers"
 PROVIDERS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers")
 echo "$PROVIDERS"
@@ -119,6 +135,27 @@ ALBUM=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/1")
 case "$ALBUM" in
     *'"track_count":3'*) ;;
     *) echo "$ALBUM"; echo "FAIL: album should now have 3 tracks (staging import)"; exit 1 ;;
+esac
+
+echo "== metadata enrich (MusicBrainz stub)"
+EJOB=$(curl -s -X POST -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/enrich")
+echo "$EJOB"
+EJOB_ID=$(printf '%s' "$EJOB" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+[ -n "$EJOB_ID" ] || { echo "FAIL: no enrich job id"; exit 1; }
+
+ESTATE=""
+for _ in $(seq 1 100); do
+    ESTATE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/$EJOB_ID")
+    case "$ESTATE" in
+        *'"status":"done"'*) break ;;
+        *'"status":"failed"'*) echo "$ESTATE"; echo "FAIL: enrich job failed"; exit 1 ;;
+    esac
+    sleep 0.1
+done
+echo "$ESTATE"
+case "$ESTATE" in
+    *'stub-mbid-1'*) ;;
+    *) echo "FAIL: enrich candidates missing stub recording"; exit 1 ;;
 esac
 
 echo "== persistence after restart"

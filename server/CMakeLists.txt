@@ -20,6 +20,7 @@ pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
 
 find_path(BOOST_INCLUDE_DIR boost/beast.hpp HINTS "$ENV{BOOST_ROOT}/include" REQUIRED)
 find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
+find_package(OpenSSL REQUIRED)
 
 add_library(mb_modules OBJECT)
 target_sources(mb_modules
@@ -33,13 +34,17 @@ target_sources(mb_modules
       src/mb.http.cppm
       src/mb.plugins.cppm
       src/mb.jobs.cppm
+      src/mb.net.cppm
+      src/mb.enrich.cppm
       plugins/sdk/mb.plugin.cppm
 )
 target_sources(mb_modules PRIVATE
   src/mb.http_impl.cpp
   src/mb.plugins_impl.cpp
+  src/mb.net_impl.cpp
+  src/mb.enrich_impl.cpp
 )
-target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS})
+target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS} OpenSSL::SSL OpenSSL::Crypto)
 target_include_directories(mb_modules PUBLIC
   "${BOOST_INCLUDE_DIR}"
   "${NLOHMANN_INCLUDE_DIR}"
@@ -51,3 +56,8 @@ target_link_libraries(mb_modules PUBLIC
 
 add_executable(musicbox-server src/main.cpp)
 target_link_libraries(musicbox-server PRIVATE mb_modules)
+
+enable_testing()
+add_executable(mb-enrich-tests tests/test_enrich.cpp)
+target_link_libraries(mb-enrich-tests PRIVATE mb_modules)
+add_test(NAME mb-enrich-tests COMMAND mb-enrich-tests)

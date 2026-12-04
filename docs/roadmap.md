@@ -58,6 +58,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   библиотеку; job возвращает `{"imported": N}`. Пример-аддон `fixtures`
   ([README](../server/plugins/examples/fixtures/README.md)): копирует файлы в staging — E2E
   проверяет, что после импорта альбом получает новый трек.
+- **Метаданные из интернета (инкремент 8):** HTTP/HTTPS-клиент `mb.net` (Beast+OpenSSL,
+  таймауты, редиректы), MusicBrainz-клиент `mb.enrich` (парсинг recording-search → кандидаты
+  {mbid,title,artist,album,year,score}), `POST /tracks/{id}/enrich` → job с кандидатами.
+  Проверено юнит-тестом парсинга и E2E через локальный stub MusicBrainz (`--musicbrainz-url`).
+  Далее: применение метаданных (`PATCH /tracks/{id}/metadata`), аддоны-провайдеры метаданных
+  поверх ABI (`httpGet`), обложки (CAA) и тексты (LRCLIB), `GET /packs`.
 
 ## Зависимости
 
