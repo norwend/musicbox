@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace mbcore {
+namespace MBCore {
 
 void Queue::clear() {
     tracks_.clear();
@@ -13,19 +13,19 @@ void Queue::clear() {
 void Queue::set_tracks(std::vector<Track> tracks) {
     tracks_ = std::move(tracks);
     current_.reset();
-    rebuild_order();
+    rebuildOrder();
 }
 
 void Queue::append(Track track) {
     tracks_.push_back(std::move(track));
-    rebuild_order();
+    rebuildOrder();
 }
 
 void Queue::insert(std::size_t index, Track track) {
     index = std::min(index, tracks_.size());
     tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(index), std::move(track));
     if (current_ && index <= *current_) ++*current_;
-    rebuild_order();
+    rebuildOrder();
 }
 
 void Queue::remove(std::size_t index) {
@@ -40,7 +40,7 @@ void Queue::remove(std::size_t index) {
             *current_ = std::min(*current_, tracks_.size() - 1);
         }
     }
-    rebuild_order();
+    rebuildOrder();
 }
 
 const Track* Queue::current() const {
@@ -48,23 +48,23 @@ const Track* Queue::current() const {
     return &tracks_[*current_];
 }
 
-void Queue::set_shuffle(bool on, unsigned seed) {
+void Queue::setShuffle(bool on, unsigned seed) {
     shuffle_ = on;
     rng_.seed(seed);
-    rebuild_order();
+    rebuildOrder();
 }
 
-void Queue::set_repeat(RepeatMode mode) { repeat_ = mode; }
+void Queue::setRepeat(RepeatMode mode) { repeat_ = mode; }
 
-void Queue::rebuild_order() {
+void Queue::rebuildOrder() {
     order_.resize(tracks_.size());
     for (std::size_t i = 0; i < tracks_.size(); ++i) order_[i] = i;
     if (shuffle_) std::shuffle(order_.begin(), order_.end(), rng_);
 }
 
-std::optional<std::size_t> Queue::next_index() {
+std::optional<std::size_t> Queue::nextIndex() {
     if (tracks_.empty()) return std::nullopt;
-    if (order_.empty()) rebuild_order();
+    if (order_.empty()) rebuildOrder();
     if (!current_) return order_.front();
     const auto it = std::find(order_.begin(), order_.end(), *current_);
     if (it == order_.end()) return order_.front();
@@ -74,9 +74,9 @@ std::optional<std::size_t> Queue::next_index() {
     return std::nullopt;
 }
 
-std::optional<std::size_t> Queue::previous_index() {
+std::optional<std::size_t> Queue::previousIndex() {
     if (tracks_.empty()) return std::nullopt;
-    if (order_.empty()) rebuild_order();
+    if (order_.empty()) rebuildOrder();
     if (!current_) return order_.back();
     const auto it = std::find(order_.begin(), order_.end(), *current_);
     if (it == order_.end()) return order_.back();
@@ -87,14 +87,14 @@ std::optional<std::size_t> Queue::previous_index() {
 }
 
 std::optional<Track> Queue::next() {
-    const auto index = next_index();
+    const auto index = nextIndex();
     if (!index) return std::nullopt;
     current_ = *index;
     return tracks_[*index];
 }
 
 std::optional<Track> Queue::previous() {
-    const auto index = previous_index();
+    const auto index = previousIndex();
     if (!index) return std::nullopt;
     current_ = *index;
     return tracks_[*index];
@@ -106,7 +106,7 @@ bool Queue::select(std::size_t index) {
     return true;
 }
 
-std::optional<Track> Queue::advance_after_finish() {
+std::optional<Track> Queue::advanceAfterFinish() {
     if (repeat_ == RepeatMode::one && current_) return tracks_[*current_];
     return next();
 }

@@ -132,7 +132,27 @@ POST в inbox'ы подписчиков → их обработка → их WS 
 - **Обновление**: schema-версия БД + миграции вперёд; конфиг TOML с дефолтами и валидацией.
 - **Мониторинг**: `/api/v1/healthz` (живость), метрики-счётчики в лог/опц. Prometheus.
 
-## 9. Решения и компромиссы
+## 9. Соглашения об именовании
+
+Единые правила для C++-кода (сервер, ядро клиента, аддоны):
+
+| Сущность | Стиль | Примеры |
+|---|---|---|
+| Классы и структуры | PascalCase | `PluginHost`, `TrackRow`, `ApiClient`, `Queue` |
+| Неймспейсы | PascalCase | `Mb`, `MBCore` |
+| Функции и методы | camelCase | `parseArgs`, `streamUrl`, `metadataSearch` |
+| Переменные и члены | snake_case | `track_id`, `plugins_dir`, `base_url_` |
+| Константы и макросы | UPPER_SNAKE | `MBCORE_OK`, `MB_PLUGIN_EXPORT` |
+| C-API (`extern "C"`) | camelCase с префиксом `mbcore` | `mbcoreClientCreate`, `mbcoreStreamUrl` |
+| C-ABI-структуры аддонов | PascalCase | `MbCtxV1`, `MbPluginV1` |
+| Модули C++ | `mb.*` — имя пакета (не неймспейс) | `mb.core`, `mb.plugin`, `mb.kit` |
+| Swift | типы PascalCase, методы/переменные camelCase (конвенции языка) | `CoreClient`, `loadAlbums` |
+
+Правило про Swift: классы — PascalCase, методы — camelCase (как и требует правило);
+переменные в Swift остаются camelCase по конвенциям языка — snake_case применяется в C++.
+Строки JSON (ключи API) не переименовываются — они часть контракта.
+
+## 10. Решения и компромиссы
 
 Записаны в [decisions/](decisions/): лицензия (0000), модули C++23 (0001), хранилище/доставка
 (0002), скан библиотеки (0003), метаданные (0004), аддон ABI (0005), федерация (0006),

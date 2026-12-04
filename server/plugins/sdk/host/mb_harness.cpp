@@ -1,6 +1,6 @@
 /* mb_harness.cpp — локальный тест-драйвер аддонов (часть SDK).
  *
- * Запуск: mb_harness <addon.so> <tests.txt>
+ * Запуск: mb_harness <Addon.so> <tests.txt>
  * Формат tests.txt — строки, поля через TAB:
  *     <op>	<args JSON>	<ожидаемая подстрока>
  * Пустая третья колонка означает «ожидается пустой результат».
@@ -12,11 +12,11 @@ import std;
 
 namespace {
 
-void log_cb(mb_ctx_v1*, int level, const char* msg) {
+void logCb(MbCtxV1*, int level, const char* msg) {
     std::printf("  [log %d] %s\n", level, msg);
 }
 
-int json_emit_cb(mb_ctx_v1*, const char* json) {
+int jsonEmitCb(MbCtxV1*, const char* json) {
     std::printf("  [event] %s\n", json);
     return 0;
 }
@@ -25,19 +25,19 @@ int json_emit_cb(mb_ctx_v1*, const char* json) {
 
 int main(int argc, char* argv[]) {
     if (argc != 3) {
-        std::cerr << "usage: mb_harness <addon.so> <tests.txt>\n";
+        std::cerr << "usage: mb_harness <Addon.so> <tests.txt>\n";
         return 2;
     }
 
     void* handle = dlopen(argv[1], RTLD_NOW);
     if (!handle) { std::cerr << "dlopen: " << dlerror() << "\n"; return 1; }
-    auto* entry = reinterpret_cast<mb_plugin_entry_fn>(dlsym(handle, "mb_plugin_entry"));
+    auto* entry = reinterpret_cast<MbPluginEntryFn>(dlsym(handle, "mbPluginEntry"));
     if (!entry) { std::cerr << "dlsym: " << dlerror() << "\n"; return 1; }
 
-    const mb_plugin_v1* p = entry();
-    std::printf("addon: %s\n", p->manifest_json());
+    const MbPluginV1* p = entry();
+    std::printf("Addon: %s\n", p->manifestJson());
 
-    mb_ctx_v1 ctx{nullptr, log_cb, json_emit_cb, nullptr};
+    MbCtxV1 ctx{nullptr, logCb, jsonEmitCb, nullptr};
     p->init(&ctx);
 
     int passed = 0, failed = 0;
@@ -55,8 +55,8 @@ int main(int argc, char* argv[]) {
 
         char* out = nullptr;
         int rc = -1;
-        if (op == "metadata_search") rc = p->ops.metadata_search(&ctx, args.c_str(), &out);
-        else if (op == "import_submit") rc = p->ops.import_submit(&ctx, args.c_str(), &out);
+        if (op == "metadataSearch") rc = p->ops.metadataSearch(&ctx, args.c_str(), &out);
+        else if (op == "importSubmit") rc = p->ops.importSubmit(&ctx, args.c_str(), &out);
         else { std::printf("  FAIL line %d: unknown op '%s'\n", lineno, op.c_str()); ++failed; continue; }
 
         const bool ok = (rc == 0) && ((expect.empty() && !out) || (out && std::strstr(out, expect.c_str())));

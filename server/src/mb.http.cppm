@@ -7,9 +7,9 @@ export module mb.http;
 
 export import std;
 import mb.core;
-import mb.db;
+import mb.Db;
 import mb.plugins;
 
-export namespace mb {
-void run_http_server(const config& cfg, db& database, plugin_host& plugins);
+export namespace Mb {
+void runHttpServer(const Config& cfg, Db& database, PluginHost& plugins);
 }

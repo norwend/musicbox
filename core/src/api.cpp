@@ -6,11 +6,11 @@
 #include <charconv>
 #include <cstdio>
 
-namespace mbcore {
+namespace MBCore {
 
 namespace {
 
-std::string url_encode(std::string_view value) {
+std::string urlEncode(std::string_view value) {
     std::string out;
     out.reserve(value.size());
     for (unsigned char c : value) {
@@ -64,7 +64,7 @@ Artist parse_artist(const nlohmann::json& j) {
 
 }  // namespace
 
-std::string ApiClient::trim_slash(std::string url) {
+std::string ApiClient::trimSlash(std::string url) {
     while (!url.empty() && url.back() == '/') url.pop_back();
     return url;
 }
@@ -86,7 +86,7 @@ std::expected<HttpResponse, ApiError> ApiClient::get(std::string_view path, std:
 }
 
 std::expected<std::vector<Album>, ApiError> ApiClient::albums(std::string_view sort) {
-    auto response = get("/api/v1/library/albums", "sort=" + url_encode(sort));
+    auto response = get("/api/v1/library/albums", "sort=" + urlEncode(sort));
     if (!response) return std::unexpected(response.error());
     try {
         const auto j = nlohmann::json::parse(response->body);
@@ -129,7 +129,7 @@ std::expected<std::vector<Artist>, ApiError> ApiClient::artists() {
 }
 
 std::expected<std::vector<Track>, ApiError> ApiClient::search(std::string_view query) {
-    auto response = get("/api/v1/search", "q=" + url_encode(query));
+    auto response = get("/api/v1/search", "q=" + urlEncode(query));
     if (!response) return std::unexpected(response.error());
     try {
         const auto j = nlohmann::json::parse(response->body);
@@ -141,7 +141,7 @@ std::expected<std::vector<Track>, ApiError> ApiClient::search(std::string_view q
     }
 }
 
-std::string ApiClient::stream_url(std::int64_t track_id) const {
+std::string ApiClient::streamUrl(std::int64_t track_id) const {
     return base_url_ + "/api/v1/tracks/" + std::to_string(track_id) + "/stream";
 }
 

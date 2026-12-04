@@ -8,33 +8,33 @@ module;
 export module mb.library;
 
 export import std;
-import mb.db;
+import mb.Db;
 
-export namespace mb {
+export namespace Mb {
 
-struct scan_stats {
+struct ScanStats {
     int files{};
     int added{};
     int skipped{};
     int failed{};
 };
 
-scan_stats scan(db& database, const std::vector<std::filesystem::path>& roots);
+ScanStats scan(Db& database, const std::vector<std::filesystem::path>& roots);
 
-}  // namespace mb
+}  // namespace Mb
 
 namespace {
 
-bool has_audio_extension(const std::filesystem::path& p) {
-    static constexpr std::array<std::string_view, 9> kExtensions = {
+bool hasAudioExtension(const std::filesystem::path& p) {
+    static constexpr std::array<std::string_view, 9> k_extensions = {
         ".flac", ".mp3", ".wav", ".aiff", ".aif", ".ogg", ".opus", ".m4a", ".aac"};
     std::string ext = p.extension().string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    for (auto e : kExtensions) if (ext == e) return true;
+    for (auto e : k_extensions) if (ext == e) return true;
     return false;
 }
 
-std::string format_of(const std::filesystem::path& p) {
+std::string formatOf(const std::filesystem::path& p) {
     std::string ext = p.extension().string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (!ext.empty() && ext.front() == '.') ext.erase(ext.begin());
@@ -45,8 +45,8 @@ std::string utf8(const TagLib::String& s) { return s.to8Bit(true); }
 
 }  // namespace
 
-mb::scan_stats mb::scan(db& database, const std::vector<std::filesystem::path>& roots) {
-    scan_stats stats;
+Mb::ScanStats Mb::scan(Db& database, const std::vector<std::filesystem::path>& roots) {
+    ScanStats stats;
     for (const auto& root : roots) {
         std::error_code ec;
         if (!std::filesystem::exists(root, ec)) {
@@ -58,11 +58,11 @@ mb::scan_stats mb::scan(db& database, const std::vector<std::filesystem::path>& 
             if (ec) break;
             if (!entry.is_regular_file(ec)) continue;
             const auto path = entry.path();
-            if (!has_audio_extension(path)) continue;
+            if (!hasAudioExtension(path)) continue;
             ++stats.files;
             const std::string path_str = path.string();
             try {
-                if (database.track_exists(path_str)) { ++stats.skipped; continue; }
+                if (database.trackExists(path_str)) { ++stats.skipped; continue; }
 
                 TagLib::FileRef file(path_str.c_str());
                 if (file.isNull() || !file.tag() || !file.audioProperties()) {
@@ -80,11 +80,11 @@ mb::scan_stats mb::scan(db& database, const std::vector<std::filesystem::path>& 
                 if (artist.empty()) artist = "Unknown Artist";
                 if (album.empty()) album = "Unknown Album";
 
-                const auto artist_id = database.get_or_create_artist(artist);
-                const auto album_id = database.get_or_create_album(artist_id, album, year, genre);
-                database.insert_track(album_id, artist_id, title, track_no,
+                const auto artist_id = database.getOrCreateArtist(artist);
+                const auto album_id = database.getOrCreateAlbum(artist_id, album, year, genre);
+                database.insertTrack(album_id, artist_id, title, track_no,
                                       file.audioProperties()->lengthInSeconds(),
-                                      format_of(path), path_str);
+                                      formatOf(path), path_str);
                 ++stats.added;
             } catch (const std::exception&) {
                 ++stats.failed;

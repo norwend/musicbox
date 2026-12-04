@@ -15,8 +15,8 @@
    **паки** (после авторизации) и **контент-контракты** (ReleaseCard, TrackListItem,
    SearchResults, FeedSection, RecommendationCard, HubPage), которые рендерит сам, нативно по HIG.
 2. **ABI v1** — обычный именованный модуль SDK `mb.plugin` (без C-заголовка и макросов,
-   Linux-only): POD-структуры `mb_ctx_v1`/`mb_plugin_v1`, колбэки операций, версия —
-   `mb_plugin_abi` (constexpr); C-линковка — только у точки входа `mb_plugin_entry`
+   Linux-only): POD-структуры `MbCtxV1`/`MbPluginV1`, колбэки операций, версия —
+   `mb_plugin_abi` (constexpr); C-линковка — только у точки входа `mbPluginEntry`
    (иначе `dlsym` не найдёт символ); STL/исключения через границу не ходят.
 3. **Манифест**: capabilities (`import.source`, `metadata.*`, `scrobble`, `recommend`,
    `bridge.telegram`, `bridge.xmpp`, будущий `hub.provider`), `configSchema` (JSON Schema),
@@ -30,8 +30,8 @@
 7. Язык реализации аддона свободный: внутри — C++23 с модулями (`import mb.plugin;`,
    `import std;` — модуль std из `bits/std.cc` либstdc++, CMake ≥ 4 при GCC 16 делает это
    автоматически); C-линковка — только у точки входа (нет стабильного C++ ABI через dlopen).
-8. **DX**: поверх ABI — эргономичный модуль `mb.kit` (базовый класс `mb::addon`, мост
-   `mb::bridge` с перехватом исключений и владением памятью, реэкспорт `std`), скаффолдер
+8. **DX**: поверх ABI — эргономичный модуль `mb.kit` (базовый класс `Mb::Addon`, мост
+   `Mb::Bridge` с перехватом исключений и владением памятью, реэкспорт `std`), скаффолдер
    `mb-addon new/build/test` и локальный тест-харнесс с декларативными тестами. Автор пишет
    один класс + точку входа; детали ABI, сборки модулей и std.o скрыты.
 

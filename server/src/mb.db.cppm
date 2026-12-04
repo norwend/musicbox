@@ -1,15 +1,15 @@
-/* mb.db.cppm — SQLite: схема, вставки с параметрами, выборки для API. */
+/* mb.Db.cppm — SQLite: схема, вставки с параметрами, выборки для API. */
 module;
 
 #include <sqlite3.h>
 
-export module mb.db;
+export module mb.Db;
 
 export import std;
 
-export namespace mb {
+export namespace Mb {
 
-struct album_row {
+struct AlbumRow {
     std::int64_t id{};
     std::string title;
     std::string artist;
@@ -18,7 +18,7 @@ struct album_row {
     int track_count{};
 };
 
-struct track_row {
+struct TrackRow {
     std::int64_t id{};
     std::int64_t album_id{};
     std::string title;
@@ -30,9 +30,9 @@ struct track_row {
     std::string path;
 };
 
-class db {
+class Db {
 public:
-    explicit db(const std::filesystem::path& file)
+    explicit Db(const std::filesystem::path& file)
         : db_(open(file)) {
         exec("PRAGMA journal_mode=WAL;");
         exec("PRAGMA foreign_keys=ON;");
@@ -67,9 +67,9 @@ public:
         )");
     }
 
-    ~db() { sqlite3_close(db_); }
-    db(const db&) = delete;
-    db& operator=(const db&) = delete;
+    ~Db() { sqlite3_close(db_); }
+    Db(const Db&) = delete;
+    Db& operator=(const Db&) = delete;
 
     void exec(const std::string& sql) {
         std::lock_guard lock(mu_);
@@ -81,27 +81,27 @@ public:
         }
     }
 
-    std::int64_t get_or_create_artist(const std::string& name) {
+    std::int64_t getOrCreateArtist(const std::string& name) {
         std::lock_guard lock(mu_);
-        if (const auto id = query_id("SELECT id FROM artists WHERE name = ?;", name)) return *id;
+        if (const auto id = queryId("SELECT id FROM artists WHERE name = ?;", name)) return *id;
         return insert("INSERT INTO artists(name) VALUES (?);", {name});
     }
 
-    std::int64_t get_or_create_album(std::int64_t artist_id, const std::string& title,
+    std::int64_t getOrCreateAlbum(std::int64_t artist_id, const std::string& title,
                                      int year, const std::string& genre) {
         std::lock_guard lock(mu_);
-        if (const auto id = query_id("SELECT id FROM albums WHERE artist_id = ? AND title = ?;",
+        if (const auto id = queryId("SELECT id FROM albums WHERE artist_id = ? AND title = ?;",
                                      std::to_string(artist_id), title)) return *id;
         return insert("INSERT INTO albums(artist_id, title, year, genre) VALUES (?, ?, ?, ?);",
                       {std::to_string(artist_id), title, std::to_string(year), genre});
     }
 
-    bool track_exists(const std::string& path) {
+    bool trackExists(const std::string& path) {
         std::lock_guard lock(mu_);
-        return query_id("SELECT id FROM tracks WHERE path = ?;", path).has_value();
+        return queryId("SELECT id FROM tracks WHERE path = ?;", path).has_value();
     }
 
-    void insert_track(std::int64_t album_id, std::int64_t artist_id, const std::string& title,
+    void insertTrack(std::int64_t album_id, std::int64_t artist_id, const std::string& title,
                       int track_no, int duration, const std::string& format, const std::string& path) {
         std::lock_guard lock(mu_);
         insert("INSERT INTO tracks(album_id, artist_id, title, track_no, duration, format, path) "
@@ -110,7 +110,7 @@ public:
                 std::to_string(duration), format, path});
     }
 
-    std::vector<album_row> albums(const std::string& sort) {
+    std::vector<AlbumRow> albums(const std::string& sort) {
         std::lock_guard lock(mu_);
         const std::string order = sort == "artist"   ? "ar.name ASC"
                                   : sort == "title"  ? "a.title ASC"
@@ -121,27 +121,27 @@ public:
             "FROM albums a JOIN artists ar ON ar.id = a.artist_id "
             "LEFT JOIN tracks t ON t.album_id = a.id "
             "GROUP BY a.id, a.title, ar.name, a.year, a.genre ORDER BY " + order + ";";
-        std::vector<album_row> rows;
-        stmt s(db_, sql.c_str());
-        while (s.step()) rows.push_back(read_album(s));
+        std::vector<AlbumRow> rows;
+        Stmt s(db_, sql.c_str());
+        while (s.step()) rows.push_back(readAlbum(s));
         return rows;
     }
 
-    std::optional<album_row> album(std::int64_t id) {
+    std::optional<AlbumRow> album(std::int64_t id) {
         std::lock_guard lock(mu_);
-        stmt s(db_,
+        Stmt s(db_,
                "SELECT a.id, a.title, ar.name, a.year, a.genre, COUNT(t.id) "
                "FROM albums a JOIN artists ar ON ar.id = a.artist_id "
                "LEFT JOIN tracks t ON t.album_id = a.id WHERE a.id = ? "
                "GROUP BY a.id, a.title, ar.name, a.year, a.genre;");
-        s.bind_int64(1, id);
+        s.bindInt64(1, id);
         if (!s.step()) return std::nullopt;
-        return read_album(s);
+        return readAlbum(s);
     }
 
-    std::vector<track_row> tracks_of_album(std::int64_t album_id) {
+    std::vector<TrackRow> tracksOfAlbum(std::int64_t album_id) {
         std::lock_guard lock(mu_);
-        return query_tracks("SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
+        return queryTracks("SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
                             "t.duration, t.format, t.path "
                             "FROM tracks t JOIN albums a ON a.id = t.album_id "
                             "JOIN artists ar ON ar.id = t.artist_id "
@@ -149,10 +149,10 @@ public:
                             std::to_string(album_id));
     }
 
-    std::vector<track_row> search(const std::string& q) {
+    std::vector<TrackRow> search(const std::string& q) {
         std::lock_guard lock(mu_);
         const std::string pattern = "%" + q + "%";
-        return query_tracks("SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
+        return queryTracks("SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
                             "t.duration, t.format, t.path "
                             "FROM tracks t JOIN albums a ON a.id = t.album_id "
                             "JOIN artists ar ON ar.id = t.artist_id "
@@ -161,62 +161,62 @@ public:
                             pattern, pattern, pattern);
     }
 
-    std::optional<track_row> track(std::int64_t id) {
+    std::optional<TrackRow> track(std::int64_t id) {
         std::lock_guard lock(mu_);
-        stmt s(db_,
+        Stmt s(db_,
                "SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, t.duration, "
                "t.format, t.path "
                "FROM tracks t JOIN albums a ON a.id = t.album_id "
                "JOIN artists ar ON ar.id = t.artist_id WHERE t.id = ?;");
-        s.bind_int64(1, id);
+        s.bindInt64(1, id);
         if (!s.step()) return std::nullopt;
-        return read_track(s);
+        return readTrack(s);
     }
 
     std::vector<std::pair<std::int64_t, std::string>> artists() {
         std::lock_guard lock(mu_);
         std::vector<std::pair<std::int64_t, std::string>> out;
-        stmt s(db_, "SELECT id, name FROM artists ORDER BY name;");
-        while (s.step()) out.emplace_back(s.col_int64(0), s.col_text(1));
+        Stmt s(db_, "SELECT id, name FROM artists ORDER BY name;");
+        while (s.step()) out.emplace_back(s.colInt64(0), s.colText(1));
         return out;
     }
 
-    std::optional<bool> plugin_enabled(const std::string& id) {
+    std::optional<bool> pluginEnabled(const std::string& id) {
         std::lock_guard lock(mu_);
-        stmt s(db_, "SELECT enabled FROM plugins WHERE id = ?;");
-        s.bind_text(1, id);
+        Stmt s(db_, "SELECT enabled FROM plugins WHERE id = ?;");
+        s.bindText(1, id);
         if (!s.step()) return std::nullopt;
-        return s.col_int64(0) != 0;
+        return s.colInt64(0) != 0;
     }
 
-    void set_plugin_enabled(const std::string& id, bool enabled) {
+    void setPluginEnabled(const std::string& id, bool enabled) {
         std::lock_guard lock(mu_);
-        stmt s(db_, "INSERT INTO plugins(id, enabled) VALUES (?, ?) "
+        Stmt s(db_, "INSERT INTO plugins(id, enabled) VALUES (?, ?) "
                     "ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled;");
-        s.bind_text(1, id);
-        s.bind_int64(2, enabled ? 1 : 0);
+        s.bindText(1, id);
+        s.bindInt64(2, enabled ? 1 : 0);
         s.exec();
     }
 
 private:
-    struct stmt {
+    struct Stmt {
         sqlite3_stmt* s = nullptr;
-        stmt(sqlite3* d, const char* sql) {
+        Stmt(sqlite3* d, const char* sql) {
             if (sqlite3_prepare_v2(d, sql, -1, &s, nullptr) != SQLITE_OK) {
                 throw std::runtime_error("prepare failed: " + std::string(sqlite3_errmsg(d)));
             }
         }
-        ~stmt() { sqlite3_finalize(s); }
-        void bind_text(int i, const std::string& v) {
+        ~Stmt() { sqlite3_finalize(s); }
+        void bindText(int i, const std::string& v) {
             sqlite3_bind_text(s, i, v.c_str(), static_cast<int>(v.size()), SQLITE_TRANSIENT);
         }
-        void bind_int64(int i, std::int64_t v) { sqlite3_bind_int64(s, i, v); }
+        void bindInt64(int i, std::int64_t v) { sqlite3_bind_int64(s, i, v); }
         bool step() { return sqlite3_step(s) == SQLITE_ROW; }
         void exec() {
             if (sqlite3_step(s) != SQLITE_DONE) throw std::runtime_error("sqlite step failed");
         }
-        std::int64_t col_int64(int i) { return sqlite3_column_int64(s, i); }
-        std::string col_text(int i) {
+        std::int64_t colInt64(int i) { return sqlite3_column_int64(s, i); }
+        std::string colText(int i) {
             const auto* t = sqlite3_column_text(s, i);
             return t ? reinterpret_cast<const char*>(t) : "";
         }
@@ -233,69 +233,69 @@ private:
         return d;
     }
 
-    std::optional<std::int64_t> query_id(const std::string& sql, const std::string& a) {
-        stmt s(db_, sql.c_str());
-        s.bind_text(1, a);
+    std::optional<std::int64_t> queryId(const std::string& sql, const std::string& a) {
+        Stmt s(db_, sql.c_str());
+        s.bindText(1, a);
         if (!s.step()) return std::nullopt;
-        return s.col_int64(0);
+        return s.colInt64(0);
     }
 
-    std::optional<std::int64_t> query_id(const std::string& sql, const std::string& a, const std::string& b) {
-        stmt s(db_, sql.c_str());
-        s.bind_text(1, a);
-        s.bind_text(2, b);
+    std::optional<std::int64_t> queryId(const std::string& sql, const std::string& a, const std::string& b) {
+        Stmt s(db_, sql.c_str());
+        s.bindText(1, a);
+        s.bindText(2, b);
         if (!s.step()) return std::nullopt;
-        return s.col_int64(0);
+        return s.colInt64(0);
     }
 
     std::int64_t insert(const std::string& sql, const std::vector<std::string>& values) {
-        stmt s(db_, sql.c_str());
-        for (int i = 0; i < static_cast<int>(values.size()); ++i) s.bind_text(i + 1, values[static_cast<std::size_t>(i)]);
+        Stmt s(db_, sql.c_str());
+        for (int i = 0; i < static_cast<int>(values.size()); ++i) s.bindText(i + 1, values[static_cast<std::size_t>(i)]);
         s.exec();
         return sqlite3_last_insert_rowid(db_);
     }
 
-    static album_row read_album(stmt& s) {
-        album_row a;
-        a.id = s.col_int64(0);
-        a.title = s.col_text(1);
-        a.artist = s.col_text(2);
-        a.year = static_cast<int>(s.col_int64(3));
-        a.genre = s.col_text(4);
-        a.track_count = static_cast<int>(s.col_int64(5));
+    static AlbumRow readAlbum(Stmt& s) {
+        AlbumRow a;
+        a.id = s.colInt64(0);
+        a.title = s.colText(1);
+        a.artist = s.colText(2);
+        a.year = static_cast<int>(s.colInt64(3));
+        a.genre = s.colText(4);
+        a.track_count = static_cast<int>(s.colInt64(5));
         return a;
     }
 
-    static track_row read_track(stmt& s) {
-        track_row t;
-        t.id = s.col_int64(0);
-        t.album_id = s.col_int64(1);
-        t.title = s.col_text(2);
-        t.artist = s.col_text(3);
-        t.album = s.col_text(4);
-        t.track_no = static_cast<int>(s.col_int64(5));
-        t.duration = static_cast<int>(s.col_int64(6));
-        t.format = s.col_text(7);
-        t.path = s.col_text(8);
+    static TrackRow readTrack(Stmt& s) {
+        TrackRow t;
+        t.id = s.colInt64(0);
+        t.album_id = s.colInt64(1);
+        t.title = s.colText(2);
+        t.artist = s.colText(3);
+        t.album = s.colText(4);
+        t.track_no = static_cast<int>(s.colInt64(5));
+        t.duration = static_cast<int>(s.colInt64(6));
+        t.format = s.colText(7);
+        t.path = s.colText(8);
         return t;
     }
 
-    std::vector<track_row> query_tracks(const std::string& sql, const std::string& a) {
-        stmt s(db_, sql.c_str());
-        s.bind_text(1, a);
-        std::vector<track_row> rows;
-        while (s.step()) rows.push_back(read_track(s));
+    std::vector<TrackRow> queryTracks(const std::string& sql, const std::string& a) {
+        Stmt s(db_, sql.c_str());
+        s.bindText(1, a);
+        std::vector<TrackRow> rows;
+        while (s.step()) rows.push_back(readTrack(s));
         return rows;
     }
 
-    std::vector<track_row> query_tracks(const std::string& sql, const std::string& a,
+    std::vector<TrackRow> queryTracks(const std::string& sql, const std::string& a,
                                         const std::string& b, const std::string& c) {
-        stmt s(db_, sql.c_str());
-        s.bind_text(1, a);
-        s.bind_text(2, b);
-        s.bind_text(3, c);
-        std::vector<track_row> rows;
-        while (s.step()) rows.push_back(read_track(s));
+        Stmt s(db_, sql.c_str());
+        s.bindText(1, a);
+        s.bindText(2, b);
+        s.bindText(3, c);
+        std::vector<TrackRow> rows;
+        while (s.step()) rows.push_back(readTrack(s));
         return rows;
     }
 
@@ -303,4 +303,4 @@ private:
     std::mutex mu_;
 };
 
-}  // namespace mb
+}  // namespace Mb

@@ -42,6 +42,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `POST /providers/{id}/search` (сквозной вызов ABI). E2E: [scripts/e2e-plugins.sh](../scripts/e2e-plugins.sh)
   на mock-аддоне из SDK. Дальше: `POST /import` через аддон-источник, метаданные
   (MusicBrainz/AcoustID/CAA/LRCLIB) как аддоны, `GET /packs`.
+- **Единые соглашения об именовании (инкремент 5):** PascalCase для классов и неймспейсов
+  (`Mb`, `MBCore`, `PluginHost`), camelCase для функций/методов (`parseArgs`, `streamUrl`),
+  snake_case для переменных, C-API — `mbcoreClient*`, ABI аддонов — `MbCtxV1`/`MbPluginV1`.
+  Обновлены сервер, SDK аддонов, `mbcore`, C-API, Swift-мост и документация
+  ([architecture.md §9](architecture.md)); после чистых пересборок зелёные unit-тесты,
+  интеграция и E2E аддонов.
 
 ## Зависимости
 

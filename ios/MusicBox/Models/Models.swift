@@ -18,18 +18,18 @@ struct Album: Decodable, Identifiable, Hashable {
     let year: Int
     let genre: String
     let trackCount: Int
-    let coverURL: String?
+    let coverUrl: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, artist, year, genre
         case trackCount = "track_count"
-        case coverURL = "cover_url"
+        case coverUrl = "cover_url"
     }
 }
 
 struct Track: Decodable, Identifiable, Hashable {
     let id: Int64
-    let albumID: Int64
+    let albumId: Int64
     let title: String
     let artist: String
     let album: String
@@ -39,7 +39,7 @@ struct Track: Decodable, Identifiable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, artist, album, duration, format
-        case albumID = "album_id"
+        case albumId = "album_id"
         case trackNo = "track_no"
     }
 }
@@ -50,12 +50,12 @@ struct AlbumDetail: Decodable {
     let artist: String
     let year: Int
     let trackCount: Int
-    let coverURL: String?
+    let coverUrl: String?
     let tracks: [Track]
 
     enum CodingKeys: String, CodingKey {
         case id, title, artist, year, tracks
         case trackCount = "track_count"
-        case coverURL = "cover_url"
+        case coverUrl = "cover_url"
     }
 }

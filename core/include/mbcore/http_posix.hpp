@@ -4,7 +4,7 @@
 
 #include "http.hpp"
 
-namespace mbcore {
+namespace MBCore {
 
 class PosixHttpClient final : public HttpClient {
 public:

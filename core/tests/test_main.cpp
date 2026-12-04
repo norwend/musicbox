@@ -20,8 +20,8 @@ int g_failures = 0;
         }                                                                 \
     } while (false)
 
-mbcore::Track make_track(std::int64_t id, std::string title) {
-    mbcore::Track t;
+MBCore::Track makeTrack(std::int64_t id, std::string title) {
+    MBCore::Track t;
     t.id = id;
     t.title = std::move(title);
     t.album_id = 1;
@@ -33,20 +33,20 @@ mbcore::Track make_track(std::int64_t id, std::string title) {
     return t;
 }
 
-mbcore::HttpResponse json_response(std::string body, int status = 200) {
-    mbcore::HttpResponse r;
+MBCore::HttpResponse jsonResponse(std::string body, int status = 200) {
+    MBCore::HttpResponse r;
     r.status = status;
     r.body = std::move(body);
     return r;
 }
 
-void test_queue_basic() {
-    mbcore::Queue q;
-    q.set_tracks({make_track(1, "A"), make_track(2, "B"), make_track(3, "C")});
+void testQueueBasic() {
+    MBCore::Queue q;
+    q.set_tracks({makeTrack(1, "A"), makeTrack(2, "B"), makeTrack(3, "C")});
 
     auto first = q.next();
     CHECK(first && first->id == 1);
-    CHECK(q.current_index() == 0);
+    CHECK(q.currentIndex() == 0);
     CHECK(q.current() && q.current()->id == 1);
 
     auto second = q.next();
@@ -62,36 +62,36 @@ void test_queue_basic() {
     CHECK(!q.next().has_value());
 }
 
-void test_queue_repeat_all() {
-    mbcore::Queue q;
-    q.set_tracks({make_track(1, "A"), make_track(2, "B")});
-    q.set_repeat(mbcore::RepeatMode::all);
+void testQueueRepeatAll() {
+    MBCore::Queue q;
+    q.set_tracks({makeTrack(1, "A"), makeTrack(2, "B")});
+    q.setRepeat(MBCore::RepeatMode::all);
     CHECK(q.next() && q.next());
-    CHECK(q.current_index() == 1);
+    CHECK(q.currentIndex() == 1);
     auto wrapped = q.next();
     CHECK(wrapped && wrapped->id == 1);
 }
 
-void test_queue_repeat_one() {
-    mbcore::Queue q;
-    q.set_tracks({make_track(1, "A"), make_track(2, "B")});
+void testQueueRepeatOne() {
+    MBCore::Queue q;
+    q.set_tracks({makeTrack(1, "A"), makeTrack(2, "B")});
     CHECK(q.select(0));
-    q.set_repeat(mbcore::RepeatMode::one);
-    auto same = q.advance_after_finish();
+    q.setRepeat(MBCore::RepeatMode::one);
+    auto same = q.advanceAfterFinish();
     CHECK(same && same->id == 1);
-    CHECK(q.current_index() == 0);
+    CHECK(q.currentIndex() == 0);
 }
 
-void test_queue_shuffle_deterministic() {
-    std::vector<mbcore::Track> tracks;
-    for (int i = 1; i <= 20; ++i) tracks.push_back(make_track(i, "T" + std::to_string(i)));
+void testQueueShuffleDeterministic() {
+    std::vector<MBCore::Track> tracks;
+    for (int i = 1; i <= 20; ++i) tracks.push_back(makeTrack(i, "T" + std::to_string(i)));
 
     auto collect = [&] {
-        mbcore::Queue q;
-        q.set_shuffle(true, 12345);
+        MBCore::Queue q;
+        q.setShuffle(true, 12345);
         q.set_tracks(tracks);
         std::vector<std::int64_t> order;
-        q.set_repeat(mbcore::RepeatMode::all);
+        q.setRepeat(MBCore::RepeatMode::all);
         for (int i = 0; i < 20; ++i) {
             auto t = q.next();
             if (!t) break;
@@ -106,25 +106,25 @@ void test_queue_shuffle_deterministic() {
     CHECK(first == second);
 }
 
-void test_queue_remove() {
-    mbcore::Queue q;
-    q.set_tracks({make_track(1, "A"), make_track(2, "B"), make_track(3, "C")});
+void testQueueRemove() {
+    MBCore::Queue q;
+    q.set_tracks({makeTrack(1, "A"), makeTrack(2, "B"), makeTrack(3, "C")});
     CHECK(q.select(1));
     q.remove(0);
-    CHECK(q.current_index() == 0);
+    CHECK(q.currentIndex() == 0);
     CHECK(q.current() && q.current()->id == 2);
     CHECK(q.tracks().size() == 2);
 }
 
-void test_api_albums() {
-    mbcore::FakeHttpClient fake({
+void testApiAlbums() {
+    MBCore::FakeHttpClient fake({
         {"http://x/api/v1/library/albums?sort=year",
-         json_response(R"({"items":[
+         jsonResponse(R"({"items":[
             {"id":1,"title":"Test Album","artist":"Test Artist","year":2020,"genre":"rock","track_count":2,"cover_url":null},
             {"id":2,"title":"Loose","artist":"Other","year":2021,"genre":"","track_count":1,"cover_url":"https://example.invalid/c.jpg"}
          ]})")},
     });
-    mbcore::ApiClient api(fake, "http://x/", "tok");
+    MBCore::ApiClient api(fake, "http://x/", "tok");
     auto albums = api.albums("year");
     CHECK(albums.has_value());
     if (albums) {
@@ -138,15 +138,15 @@ void test_api_albums() {
     CHECK(fake.last.headers.contains("Authorization"));
 }
 
-void test_api_album_detail() {
-    mbcore::FakeHttpClient fake({
+void testApiAlbumDetail() {
+    MBCore::FakeHttpClient fake({
         {"http://x/api/v1/library/albums/7",
-         json_response(R"({"id":7,"title":"Alb","artist":"Art","year":1999,"genre":"","track_count":1,
+         jsonResponse(R"({"id":7,"title":"Alb","artist":"Art","year":1999,"genre":"","track_count":1,
             "cover_url":null,
             "tracks":[{"id":70,"album_id":7,"title":"Tr","artist":"Art","album":"Alb","track_no":1,
                        "duration":123,"format":"flac","playable_formats":["original"],"cover_url":null}]})")},
     });
-    mbcore::ApiClient api(fake, "http://x", "");
+    MBCore::ApiClient api(fake, "http://x", "");
     auto detail = api.album(7);
     CHECK(detail.has_value());
     if (detail) {
@@ -157,66 +157,66 @@ void test_api_album_detail() {
     }
 }
 
-void test_api_search_encoding() {
-    mbcore::FakeHttpClient fake({
+void testApiSearchEncoding() {
+    MBCore::FakeHttpClient fake({
         {"http://x/api/v1/search?q=a%20b%26c",
-         json_response(R"({"items":[{"id":1,"album_id":1,"title":"a b","artist":"A","album":"Al","track_no":1,"duration":1,"format":"flac","playable_formats":["original"]}]})")},
+         jsonResponse(R"({"items":[{"id":1,"album_id":1,"title":"a b","artist":"A","album":"Al","track_no":1,"duration":1,"format":"flac","playable_formats":["original"]}]})")},
     });
-    mbcore::ApiClient api(fake, "http://x", "");
+    MBCore::ApiClient api(fake, "http://x", "");
     auto tracks = api.search("a b&c");
     CHECK(tracks.has_value());
     if (tracks) CHECK(tracks->size() == 1);
 }
 
-void test_api_error_status() {
-    mbcore::FakeHttpClient fake({
-        {"http://x/api/v1/library/albums?sort=year", json_response("unauthorized", 401)},
+void testApiErrorStatus() {
+    MBCore::FakeHttpClient fake({
+        {"http://x/api/v1/library/albums?sort=year", jsonResponse("unauthorized", 401)},
     });
-    mbcore::ApiClient api(fake, "http://x", "");
+    MBCore::ApiClient api(fake, "http://x", "");
     auto albums = api.albums();
     CHECK(!albums.has_value());
     if (!albums) CHECK(albums.error().status == 401);
 }
 
-void test_api_transport_error() {
-    mbcore::FakeHttpClient fake({});
-    mbcore::ApiClient api(fake, "http://x", "");
+void testApiTransportError() {
+    MBCore::FakeHttpClient fake({});
+    MBCore::ApiClient api(fake, "http://x", "");
     auto albums = api.albums();
     CHECK(!albums.has_value());
     if (!albums) CHECK(albums.error().status == 0);
 }
 
-void test_library() {
-    mbcore::FakeHttpClient fake({
+void testLibrary() {
+    MBCore::FakeHttpClient fake({
         {"http://x/api/v1/library/albums?sort=artist",
-         json_response(R"({"items":[{"id":1,"title":"A","artist":"B","year":2000,"genre":"","track_count":1,"cover_url":null}]})")},
+         jsonResponse(R"({"items":[{"id":1,"title":"A","artist":"B","year":2000,"genre":"","track_count":1,"cover_url":null}]})")},
     });
-    mbcore::ApiClient api(fake, "http://x", "");
-    mbcore::Library library(api);
-    auto refreshed = library.refresh_albums("artist");
+    MBCore::ApiClient api(fake, "http://x", "");
+    MBCore::Library library(api);
+    auto refreshed = library.refreshAlbums("artist");
     CHECK(refreshed.has_value());
     CHECK(library.albums().size() == 1);
-    CHECK(!library.is_favorite(5));
-    library.toggle_favorite(5);
-    CHECK(library.is_favorite(5));
-    library.toggle_favorite(5);
-    CHECK(!library.is_favorite(5));
+    CHECK(!library.isFavorite(5));
+    library.toggleFavorite(5);
+    CHECK(library.isFavorite(5));
+    library.toggleFavorite(5);
+    CHECK(!library.isFavorite(5));
 }
 
 }  // namespace
 
 int main() {
-    test_queue_basic();
-    test_queue_repeat_all();
-    test_queue_repeat_one();
-    test_queue_shuffle_deterministic();
-    test_queue_remove();
-    test_api_albums();
-    test_api_album_detail();
-    test_api_search_encoding();
-    test_api_error_status();
-    test_api_transport_error();
-    test_library();
+    testQueueBasic();
+    testQueueRepeatAll();
+    testQueueRepeatOne();
+    testQueueShuffleDeterministic();
+    testQueueRemove();
+    testApiAlbums();
+    testApiAlbumDetail();
+    testApiSearchEncoding();
+    testApiErrorStatus();
+    testApiTransportError();
+    testLibrary();
 
     if (g_failures == 0) {
         std::cout << "mbcore-tests: all checks passed\n";

@@ -6,37 +6,37 @@
 export module mb.plugins;
 
 export import std;
-import mb.db;
+import mb.Db;
 
-export namespace mb {
+export namespace Mb {
 
-struct plugin_info {
+struct PluginInfo {
     std::string id;
     std::string name;
     std::string version;
     std::vector<std::string> capabilities;
     bool enabled = false;
     std::string status;  // "active" | "disabled" | "error"
-    std::string manifest_json;
+    std::string manifestJson;
 };
 
-class plugin_host {
+class PluginHost {
 public:
-    plugin_host(db& database, std::filesystem::path dir);
-    ~plugin_host();
-    plugin_host(const plugin_host&) = delete;
-    plugin_host& operator=(const plugin_host&) = delete;
+    PluginHost(Db& database, std::filesystem::path dir);
+    ~PluginHost();
+    PluginHost(const PluginHost&) = delete;
+    PluginHost& operator=(const PluginHost&) = delete;
 
-    void load_all();
-    std::vector<plugin_info> list(const std::string& capability = {}) const;
-    std::optional<plugin_info> get(const std::string& id) const;
-    bool set_enabled(const std::string& id, bool enabled);
-    std::expected<std::string, std::string> metadata_search(const std::string& id,
+    void loadAll();
+    std::vector<PluginInfo> list(const std::string& capability = {}) const;
+    std::optional<PluginInfo> get(const std::string& id) const;
+    bool setEnabled(const std::string& id, bool enabled);
+    std::expected<std::string, std::string> metadataSearch(const std::string& id,
                                                             const std::string& query_json);
 
 private:
-    struct impl;
-    std::unique_ptr<impl> impl_;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace mb
+}  // namespace Mb

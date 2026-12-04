@@ -8,7 +8,7 @@
 #include <random>
 #include <vector>
 
-namespace mbcore {
+namespace MBCore {
 
 enum class RepeatMode { off, all, one };
 
@@ -21,11 +21,11 @@ public:
     void remove(std::size_t index);
 
     [[nodiscard]] const std::vector<Track>& tracks() const { return tracks_; }
-    [[nodiscard]] std::optional<std::size_t> current_index() const { return current_; }
+    [[nodiscard]] std::optional<std::size_t> currentIndex() const { return current_; }
     [[nodiscard]] const Track* current() const;
 
-    void set_shuffle(bool on, unsigned seed = std::random_device{}());
-    void set_repeat(RepeatMode mode);
+    void setShuffle(bool on, unsigned seed = std::random_device{}());
+    void setRepeat(RepeatMode mode);
     [[nodiscard]] bool shuffle() const { return shuffle_; }
     [[nodiscard]] RepeatMode repeat() const { return repeat_; }
 
@@ -35,12 +35,12 @@ public:
     bool select(std::size_t index);
 
     // Текущий трек закончился: учитывает RepeatMode::one (повтор) / all (новый круг).
-    std::optional<Track> advance_after_finish();
+    std::optional<Track> advanceAfterFinish();
 
 private:
-    void rebuild_order();
-    std::optional<std::size_t> next_index();
-    std::optional<std::size_t> previous_index();
+    void rebuildOrder();
+    std::optional<std::size_t> nextIndex();
+    std::optional<std::size_t> previousIndex();
 
     std::vector<Track> tracks_;
     std::vector<std::size_t> order_;  // порядок воспроизведения (индексы в tracks_)

@@ -20,9 +20,9 @@ int main() {
     }
     const std::string token_value = token ? token : "";
 
-    mbcore::PosixHttpClient http;
-    mbcore::ApiClient api(http, base, token_value);
-    mbcore::Library library(api);
+    MBCore::PosixHttpClient http;
+    MBCore::ApiClient api(http, base, token_value);
+    MBCore::Library library(api);
 
     auto albums = api.albums("title");
     if (!albums) {
@@ -48,8 +48,8 @@ int main() {
     std::cout << "search 'alpha': " << tracks->size() << " track(s)\n";
 
     // Range-запрос через транспорт: 206 и ровно 100 байт.
-    mbcore::HttpRequest request;
-    request.url = api.stream_url(detail->tracks.front().id);
+    MBCore::HttpRequest request;
+    request.url = api.streamUrl(detail->tracks.front().id);
     request.headers["Range"] = "bytes=0-99";
     if (!token_value.empty()) request.headers["Authorization"] = "Bearer " + token_value;
     auto response = http.send(request);
@@ -71,53 +71,53 @@ int main() {
     std::cout << "stream range: 206, " << response->body.size() << " bytes, " << *content_range << "\n";
 
     // ---- C-API (мост для Swift/JNI) ----
-    mbcore_client* client = mbcore_client_create(base, token_value.c_str());
+    MbcoreClient* client = mbcoreClientCreate(base, token_value.c_str());
     if (!client) {
         std::cerr << "capi: client_create failed\n";
         return 1;
     }
     char* c_json = nullptr;
     char* c_err = nullptr;
-    int c_rc = mbcore_albums(client, "title", &c_json, &c_err);
+    int c_rc = mbcoreAlbums(client, "title", &c_json, &c_err);
     if (c_rc != MBCORE_OK || !c_json) {
         std::cerr << "capi: albums failed rc=" << c_rc << " err=" << (c_err ? c_err : "?") << "\n";
         return 1;
     }
-    const std::string albums_json(c_json);
-    mb_free(c_json);
-    if (albums_json.find("\"items\"") == std::string::npos) {
+    const std::string albumsJson(c_json);
+    mbFree(c_json);
+    if (albumsJson.find("\"items\"") == std::string::npos) {
         std::cerr << "capi: albums json has no items\n";
         return 1;
     }
-    std::cout << "capi albums: " << albums_json.size() << " bytes JSON\n";
+    std::cout << "capi albums: " << albumsJson.size() << " bytes JSON\n";
 
     char* c_url = nullptr;
-    c_rc = mbcore_stream_url(client, detail->tracks.front().id, &c_url, &c_err);
+    c_rc = mbcoreStreamUrl(client, detail->tracks.front().id, &c_url, &c_err);
     if (c_rc != MBCORE_OK || !c_url) {
-        std::cerr << "capi: stream_url failed rc=" << c_rc << "\n";
+        std::cerr << "capi: streamUrl failed rc=" << c_rc << "\n";
         return 1;
     }
-    const std::string stream_url(c_url);
-    mb_free(c_url);
-    if (stream_url.find("/api/v1/tracks/") == std::string::npos) {
-        std::cerr << "capi: unexpected stream url " << stream_url << "\n";
+    const std::string streamUrl(c_url);
+    mbFree(c_url);
+    if (streamUrl.find("/api/v1/tracks/") == std::string::npos) {
+        std::cerr << "capi: unexpected stream url " << streamUrl << "\n";
         return 1;
     }
-    std::cout << "capi stream url: " << stream_url << "\n";
+    std::cout << "capi stream url: " << streamUrl << "\n";
 
     // Ошибочный токен → MBCORE_ERR_HTTP и текст ошибки.
-    mbcore_client* bad = mbcore_client_create(base, "wrong-token");
+    MbcoreClient* bad = mbcoreClientCreate(base, "wrong-token");
     char* bad_json = nullptr;
     char* bad_err = nullptr;
-    c_rc = mbcore_albums(bad, "year", &bad_json, &bad_err);
+    c_rc = mbcoreAlbums(bad, "year", &bad_json, &bad_err);
     if (c_rc != MBCORE_ERR_HTTP || !bad_err) {
         std::cerr << "capi: expected HTTP error for bad token, got rc=" << c_rc << "\n";
         return 1;
     }
     std::cout << "capi bad-token error: rc=" << c_rc << " (" << bad_err << ")\n";
-    mb_free(bad_err);
-    mbcore_client_destroy(bad);
-    mbcore_client_destroy(client);
+    mbFree(bad_err);
+    mbcoreClientDestroy(bad);
+    mbcoreClientDestroy(client);
 
     std::cout << "mbcore-integration: OK\n";
     return 0;

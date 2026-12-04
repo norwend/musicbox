@@ -7,10 +7,10 @@
 
 ## Что демонстрирует
 
-1. **Аддон = класс**: `src/mock_addon.cpp` — класс `mock_addon : public mb::addon` с
+1. **Аддон = класс**: `src/MockAddon.cpp` — класс `MockAddon : public Mb::Addon` с
    переопределениями `id()`, `manifest()`, `metadata_search()`, `import_submit()`; помощники
    `log()/emit()/param()`. Всё на `std::string`, исключения можно бросать — их поймает мост.
-2. **Точка входа — три строки**: `mb_plugin_entry()` возвращает `mb::bridge<mock_addon>::vtable()`.
+2. **Точка входа — три строки**: `mbPluginEntry()` возвращает `Mb::Bridge<MockAddon>::vtable()`.
 3. **SDK как обычные модули**: `../../sdk/mb.plugin.cppm` (ABI) и `../../sdk/mb.kit.cppm`
    (эргономика, реэкспортирует ABI и `std` — аддону хватает одного `import mb.kit;`).
 4. **Локальные тесты**: `make test` гоняет `tests.txt` через харнесс SDK (`sdk/host/mb_harness.cpp`):
@@ -39,7 +39,7 @@ cmake --build build
 
 | Файл | Роль |
 |---|---|
-| `src/mock_addon.cpp` | аддон: класс на `mb.kit` + точка входа |
+| `src/MockAddon.cpp` | аддон: класс на `mb.kit` + точка входа |
 | `host/mb_host_demo.cpp` | мини-«ядро» на голом ABI (`import mb.plugin;` + `dlopen`) |
 | `tests.txt` | декларативные тесты для харнесса |
 | `Makefile`, `CMakeLists.txt` | две сборки |

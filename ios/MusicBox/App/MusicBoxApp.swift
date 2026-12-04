@@ -17,7 +17,7 @@ struct MusicBoxApp: App {
 @Observable
 @MainActor
 final class AppModel {
-    let client: MBCoreClient
+    let client: CoreClient
     let token: String
 
     var albums: [Album] = []
@@ -25,7 +25,7 @@ final class AppModel {
     var errorMessage: String?
 
     init(baseURL: String, token: String) {
-        self.client = MBCoreClient(baseURL: baseURL, token: token)
+        self.client = CoreClient(baseURL: baseURL, token: token)
         self.token = token
     }
 

@@ -56,7 +56,7 @@ struct PlayerView: View {
 
     private func start() {
         do {
-            let url = try model.client.streamURL(trackID: track.id)
+            let url = try model.client.streamUrl(trackId: track.id)
             let options: [String: Any] = [
                 AVURLAssetHTTPHeaderFieldsKey: ["Authorization": "Bearer \(model.token)"]
             ]

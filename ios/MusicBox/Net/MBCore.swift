@@ -8,54 +8,54 @@ struct MBCoreError: LocalizedError {
 
 /// Обёртка над C-API mbcore (core/include/mbcore/capi.h).
 /// Бизнес-логика — в C++ ядре; здесь только вызовы и декодирование JSON.
-final class MBCoreClient: @unchecked Sendable {
+final class CoreClient: @unchecked Sendable {
     private let handle: OpaquePointer?
 
     init(baseURL: String, token: String) {
-        handle = mbcore_client_create(baseURL, token)
+        handle = mbcoreClientCreate(baseURL, token)
     }
 
     deinit {
-        if let handle { mbcore_client_destroy(handle) }
+        if let handle { mbcoreClientDestroy(handle) }
     }
 
     func albums(sort: String = "year") throws -> [Album] {
         let data = try json { json, error in
-            mbcore_albums(handle, sort, json, error)
+            mbcoreAlbums(handle, sort, json, error)
         }
         return try JSONDecoder().decode(Items<Album>.self, from: data).items
     }
 
     func album(id: Int64) throws -> AlbumDetail {
         let data = try json { json, error in
-            mbcore_album(handle, id, json, error)
+            mbcoreAlbum(handle, id, json, error)
         }
         return try JSONDecoder().decode(AlbumDetail.self, from: data)
     }
 
     func artists() throws -> [Artist] {
         let data = try json { json, error in
-            mbcore_artists(handle, json, error)
+            mbcoreArtists(handle, json, error)
         }
         return try JSONDecoder().decode(Items<Artist>.self, from: data).items
     }
 
     func search(_ query: String) throws -> [Track] {
         let data = try json { json, error in
-            mbcore_search(handle, query, json, error)
+            mbcoreSearch(handle, query, json, error)
         }
         return try JSONDecoder().decode(Items<Track>.self, from: data).items
     }
 
-    func streamURL(trackID: Int64) throws -> URL {
+    func streamUrl(trackId: Int64) throws -> URL {
         guard let handle else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
         var urlPointer: UnsafeMutablePointer<CChar>?
         var errorPointer: UnsafeMutablePointer<CChar>?
         defer {
-            if let urlPointer { mb_free(urlPointer) }
-            if let errorPointer { mb_free(errorPointer) }
+            if let urlPointer { mbFree(urlPointer) }
+            if let errorPointer { mbFree(errorPointer) }
         }
-        let code = mbcore_stream_url(handle, trackID, &urlPointer, &errorPointer)
+        let code = mbcoreStreamUrl(handle, trackId, &urlPointer, &errorPointer)
         guard code == MBCORE_OK,
               let urlPointer,
               let url = URL(string: String(cString: urlPointer)) else {
@@ -75,8 +75,8 @@ final class MBCoreClient: @unchecked Sendable {
         var jsonPointer: UnsafeMutablePointer<CChar>?
         var errorPointer: UnsafeMutablePointer<CChar>?
         defer {
-            if let jsonPointer { mb_free(jsonPointer) }
-            if let errorPointer { mb_free(errorPointer) }
+            if let jsonPointer { mbFree(jsonPointer) }
+            if let errorPointer { mbFree(errorPointer) }
         }
         let code = call(&jsonPointer, &errorPointer)
         guard code == MBCORE_OK, let jsonPointer else {

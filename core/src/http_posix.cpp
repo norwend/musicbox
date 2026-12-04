@@ -12,7 +12,7 @@
 #include <charconv>
 #include <cstring>
 
-namespace mbcore {
+namespace MBCore {
 
 namespace {
 
@@ -22,7 +22,7 @@ struct ParsedUrl {
     std::string target;
 };
 
-std::optional<ParsedUrl> parse_http_url(std::string_view url) {
+std::optional<ParsedUrl> parseHttpUrl(std::string_view url) {
     constexpr std::string_view prefix = "http://";
     if (!url.starts_with(prefix)) return std::nullopt;
     url.remove_prefix(prefix.size());
@@ -50,7 +50,7 @@ std::string trim(std::string s) {
     return s;
 }
 
-bool write_all(int fd, std::string_view data) {
+bool writeAll(int fd, std::string_view data) {
     while (!data.empty()) {
         const auto written = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
         if (written <= 0) return false;
@@ -59,7 +59,7 @@ bool write_all(int fd, std::string_view data) {
     return true;
 }
 
-std::optional<std::string> read_all(int fd) {
+std::optional<std::string> readAll(int fd) {
     std::string out;
     std::array<char, 64 * 1024> buffer{};
     for (;;) {
@@ -71,7 +71,7 @@ std::optional<std::string> read_all(int fd) {
     return out;
 }
 
-HttpResponse parse_response(const std::string& raw) {
+HttpResponse parseResponse(const std::string& raw) {
     HttpResponse response;
     const auto header_end = raw.find("\r\n\r\n");
     const std::string header_part = header_end == std::string::npos ? raw : raw.substr(0, header_end);
@@ -126,7 +126,7 @@ HttpResponse parse_response(const std::string& raw) {
 }  // namespace
 
 std::expected<HttpResponse, TransportError> PosixHttpClient::send(const HttpRequest& request) {
-    const auto parsed = parse_http_url(request.url);
+    const auto parsed = parseHttpUrl(request.url);
     if (!parsed) return std::unexpected(TransportError{"PosixHttpClient supports only http:// URLs"});
 
     addrinfo hints{};
@@ -156,15 +156,15 @@ std::expected<HttpResponse, TransportError> PosixHttpClient::send(const HttpRequ
     wire += "\r\n";
     wire += request.body;
 
-    if (!write_all(fd, wire)) {
+    if (!writeAll(fd, wire)) {
         ::close(fd);
         return std::unexpected(TransportError{"send failed"});
     }
-    auto raw = read_all(fd);
+    auto raw = readAll(fd);
     ::close(fd);
     if (!raw) return std::unexpected(TransportError{"recv failed"});
 
-    return parse_response(*raw);
+    return parseResponse(*raw);
 }
 
 }  // namespace mbcore

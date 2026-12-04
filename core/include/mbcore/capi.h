@@ -1,7 +1,7 @@
 /* mbcore/capi.h — C-API над mbcore для нативных клиентов (Swift/ObjC, JNI).
  *
  * Правила:
- *  - строки, возвращённые через char** (JSON, URL, ошибки), освобождаются mb_free();
+ *  - строки, возвращённые через char** (JSON, URL, ошибки), освобождаются mbFree();
  *  - коды возврата: MBCORE_OK = 0, иначе — см. MBCORE_ERR_*;
  *  - потокобезопасность: клиент не является потокобезопасным — один поток на клиент.
  */
@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-typedef struct mbcore_client mbcore_client;
+typedef struct MbcoreClient MbcoreClient;
 
 #define MBCORE_OK 0
 #define MBCORE_ERR_INVALID_ARG 1
@@ -23,18 +23,18 @@ typedef struct mbcore_client mbcore_client;
 #define MBCORE_ERR_HTTP 3
 #define MBCORE_ERR_INTERNAL 4
 
-mbcore_client* mbcore_client_create(const char* base_url, const char* token);
-void mbcore_client_destroy(mbcore_client* client);
+MbcoreClient* mbcoreClientCreate(const char* baseUrl, const char* token);
+void mbcoreClientDestroy(MbcoreClient* client);
 
 /* JSON-ответы в формате API: {"items":[...]} для списков, объект — для album. */
-int mbcore_albums(mbcore_client* client, const char* sort, char** out_json, char** out_err);
-int mbcore_album(mbcore_client* client, int64_t album_id, char** out_json, char** out_err);
-int mbcore_artists(mbcore_client* client, char** out_json, char** out_err);
-int mbcore_search(mbcore_client* client, const char* query, char** out_json, char** out_err);
-int mbcore_stream_url(mbcore_client* client, int64_t track_id, char** out_url, char** out_err);
+int mbcoreAlbums(MbcoreClient* client, const char* sort, char** out_json, char** out_err);
+int mbcoreAlbum(MbcoreClient* client, int64_t album_id, char** out_json, char** out_err);
+int mbcoreArtists(MbcoreClient* client, char** out_json, char** out_err);
+int mbcoreSearch(MbcoreClient* client, const char* query, char** out_json, char** out_err);
+int mbcoreStreamUrl(MbcoreClient* client, int64_t track_id, char** out_url, char** out_err);
 
-void mb_free(char* ptr);
-const char* mbcore_version(void);
+void mbFree(char* ptr);
+const char* mbcoreVersion(void);
 
 #ifdef __cplusplus
 }

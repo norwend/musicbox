@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-namespace mbcore {
+namespace MBCore {
 
 class FakeHttpClient final : public HttpClient {
 public:

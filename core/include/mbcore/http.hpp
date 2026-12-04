@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace mbcore {
+namespace MBCore {
 
 struct HttpRequest {
     std::string method = "GET";

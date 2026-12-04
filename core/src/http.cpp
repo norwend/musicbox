@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace mbcore {
+namespace MBCore {
 
 std::optional<std::string> HttpResponse::header(std::string_view name) const {
     std::string key(name);

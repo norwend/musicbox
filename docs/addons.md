@@ -34,7 +34,7 @@
 
 ## 3. Манифест аддона
 
-Экспортируется аддоном (`mb_plugin_v1.manifest()`), JSON:
+Экспортируется аддоном (`MbPluginV1.manifest()`), JSON:
 
 ```json
 {
@@ -72,35 +72,35 @@ export module mb.plugin;
 
 export inline constexpr int mb_plugin_abi = 1;
 
-export struct mb_ctx_v1 {
+export struct MbCtxV1 {
     void* user_data;
-    int  (*http_get)(mb_ctx_v1*, const char* url, const char* user_agent,
+    int  (*http_get)(MbCtxV1*, const char* url, const char* user_agent,
                      char** body, size_t* body_len, int* status, char** err);
-    void (*log)(mb_ctx_v1*, int level, const char* msg);
-    int  (*json_emit)(mb_ctx_v1*, const char* json);        /* mb.events */
-    const char* (*get_param)(mb_ctx_v1*, const char* key);
+    void (*log)(MbCtxV1*, int level, const char* msg);
+    int  (*jsonEmit)(MbCtxV1*, const char* json);        /* mb.events */
+    const char* (*getParam)(MbCtxV1*, const char* key);
 };
 
-export struct mb_plugin_v1 {
-    const char* (*manifest_json)(void);                     /* манифест §3 */
-    int  (*init)(mb_ctx_v1* ctx);                           /* 0 = ok */
-    int  (*configure)(mb_ctx_v1* ctx, const char* json);    /* конфиг из БД */
-    void (*shutdown)(mb_ctx_v1* ctx);
+export struct MbPluginV1 {
+    const char* (*manifestJson)(void);                     /* манифест §3 */
+    int  (*init)(MbCtxV1* ctx);                           /* 0 = ok */
+    int  (*configure)(MbCtxV1* ctx, const char* json);    /* конфиг из БД */
+    void (*shutdown)(MbCtxV1* ctx);
     /* операции по capabilities — таблица колбэков: */
     struct {
-        int (*import_submit)(mb_ctx_v1*, const char* params_json,
+        int (*importSubmit)(MbCtxV1*, const char* params_json,
                              const char* staging_dir, char** job_json, char** err);
-        int (*metadata_search)(mb_ctx_v1*, const char* query_json, char** results_json, char** err);
-        int (*metadata_fetch)(mb_ctx_v1*, const char* mbids_json, char** results_json, char** err);
-        int (*scrobble)(mb_ctx_v1*, const char* event_json, char** err);
-        int (*recommend)(mb_ctx_v1*, const char* query_json, char** cards_json, char** err);
+        int (*metadataSearch)(MbCtxV1*, const char* query_json, char** results_json, char** err);
+        int (*metadataFetch)(MbCtxV1*, const char* mbids_json, char** results_json, char** err);
+        int (*scrobble)(MbCtxV1*, const char* event_json, char** err);
+        int (*recommend)(MbCtxV1*, const char* query_json, char** cards_json, char** err);
     } ops;
 };
 
-export using mb_plugin_entry_fn = const mb_plugin_v1* (*)(void);
+export using MbPluginEntryFn = const MbPluginV1* (*)(void);
 
 export {
-    extern "C" const mb_plugin_v1* mb_plugin_entry(void);   /* C-линковка — только здесь */
+    extern "C" const MbPluginV1* mbPluginEntry(void);   /* C-линковка — только здесь */
 }
 ```
 
@@ -127,11 +127,11 @@ GCC ≥ 15; CMake ≥ 4 при GCC 16 делает это автоматичес
 ```cpp
 import mb.kit;   // даёт и ABI (mb.plugin), и std, и базовый класс
 
-class my_addon : public mb::addon {
+class MyAddon : public Mb::Addon {
 public:
     std::string id() const override { return "org.musicbox.my"; }
     std::string manifest() const override { return R"({ ... })"; }
-    std::string metadata_search(const std::string& q) override {
+    std::string metadataSearch(const std::string& q) override {
         if (q.find("metal") == std::string::npos) return {};  // пусто = нет результатов
         log(0, "hit: " + q);
         return R"({"cards":[ ... ]})";
@@ -139,14 +139,14 @@ public:
 };
 
 extern "C" __attribute__((visibility("default")))
-const mb_plugin_v1* mb_plugin_entry() {
-    return mb::bridge<my_addon>::vtable();
+const MbPluginV1* mbPluginEntry() {
+    return Mb::Bridge<MyAddon>::vtable();
 }
 ```
 
 **Что за автора делает SDK** (модуль `mb.kit` в `server/plugins/sdk/`):
 
-- `mb::bridge` строит vtable и точку входа: исключения, вылетевшие из методов, ловятся и
+- `Mb::Bridge` строит vtable и точку входа: исключения, вылетевшие из методов, ловятся и
   превращаются в коды ошибок + лог (границу они не пересекают — правило §4 соблюдено);
 - владение памятью `char**` (malloc/free) — целиком за мостом;
 - `mb.kit` реэкспортирует `std` — `import std;` автору не нужен;
@@ -168,7 +168,7 @@ const mb_plugin_v1* mb_plugin_entry() {
 
 ## 5. Жизненный цикл и изоляция
 
-- Загрузка: `plugins/*.so`, dlopen, проверка `mb_plugin_entry` и `abi`.
+- Загрузка: `plugins/*.so`, dlopen, проверка `mbPluginEntry` и `abi`.
 - Состояние в БД (`plugins`, `plugin_config`): enabled/disabled, конфиг JSON. Горячая
   перезагрузка: SIGHUP или `PATCH /providers/{id}` → переинициализация одного аддона.
 - **Ядро живо при падении аддона**: каждый вызов — в try-зоне с сигнальными границами;
@@ -218,7 +218,7 @@ GET /api/v1/providers?capability=import
 → {"items": [{id, name, version, capabilities, enabled, status}]}
 
 PATCH /api/v1/providers/{id}  {"enabled": true}   ← персистится в БД, init/shutdown аддона
-POST  /api/v1/providers/{id}/search  {"query": "..."} ← проксирование в metadata_search аддона
+POST  /api/v1/providers/{id}/search  {"query": "..."} ← проксирование в metadataSearch аддона
 POST  /api/v1/import {source, params}          ← params соответствуют formSchema
 GET  /api/v1/packs                            ← манифесты клиентских паков (после авторизации)
 POST /api/v1/packs/{id}/activate

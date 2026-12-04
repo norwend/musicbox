@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace mbcore {
+namespace MBCore {
 
 struct Artist {
     std::int64_t id{};
