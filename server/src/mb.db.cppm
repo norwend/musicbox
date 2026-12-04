@@ -31,6 +31,7 @@ struct TrackRow {
     std::string path;
     std::string provenance;       // источник: "local" (владелец) или "federated:<actor>"
     std::int64_t size_bytes{0};   // размер файла для квот/GC
+    std::string external_id;      // внешний URL трека (для federated); '' = локальный
 };
 
 struct JobRow {
@@ -72,7 +73,8 @@ public:
                 format TEXT NOT NULL DEFAULT '',
                 path TEXT NOT NULL UNIQUE,
                 provenance TEXT NOT NULL DEFAULT 'local',
-                size_bytes INTEGER NOT NULL DEFAULT 0
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                external_id TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album_id);
             CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
@@ -153,6 +155,7 @@ public:
         tryAlter("ALTER TABLE plugins ADD COLUMN config_json TEXT NOT NULL DEFAULT '';");
         tryAlter("ALTER TABLE tracks ADD COLUMN provenance TEXT NOT NULL DEFAULT 'local';");
         tryAlter("ALTER TABLE tracks ADD COLUMN size_bytes INTEGER NOT NULL DEFAULT 0;");
+        tryAlter("ALTER TABLE tracks ADD COLUMN external_id TEXT NOT NULL DEFAULT '';");
     }
 
     ~Db() { sqlite3_close(db_); }
@@ -191,12 +194,14 @@ public:
 
     std::int64_t insertTrack(std::int64_t album_id, std::int64_t artist_id, const std::string& title,
                               int track_no, int duration, const std::string& format, const std::string& path,
-                              const std::string& provenance, std::int64_t size_bytes) {
+                              const std::string& provenance, std::int64_t size_bytes,
+                              const std::string& external_id = "") {
         std::lock_guard lock(mu_);
         return insert("INSERT INTO tracks(album_id, artist_id, title, track_no, duration, format, path, "
-                      "provenance, size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                      "provenance, size_bytes, external_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
                       {std::to_string(album_id), std::to_string(artist_id), title, std::to_string(track_no),
-                       std::to_string(duration), format, path, provenance, std::to_string(size_bytes)});
+                       std::to_string(duration), format, path, provenance, std::to_string(size_bytes),
+                       external_id});
     }
 
     // ---- квоты и GC ----
@@ -224,7 +229,7 @@ public:
         std::lock_guard lock(mu_);
         std::vector<TrackRow> rows;
         Stmt s(db_, "SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, t.duration, "
-                    "t.format, t.path, t.provenance, t.size_bytes "
+                    "t.format, t.path, t.provenance, t.size_bytes, t.external_id "
                     "FROM tracks t JOIN albums a ON a.id = t.album_id "
                     "JOIN artists ar ON ar.id = t.artist_id "
                     "WHERE t.provenance != 'local' ORDER BY t.id;");
@@ -272,7 +277,7 @@ public:
     std::vector<TrackRow> tracksOfAlbum(std::int64_t album_id) {
         std::lock_guard lock(mu_);
         return queryTracks("SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
-                            "t.duration, t.format, t.path, t.provenance, t.size_bytes "
+                            "t.duration, t.format, t.path, t.provenance, t.size_bytes, t.external_id "
                             "FROM tracks t JOIN albums a ON a.id = t.album_id "
                             "JOIN artists ar ON ar.id = t.artist_id "
                             "WHERE t.album_id = ? ORDER BY t.track_no;",
@@ -283,7 +288,7 @@ public:
         std::lock_guard lock(mu_);
         const std::string pattern = "%" + q + "%";
         return queryTracks("SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
-                            "t.duration, t.format, t.path, t.provenance, t.size_bytes "
+                            "t.duration, t.format, t.path, t.provenance, t.size_bytes, t.external_id "
                             "FROM tracks t JOIN albums a ON a.id = t.album_id "
                             "JOIN artists ar ON ar.id = t.artist_id "
                             "WHERE t.title LIKE ? OR ar.name LIKE ? OR a.title LIKE ? "
@@ -295,10 +300,25 @@ public:
         std::lock_guard lock(mu_);
         Stmt s(db_,
                "SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, t.duration, "
-               "t.format, t.path, t.provenance, t.size_bytes "
+               "t.format, t.path, t.provenance, t.size_bytes, t.external_id "
                "FROM tracks t JOIN albums a ON a.id = t.album_id "
                "JOIN artists ar ON ar.id = t.artist_id WHERE t.id = ?;");
         s.bindInt64(1, id);
+        if (!s.step()) return std::nullopt;
+        return readTrack(s);
+    }
+
+    // Federated-трек по внешнему id и provenance актора (для идемпотентного Create/Update/Delete).
+    std::optional<TrackRow> trackByExternalId(const std::string& provenance,
+                                              const std::string& external_id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, t.duration, "
+                    "t.format, t.path, t.provenance, t.size_bytes, t.external_id "
+                    "FROM tracks t JOIN albums a ON a.id = t.album_id "
+                    "JOIN artists ar ON ar.id = t.artist_id "
+                    "WHERE t.provenance = ? AND t.external_id = ?;");
+        s.bindText(1, provenance);
+        s.bindText(2, external_id);
         if (!s.step()) return std::nullopt;
         return readTrack(s);
     }
@@ -370,6 +390,34 @@ public:
         }
     }
 
+    // Обновление метаданных federated-трека (Update(Track)): title трека + альбом/год.
+    // Альбом резолвим по artist_id трека (getOrCreateAlbum сам берёт блокировку — её
+    // здесь не держим); год проставляем явно (getOrCreateAlbum не меняет год существующего).
+    void updateFederatedTrack(std::int64_t id, const std::string& title, const std::string& album,
+                              int year) {
+        std::int64_t artist_id = 0;
+        {
+            std::lock_guard lock(mu_);
+            Stmt cur(db_, "SELECT artist_id FROM tracks WHERE id = ?;");
+            cur.bindInt64(1, id);
+            if (!cur.step()) return;
+            artist_id = cur.colInt64(0);
+        }
+        const std::int64_t album_id = getOrCreateAlbum(artist_id, album, year, "");
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "UPDATE tracks SET title = ?, album_id = ? WHERE id = ?;");
+        s.bindText(1, title);
+        s.bindInt64(2, album_id);
+        s.bindInt64(3, id);
+        s.exec();
+        if (year > 0) {
+            Stmt y(db_, "UPDATE albums SET year = ? WHERE id = ?;");
+            y.bindInt64(1, static_cast<std::int64_t>(year));
+            y.bindInt64(2, album_id);
+            y.exec();
+        }
+    }
+
     void setAlbumCover(std::int64_t album_id, const std::string& path) {
         std::lock_guard lock(mu_);
         Stmt s(db_, "UPDATE albums SET cover_path = ? WHERE id = ?;");
@@ -416,6 +464,14 @@ public:
         s.bindText(4, payload);
         s.bindText(5, direction);
         s.bindText(6, object_key);
+        s.exec();
+    }
+
+    // Удаление активности по id (Delete(Listen) и пр.).
+    void deleteActivity(const std::string& id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "DELETE FROM activities WHERE id = ?;");
+        s.bindText(1, id);
         s.exec();
     }
 
@@ -822,6 +878,7 @@ private:
         t.path = s.colText(8);
         t.provenance = s.colText(9);
         t.size_bytes = s.colInt64(10);
+        t.external_id = s.colText(11);
         return t;
     }
 

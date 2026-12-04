@@ -657,11 +657,93 @@ done
 case "$PEER_A_IN" in
     *'"type":"Listen"'*) ;;
     *) echo "$PEER_A_IN"; echo "FAIL: Listen not delivered between instances"; exit 1 ;; esac
+
+echo "== two-instance federation: Create/Update/Delete (Track)"
+PEER_TRACK_ID="http://127.0.0.1:$PEER_A_PORT/federation/music/tracks/peer-1"
+PEER_A_KEY="http://127.0.0.1:$PEER_A_PORT/federation/actors/me#main-key"
+PEER_A_HOST="127.0.0.1:$PEER_A_PORT"
+
+# Create: A шлёт B подписанный Create(Track) — только метаданные, без файла.
+CREATE_BODY=$(cat <<JSON
+{"@context":"https://www.w3.org/ns/activitystreams","id":"http://127.0.0.1:$PEER_A_PORT/federation/activities/create-peer-1","type":"Create","actor":"$PEER_A_ACTOR","object":{"type":"Track","id":"$PEER_TRACK_ID","name":"Peer Track","artist_credit":[{"name":"Peer Artist"}],"album":{"name":"Peer Album","released":"2024-01-01"},"duration":180,"size_bytes":1234}}
+JSON
+)
+SIGNED_CREATE=$(printf '%s' "$CREATE_BODY" | ./build/server/mb-sign-helper \
+    "build/peer-a/federation" "$PEER_A_KEY" "POST" "/federation/inbox" "$PEER_A_HOST")
+C_DATE=$(printf '%s\n' "$SIGNED_CREATE" | sed -n 's/^Date: //p')
+C_DIGEST=$(printf '%s\n' "$SIGNED_CREATE" | sed -n 's/^Digest: //p')
+C_SIG=$(printf '%s\n' "$SIGNED_CREATE" | sed -n 's/^Signature: //p')
+CREATE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/activity+json' -H "Host: $PEER_A_HOST" \
+    -H "Date: $C_DATE" -H "Digest: $C_DIGEST" -H "Signature: $C_SIG" \
+    --data-binary "$CREATE_BODY" "http://127.0.0.1:$PEER_B_PORT/federation/inbox")
+[ "$CREATE_CODE" = "202" ] || { echo "FAIL: signed Create should be 202, got $CREATE_CODE"; exit 1; }
+for _ in $(seq 1 100); do
+    PEER_B_SEARCH=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PEER_B_PORT/api/v1/search?q=Peer%20Track")
+    case "$PEER_B_SEARCH" in *'"title":"Peer Track"'*) break ;; esac
+    sleep 0.2
+done
+echo "$PEER_B_SEARCH"
+case "$PEER_B_SEARCH" in
+    *'"title":"Peer Track"'*) ;;
+    *) echo "FAIL: Create(Track) not searchable on peer B"; exit 1 ;;
+esac
+
+# Update: тот же внешний id, новое name.
+UPDATE_BODY=$(cat <<JSON
+{"@context":"https://www.w3.org/ns/activitystreams","id":"http://127.0.0.1:$PEER_A_PORT/federation/activities/update-peer-1","type":"Update","actor":"$PEER_A_ACTOR","object":{"type":"Track","id":"$PEER_TRACK_ID","name":"Peer Track v2"}}
+JSON
+)
+SIGNED_UPDATE=$(printf '%s' "$UPDATE_BODY" | ./build/server/mb-sign-helper \
+    "build/peer-a/federation" "$PEER_A_KEY" "POST" "/federation/inbox" "$PEER_A_HOST")
+U_DATE=$(printf '%s\n' "$SIGNED_UPDATE" | sed -n 's/^Date: //p')
+U_DIGEST=$(printf '%s\n' "$SIGNED_UPDATE" | sed -n 's/^Digest: //p')
+U_SIG=$(printf '%s\n' "$SIGNED_UPDATE" | sed -n 's/^Signature: //p')
+UPDATE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/activity+json' -H "Host: $PEER_A_HOST" \
+    -H "Date: $U_DATE" -H "Digest: $U_DIGEST" -H "Signature: $U_SIG" \
+    --data-binary "$UPDATE_BODY" "http://127.0.0.1:$PEER_B_PORT/federation/inbox")
+[ "$UPDATE_CODE" = "202" ] || { echo "FAIL: signed Update should be 202, got $UPDATE_CODE"; exit 1; }
+for _ in $(seq 1 100); do
+    PEER_B_SEARCH=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PEER_B_PORT/api/v1/search?q=Peer%20Track%20v2")
+    case "$PEER_B_SEARCH" in *'"title":"Peer Track v2"'*) break ;; esac
+    sleep 0.2
+done
+echo "$PEER_B_SEARCH"
+case "$PEER_B_SEARCH" in
+    *'"title":"Peer Track v2"'*) ;;
+    *) echo "FAIL: Update(Track) not searchable on peer B"; exit 1 ;;
+esac
+
+# Delete: object — id трека → federated-трек удаляется (local не трогаем).
+DELETE_BODY=$(cat <<JSON
+{"@context":"https://www.w3.org/ns/activitystreams","id":"http://127.0.0.1:$PEER_A_PORT/federation/activities/delete-peer-1","type":"Delete","actor":"$PEER_A_ACTOR","object":"$PEER_TRACK_ID"}
+JSON
+)
+SIGNED_DELETE=$(printf '%s' "$DELETE_BODY" | ./build/server/mb-sign-helper \
+    "build/peer-a/federation" "$PEER_A_KEY" "POST" "/federation/inbox" "$PEER_A_HOST")
+D_DATE=$(printf '%s\n' "$SIGNED_DELETE" | sed -n 's/^Date: //p')
+D_DIGEST=$(printf '%s\n' "$SIGNED_DELETE" | sed -n 's/^Digest: //p')
+D_SIG=$(printf '%s\n' "$SIGNED_DELETE" | sed -n 's/^Signature: //p')
+DELETE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/activity+json' -H "Host: $PEER_A_HOST" \
+    -H "Date: $D_DATE" -H "Digest: $D_DIGEST" -H "Signature: $D_SIG" \
+    --data-binary "$DELETE_BODY" "http://127.0.0.1:$PEER_B_PORT/federation/inbox")
+[ "$DELETE_CODE" = "202" ] || { echo "FAIL: signed Delete should be 202, got $DELETE_CODE"; exit 1; }
+for _ in $(seq 1 100); do
+    PEER_B_SEARCH=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PEER_B_PORT/api/v1/search?q=Peer%20Track%20v2")
+    case "$PEER_B_SEARCH" in *'"title":"Peer Track v2"'*) sleep 0.2 ;; *) break ;; esac
+done
+echo "$PEER_B_SEARCH"
+case "$PEER_B_SEARCH" in
+    *'"title":"Peer Track v2"'*) echo "FAIL: Delete(Track) did not remove federated track on peer B"; exit 1 ;;
+esac
+
 kill "$PEER_A_PID" "$PEER_B_PID" 2>/dev/null || true
 wait "$PEER_A_PID" "$PEER_B_PID" 2>/dev/null || true
 PEER_A_PID=""
 PEER_B_PID=""
-echo "OK (Follow/Accept/Listen прошли между двумя инстансами)"
+echo "OK (Follow/Accept/Listen/Create/Update/Delete прошли между двумя инстансами)"
 
 echo "== persistence after restart"
 stop

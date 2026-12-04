@@ -75,6 +75,11 @@ Funkwhale ([доки федерации](https://docs.funkwhale.audio/stable/dev
 Объекты — Funkwhale-совместимые (`Artist/Album/Track/Playlist/Library`, фаза 7 —
 полный интероп). Все объекты несут `musicbrainzId` где есть — это склейка каталогов.
 
+**Реализовано (входящий inbox):** `Create/Update/Delete(Track)` — federated-трек с
+метаданными (`name`, `artist_credit`, `album`, `duration`, `size_bytes`); **файлы
+активностями не передаются** (в БД только метаданные/provenance/size). `Delete`
+удаляет трек только если `provenance != "local"` — «своё — никогда».
+
 ### Пример: Listen
 
 ```json
@@ -121,8 +126,14 @@ NodeInfo 2.1, RSA-2048 идентичность (`data/federation/`), HTTP Signa
 `POST /api/v1/federation/publish` для `Listen/Like` с доставкой одобренным подписчикам.
 Готовы также: персистентная очередь доставки (воркер, бэкофф, 5 попыток), allowlist-API
 подписчиков, блок-лист доменов, троттлинг `Listen` (1/5 мин), аудитории now_playing
-(`public/followers/off`, `GET/PATCH /api/v1/federation/settings`). Осталось (сверено аудитом фаз 1–4): полный RBAC с ролями (§8), плейлисты и их шаринг,
-`Create/Update/Delete` (inbox обрабатывает только Follow/Undo), `Delete(Listen)` (§6),
+(`public/followers/off`, `GET/PATCH /api/v1/federation/settings`).
+Готовы также: входящие `Create/Update/Delete` (`Track`) в inbox — `Create` создаёт
+federated-трек с метаданными (файл не передаётся; путь-заглушка), идемпотентен по
+`external_id`+provenance актора (повторный `Create` обновляет, а не дублирует);
+`Update` меняет `name`/альбом/год; `Delete` удаляет трек по `external_id`, только если
+`provenance != "local"` («своё — никогда»), а `Delete(Listen)` удаляет активность из
+`activities` по id.
+Осталось (сверено аудитом фаз 1–4): полный RBAC с ролями (§8), плейлисты и их шаринг,
 подписанный доступ к аудио (§6), fed-клиент в mbcore и экран
 «Друзья»; тесты на реальный Funkwhale/Mastodon.
 

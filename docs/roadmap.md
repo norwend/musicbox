@@ -39,10 +39,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   частью:** WS-шина `/ws` (`job`/`providers`/`provider.event`/`listen`); остаётся
   клиентский discovery-UI (подписка iOS на live-события).
 - **Фаза 3** ✅ ядро федерации — WebFinger/Actor/NodeInfo 2.1, RSA-2048, HTTP Signatures,
-  inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
+  inbox/outbox, Follow/Accept/Undo, Listen/Like, входящие Create/Update/Delete (Track),
+  allowlist, блок-лист, персистентная очередь
   доставки с бэкоффом, троттлинг Listen, аудитории now_playing (`public/followers/off`),
   provenance/квоты/GC («своё — никогда»);
-  E2E двух инстансов. Не сделано: полный RBAC с ролями (friend/trusted), fed-клиент в `mbcore`,
+  E2E двух инстансов (включая Create/Update/Delete). Не сделано: полный RBAC с ролями
+  (friend/trusted), fed-клиент в `mbcore`,
   экран «Друзья», подписанный доступ к аудио (сейчас аудио закрыто токеном).
 - **Плейлисты (сервер, инкремент фазы 2):** таблицы `playlists`/`playlist_items`
   (позиция, FK-каскады), API по контракту OpenAPI: `GET/POST /playlists`
@@ -76,6 +78,16 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ### Журнал инкрементов
 
+- **Create/Update/Delete (Track) во входящем inbox (инкремент, фаза 3):** колонка
+  `tracks.external_id` (CREATE TABLE + ALTER-миграция; `TrackRow`/`readTrack`/SELECT/`insertTrack`),
+  методы `trackByExternalId(provenance, external_id)`, `updateFederatedTrack`,
+  `deleteActivity`. В `handleInboxRequest`: `Create(Track)` создаёт federated-трек с
+  метаданными (файл не передаётся; путь-заглушка `federated://…`), идемпотентен по
+  `external_id`+provenance актора (повторный `Create` обновляет, а не дублирует);
+  `Update` меняет name/альбом/год; `Delete` удаляет трек по `external_id` только если
+  `provenance != "local"` («своё — никогда»), а `Delete(Listen)` удаляет активность из
+  `activities`. E2E двух инстансов: A→B подписанные Create/Update/Delete — поиск на B
+  находит/обновляет/теряет federated-трек.
 - **Watch-папка (inotify) (инкремент, фаза 2):** модуль `mb.watch` — рекурсивный inotify
   по корням библиотеки: маска `IN_CREATE/IN_MOVED_TO/IN_CLOSE_WRITE/IN_MOVED_FROM/IN_DELETE`
   (+`IN_DELETE_SELF/IN_MOVE_SELF`), wd→path карта под мьютексом (повторное добавление

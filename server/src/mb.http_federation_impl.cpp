@@ -31,6 +31,23 @@ namespace Mb::httpd {
 
 namespace {
 
+// Целочисленное поле JSON (отсутствующее/нечисловое → fallback).
+int jsonIntField(const json& j, const char* key, int fallback) {
+    return (j.contains(key) && (j[key].is_number_integer() || j[key].is_number_unsigned()))
+               ? j[key].get<int>()
+               : fallback;
+}
+
+// Год из "YYYY-MM-DD" (album.released); при ошибке — 0.
+int yearFromReleased(const std::string& released) {
+    if (released.size() < 4) return 0;
+    try {
+        return std::stoi(released.substr(0, 4));
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
+
 void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body>& req,
                         const Mb::Config& cfg, Mb::Db& database) {
     const auto sig_header = req.find("Signature");
@@ -112,32 +129,124 @@ void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body
     if (database.isDomainBlocked(actor)) {
         return sendError(sock, req, http::status::forbidden, "domain is blocked");
     }
-    database.saveActivity(id, type, actor, req.body(), "in");
-
-    if (type == "Follow") {
-        // allowlist: одобрение вручную; Accept доставляем лучшим усилием.
-        database.addFollower(actor, actor_inbox, false);
-        if (!actor_inbox.empty()) {
-            const Mb::FederationIdentity identity{cfg.federation_private_key_pem,
-                                                  cfg.federation_public_key_pem};
-            const std::string key_id =
-                cfg.public_url + "/federation/actors/" + cfg.actor_name + "#main-key";
-            json accept;
-            accept["@context"] = "https://www.w3.org/ns/activitystreams";
-            accept["id"] = cfg.public_url + "/federation/activities/accept-" +
-                           std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
-            accept["type"] = "Accept";
-            accept["actor"] = cfg.public_url + "/federation/actors/" + cfg.actor_name;
-            accept["object"] = activity;
-            const std::string payload = accept.dump();
-            database.saveActivity(accept["id"].get<std::string>(), "Accept",
-                                  accept["actor"].get<std::string>(), payload, "out");
-            (void)identity;
-            (void)key_id;
-            database.enqueueDelivery(actor_inbox, payload);
+    // Create/Update/Delete обрабатываем объект ДО сохранения активности (direction "in");
+    // остальные (Follow/Undo/неизвестные) — как раньше: сначала в payload-хранилище.
+    if (type == "Create") {
+        const json& object = activity["object"];
+        if (object.is_object() && object.value("type", "") == "Track") {
+            const std::string external_id = object.value("id", "");
+            const std::string name = object.value("name", "");
+            if (!external_id.empty() && !name.empty()) {
+                const std::string provenance = "federated:" + actor;
+                std::string artist = "Unknown Artist";
+                if (object.contains("artist_credit") && object["artist_credit"].is_array() &&
+                    !object["artist_credit"].empty() && object["artist_credit"][0].is_object()) {
+                    artist = object["artist_credit"][0].value("name", "Unknown Artist");
+                }
+                std::string album = "Unknown Album";
+                int year = 0;
+                if (object.contains("album") && object["album"].is_object()) {
+                    album = object["album"].value("name", "Unknown Album");
+                    year = yearFromReleased(object["album"].value("released", ""));
+                }
+                const int duration = jsonIntField(object, "duration", 0);
+                std::int64_t size_bytes = 0;
+                if (object.contains("size_bytes") &&
+                    (object["size_bytes"].is_number_integer() ||
+                     object["size_bytes"].is_number_unsigned())) {
+                    size_bytes = object["size_bytes"].get<std::int64_t>();
+                }
+                // Идемпотентность: тот же внешний id у этого актора → обновить, а не дублировать.
+                if (const auto existing = database.trackByExternalId(provenance, external_id)) {
+                    database.updateFederatedTrack(existing->id, name, album, year);
+                } else {
+                    // Файла нет (файлы активностями не передаются): только метаданные.
+                    const auto artist_id = database.getOrCreateArtist(artist);
+                    const auto album_id = database.getOrCreateAlbum(artist_id, album, year, "");
+                    const std::string path = "federated://" + external_id;
+                    database.insertTrack(album_id, artist_id, name, 0, duration, "", path,
+                                         provenance, size_bytes, external_id);
+                }
+            }
         }
-    } else if (type == "Undo") {
-        database.removeFollower(actor);
+        database.saveActivity(id, type, actor, req.body(), "in");
+    } else if (type == "Update") {
+        const json& object = activity["object"];
+        if (object.is_object() && object.value("type", "") == "Track") {
+            const std::string external_id = object.value("id", "");
+            const std::string provenance = "federated:" + actor;
+            if (const auto existing = database.trackByExternalId(provenance, external_id)) {
+                const std::string name = object.value("name", existing->title);
+                std::string album = existing->album;
+                int year = 0;
+                if (object.contains("album") && object["album"].is_object()) {
+                    album = object["album"].value("name", existing->album);
+                    year = yearFromReleased(object["album"].value("released", ""));
+                }
+                database.updateFederatedTrack(existing->id, name, album, year);
+            }
+            // Не найден → просто сохраняем активность, без ошибки (202 как обычно).
+        }
+        database.saveActivity(id, type, actor, req.body(), "in");
+    } else if (type == "Delete") {
+        const json& object = activity["object"];
+        std::string target_id;
+        bool track_like = true;
+        if (object.is_string()) {
+            target_id = object.get<std::string>();
+        } else if (object.is_object()) {
+            target_id = object.value("id", "");
+            // Явный тип, отличный от Track, — ссылка на активность (например Listen).
+            track_like = !(object.contains("type") && object["type"].is_string() &&
+                           object["type"].get<std::string>() != "Track");
+        }
+        if (!target_id.empty()) {
+            bool handled = false;
+            if (track_like) {
+                const auto track = database.trackByExternalId("federated:" + actor, target_id);
+                if (track) {
+                    if (track->provenance == "local") {
+                        // «своё — никогда»: локальный трек не удаляем по внешнему Delete.
+                    } else {
+                        database.deleteTrack(track->id);
+                    }
+                    handled = true;
+                }
+            }
+            if (!handled) {
+                // Активность (например Listen) по id → удаляем из activities.
+                database.deleteActivity(target_id);
+            }
+        }
+        // Ничего не найдено → просто сохраняем активность.
+        database.saveActivity(id, type, actor, req.body(), "in");
+    } else {
+        database.saveActivity(id, type, actor, req.body(), "in");
+        if (type == "Follow") {
+            // allowlist: одобрение вручную; Accept доставляем лучшим усилием.
+            database.addFollower(actor, actor_inbox, false);
+            if (!actor_inbox.empty()) {
+                const Mb::FederationIdentity identity{cfg.federation_private_key_pem,
+                                                      cfg.federation_public_key_pem};
+                const std::string key_id =
+                    cfg.public_url + "/federation/actors/" + cfg.actor_name + "#main-key";
+                json accept;
+                accept["@context"] = "https://www.w3.org/ns/activitystreams";
+                accept["id"] = cfg.public_url + "/federation/activities/accept-" +
+                               std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
+                accept["type"] = "Accept";
+                accept["actor"] = cfg.public_url + "/federation/actors/" + cfg.actor_name;
+                accept["object"] = activity;
+                const std::string payload = accept.dump();
+                database.saveActivity(accept["id"].get<std::string>(), "Accept",
+                                      accept["actor"].get<std::string>(), payload, "out");
+                (void)identity;
+                (void)key_id;
+                database.enqueueDelivery(actor_inbox, payload);
+            }
+        } else if (type == "Undo") {
+            database.removeFollower(actor);
+        }
     }
     return sendJson(sock, req, http::status::accepted,
                     makeObject({{"status", "accepted"}, {"type", type}}));
