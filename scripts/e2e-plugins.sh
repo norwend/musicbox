@@ -11,7 +11,7 @@ DATA="build/plugin-data"
 LOG="build/plugin-server.log"
 
 echo "== build addons"
-for addon in mock fixtures musicbrainz coverart lrclib; do
+for addon in mock fixtures musicbrainz coverart lrclib lastfm; do
     make -C "server/plugins/examples/$addon" >/dev/null
 done
 mkdir -p build/plugins
@@ -20,6 +20,7 @@ cp server/plugins/examples/fixtures/build/libfixtures_addon.so build/plugins/
 cp server/plugins/examples/musicbrainz/build/libmusicbrainz_addon.so build/plugins/
 cp server/plugins/examples/coverart/build/libcoverart_addon.so build/plugins/
 cp server/plugins/examples/lrclib/build/liblrclib_addon.so build/plugins/
+cp server/plugins/examples/lastfm/build/liblastfm_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 
@@ -36,7 +37,7 @@ mkdir -p build/packs/shaders-default
 cat > build/packs/shaders-default/manifest.json <<'JSON'
 {"id":"shaders-default","name":"Default shaders","kind":"shaders","version":"1.0.0"}
 JSON
-python3 -m http.server "$MB_PORT" --directory build/mb-stub > build/mb-stub.log 2>&1 &
+python3 scripts/mb-stub.py "$MB_PORT" build/mb-stub > build/mb-stub.log 2>&1 &
 STUB_PID=$!
 
 SERVER_PID=""
@@ -48,6 +49,8 @@ start() {
         --musicbrainz-url "http://127.0.0.1:$MB_PORT" \
         --coverart-url "http://127.0.0.1:$MB_PORT" \
         --lrclib-url "http://127.0.0.1:$MB_PORT" --packs build/packs \
+        --lastfm-url "http://127.0.0.1:$MB_PORT" --lastfm-api-key test-key \
+        --lastfm-api-secret test-secret --lastfm-session test-session \
         --instance music.example.test > "$LOG" 2>&1 &
     SERVER_PID=$!
     for _ in $(seq 1 100); do
@@ -205,6 +208,26 @@ case "$FOLLOWERS_AFTER" in
     *'"totalItems":0'*) ;;
     *) echo "$FOLLOWERS_AFTER"; echo "FAIL: Undo did not remove follower"; exit 1 ;;
 esac
+
+echo "== last.fm: scrobble + recommendations"
+LASTFM_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{"enabled":true}' \
+    "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.lastfm")
+[ "$LASTFM_ON" = "200" ] || { echo "FAIL: enable lastfm (got $LASTFM_ON)"; exit 1; }
+SCROBBLE=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"event":"complete","position":4,"duration":4}' \
+    "http://127.0.0.1:$PORT/api/v1/tracks/1/scrobble")
+echo "$SCROBBLE"
+case "$SCROBBLE" in *'"scrobbled":true'*) ;;
+    *) echo "FAIL: scrobble not accepted"; exit 1 ;; esac
+case "$SCROBBLE" in *'org.musicbox.lastfm'*) ;;
+    *) echo "FAIL: scrobble provider missing"; exit 1 ;; esac
+RECS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/recommendations?track_id=1&limit=3")
+echo "$RECS"
+case "$RECS" in *'"source":"lastfm"'*) ;;
+    *) echo "FAIL: recommendations source"; exit 1 ;; esac
+case "$RECS" in *'Similar One'*) ;;
+    *) echo "FAIL: recommendation cards"; exit 1 ;; esac
 
 echo "== stream integrity (sha256)"
 SRC="tests/fixtures/music/Test Artist/Test Album/01-alpha.flac"

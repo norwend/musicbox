@@ -35,6 +35,7 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 `--instance HOST` — включить федерацию (`@actor@HOST`), публичные WebFinger/Actor/NodeInfo;
 `--actor NAME` — имя локального актора (default `me`);
 `--public-url URL` — публичный URL инстанса (default `https://HOST`).
+`--lastfm-url`, `--lastfm-api-key`, `--lastfm-api-secret`, `--lastfm-session` — креды для аддона last.fm.
 Ключи актора (RSA-2048) создаются в `data/federation/` при включённой федерации.
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
@@ -59,6 +60,8 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/api/v1/tracks/{id}/lyrics` | тексты (plain + synced LRC) из LRCLIB |
 | GET | `/api/v1/packs` | клиентские паки (манифесты из `--packs`) |
 | POST | `/api/v1/upload` | загрузка файлов (multipart, до 512 МБ) → job: staging + скан |
+| POST | `/api/v1/tracks/{id}/scrobble` | событие воспроизведения → аддоны `scrobble` (≥50%) |
+| GET | `/api/v1/recommendations` | карточки рекомендаций от аддонов `recommend` |
 | GET | `/.well-known/webfinger` | WebFinger: `acct:actor@instance` → актор (при `--instance`) |
 | GET | `/.well-known/nodeinfo` | NodeInfo discovery 2.1 |
 | GET | `/nodeinfo/2.1` | NodeInfo документ (софт/версия/статистика) |

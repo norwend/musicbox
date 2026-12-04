@@ -998,6 +998,106 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         return sendJson(sock, req, http::status::accepted, makeObject({{"status", "blocked"}}));
     }
 
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "scrobble" &&
+        req.method() == http::verb::post) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto track = database.track(*id);
+        if (!track) return sendError(sock, req, http::status::not_found, "track not found");
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        const std::string event = body->value("event", "");
+        if (event != "start" && event != "play" && event != "pause" && event != "complete") {
+            return sendError(sock, req, http::status::bad_request,
+                             "event must be start|play|pause|complete");
+        }
+        const double duration =
+            body->value("duration", static_cast<double>(track->duration));
+        const double position = body->value("position", 0.0);
+        const bool eligible =
+            event == "complete" || (duration > 0 && position >= duration * 0.5);
+        if (!eligible) {
+            return sendJson(sock, req, http::status::accepted,
+                            makeObject({{"scrobbled", false}}));
+        }
+        json payload;
+        payload["event"] = event;
+        payload["timestamp"] =
+            static_cast<std::int64_t>(std::time(nullptr));
+        payload["position"] = position;
+        payload["track"] = makeObject({{"id", track->id},
+                                       {"title", track->title},
+                                       {"artist", track->artist},
+                                       {"album", track->album}});
+        payload["credentials"] = makeObject(
+            {{"endpoint", cfg.lastfm_url}, {"api_key", cfg.lastfm_api_key},
+             {"api_secret", cfg.lastfm_api_secret}, {"session", cfg.lastfm_session}});
+
+        json providers = json::array();
+        json errors = json::array();
+        for (const auto& provider : plugins.list("scrobble")) {
+            if (!provider.enabled) continue;
+            std::string error;
+            if (plugins.scrobble(provider.id, payload.dump(), error)) {
+                providers.push_back(provider.id);
+            } else {
+                errors.push_back(provider.id + ": " + error);
+            }
+        }
+        return sendJson(sock, req, http::status::accepted,
+                        makeObject({{"scrobbled", !providers.empty()},
+                                    {"providers", providers},
+                                    {"errors", errors}}));
+    }
+    if (seg.size() == 3 && seg[2] == "recommendations" && req.method() == http::verb::get) {
+        const auto track_id_param = queryParam(r.query, "track_id");
+        if (!track_id_param) {
+            return sendError(sock, req, http::status::bad_request, "track_id is required");
+        }
+        std::int64_t track_id = 0;
+        try {
+            track_id = std::stoll(*track_id_param);
+        } catch (const std::exception&) {
+            return sendError(sock, req, http::status::bad_request, "bad track_id");
+        }
+        const auto track = database.track(track_id);
+        if (!track) return sendError(sock, req, http::status::not_found, "track not found");
+        int limit = 5;
+        if (const auto quota = queryParam(r.query, "limit")) {
+            try {
+                limit = std::clamp(std::stoi(*quota), 1, 50);
+            } catch (const std::exception&) {
+                // оставляем дефолт
+            }
+        }
+        const json query =
+            makeObject({{"track", makeObject({{"artist", track->artist},
+                                              {"title", track->title}})},
+                        {"limit", limit},
+                        {"credentials", makeObject({{"endpoint", cfg.lastfm_url},
+                                                    {"api_key", cfg.lastfm_api_key}})}});
+        json cards = json::array();
+        json errors = json::array();
+        for (const auto& provider : plugins.list("recommend")) {
+            if (!provider.enabled) continue;
+            const auto result = plugins.recommend(provider.id, query.dump());
+            if (!result) {
+                errors.push_back(provider.id + ": " + result.error());
+                continue;
+            }
+            try {
+                const json document = json::parse(*result);
+                if (document.contains("cards") && document["cards"].is_array()) {
+                    for (const auto& card : document["cards"]) cards.push_back(card);
+                }
+            } catch (const std::exception&) {
+                errors.push_back(provider.id + ": bad JSON");
+            }
+        }
+        return sendJson(sock, req, http::status::ok,
+                        makeObject({{"items", cards}, {"errors", errors}}));
+    }
+
     if (seg.size() == 3 && seg[2] == "packs" && req.method() == http::verb::get) {
         json items = json::array();
         std::error_code ec;

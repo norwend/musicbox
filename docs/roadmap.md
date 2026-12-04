@@ -82,6 +82,13 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `GET /packs` — манифесты паков из `--packs` (для iOS: шейдер-паки/темы).
   Юнит-тест разбора LRCLIB + E2E через stub (синхронные строки и список паков).
   Далее: персистентность job, WS-события, last.fm-аддон, федерация (фаза 3).
+- **last.fm — аддон (инкремент 19):** `POST /tracks/{id}/scrobble` (правило ≥50% трека;
+  событие и креды передаются аддонам `scrobble`), `GET /api/v1/recommendations?track_id=`
+  (карточки `{source,track,artist,reason,actions}` от аддонов `recommend`). Аддон
+  `org.musicbox.lastfm`: `track.scrobble` с подписью `api_sig` (MD5, OpenSSL) и
+  `track.getSimilar`; креды из конфига (`--lastfm-api-key/--lastfm-api-secret/--lastfm-session`).
+  E2E: stub last.fm (`scripts/mb-stub.py`) — скроббл `scrobbled:true`, рекомендации `source:lastfm`.
+  Далее: import.source-аддоны (URL → Bandcamp/Telegram-ссылки), bridge-аддоны, шейдеры/DSL.
 - **Метаданные — в аддоны (инкремент 18):** нативные `mb.enrich`/`mb.lyrics` удалены.
   Конвейер ядра теперь generic: `metadata.lookup` (кандидаты) → `metadata.artwork`
   (URL обложки; байты качает ядро) → `metadata.lyrics` (тексты). Реализованы аддоны

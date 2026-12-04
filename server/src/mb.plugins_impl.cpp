@@ -243,6 +243,41 @@ std::expected<std::string, std::string> Mb::PluginHost::metadataFetch(
     return impl_->runOp(p, "metadataFetch", p->vtable->ops.metadataFetch, mbids_json);
 }
 
+std::expected<std::string, std::string> Mb::PluginHost::recommend(
+    const std::string& id, const std::string& query_json) {
+    std::lock_guard lock(impl_->mu);
+    Impl::Loaded* p = impl_->find(id);
+    if (!p) return std::unexpected("provider not found: " + id);
+    return impl_->runOp(p, "recommend", p->vtable->ops.recommend, query_json);
+}
+
+bool Mb::PluginHost::scrobble(const std::string& id, const std::string& event_json,
+                              std::string& error) {
+    std::lock_guard lock(impl_->mu);
+    Impl::Loaded* p = impl_->find(id);
+    if (!p) {
+        error = "provider not found: " + id;
+        return false;
+    }
+    if (!p->info.enabled) {
+        error = "provider disabled: " + id;
+        return false;
+    }
+    if (!p->vtable->ops.scrobble) {
+        error = "provider has no scrobble";
+        return false;
+    }
+    char* err = nullptr;
+    const int rc = p->vtable->ops.scrobble(&p->ctx, event_json.c_str(), &err);
+    if (rc != 0) {
+        error = err ? err : "provider error (rc=" + std::to_string(rc) + ")";
+        if (err) std::free(err);
+        return false;
+    }
+    if (err) std::free(err);
+    return true;
+}
+
 std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
     const std::string& id, const std::string& params_json, const std::string& staging_dir) {
     std::lock_guard lock(impl_->mu);

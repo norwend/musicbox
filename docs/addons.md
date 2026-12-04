@@ -66,6 +66,7 @@
 | `org.musicbox.musicbrainz` | `metadata.lookup` | server/plugins/examples/musicbrainz |
 | `org.musicbox.coverart` | `metadata.artwork` (URL CAA) | server/plugins/examples/coverart |
 | `org.musicbox.lrclib` | `metadata.lyrics` | server/plugins/examples/lrclib |
+| `org.musicbox.lastfm` | `scrobble`, `recommend` (md5-подпись) | server/plugins/examples/lastfm |
 | `org.musicbox.example.mock` / `fixtures` | демо-аддоны для E2E | server/plugins/examples |
 
 ## 4. ABI v1 — модуль SDK + `extern "C"` точка входа

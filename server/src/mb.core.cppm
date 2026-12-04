@@ -19,6 +19,11 @@ struct Config {
     std::string musicbrainz_url{"https://musicbrainz.org"};
     std::string coverart_url{"https://coverartarchive.org"};
     std::string lrclib_url{"https://lrclib.net"};
+    // last.fm (скробблинг/рекомендации) — передаются аддонам scrobble/recommend.
+    std::string lastfm_url{"https://ws.audioscrobbler.com"};
+    std::string lastfm_api_key;
+    std::string lastfm_api_secret;
+    std::string lastfm_session;
     // Федерация (фаза 3): включается заданием --instance.
     bool federation_enabled{false};
     std::string instance_host;      // music.alice.example
@@ -50,6 +55,10 @@ void printUsage(const char* argv0) {
         << "  --coverart-url     базовый URL Cover Art Archive (default https://coverartarchive.org)\n"
         << "  --lrclib-url       базовый URL LRCLIB (default https://lrclib.net)\n"
         << "  --packs DIR        каталог клиентских паков (default data/packs)\n"
+        << "  --lastfm-url URL   endpoint last.fm API (default https://ws.audioscrobbler.com)\n"
+        << "  --lastfm-api-key   last.fm API key (для аддона scrobble/recommend)\n"
+        << "  --lastfm-api-secret last.fm API secret (подпись scrobble)\n"
+        << "  --lastfm-session   last.fm session key (sk)\n"
         << "  --instance HOST    включить федерацию: @actor@HOST (WebFinger/Actor/NodeInfo)\n"
         << "  --actor NAME       имя локального актора (default me)\n"
         << "  --public-url URL   публичный URL инстанса (default https://HOST)\n"
@@ -76,6 +85,10 @@ Config parseArgs(int argc, char** argv) {
         else if (arg == "--coverart-url") cfg.coverart_url = next("--coverart-url");
         else if (arg == "--lrclib-url") cfg.lrclib_url = next("--lrclib-url");
         else if (arg == "--packs") cfg.packs_dir = next("--packs");
+        else if (arg == "--lastfm-url") cfg.lastfm_url = next("--lastfm-url");
+        else if (arg == "--lastfm-api-key") cfg.lastfm_api_key = next("--lastfm-api-key");
+        else if (arg == "--lastfm-api-secret") cfg.lastfm_api_secret = next("--lastfm-api-secret");
+        else if (arg == "--lastfm-session") cfg.lastfm_session = next("--lastfm-session");
         else if (arg == "--instance") { cfg.instance_host = next("--instance"); cfg.federation_enabled = true; }
         else if (arg == "--actor") cfg.actor_name = next("--actor");
         else if (arg == "--public-url") cfg.public_url = next("--public-url");

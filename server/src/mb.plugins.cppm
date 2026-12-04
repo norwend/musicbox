@@ -38,6 +38,9 @@ public:
     std::expected<std::string, std::string> importSubmit(const std::string& id,
                                                          const std::string& params_json,
                                                          const std::string& staging_dir);
+    std::expected<std::string, std::string> recommend(const std::string& id,
+                                                      const std::string& query_json);
+    bool scrobble(const std::string& id, const std::string& event_json, std::string& error);
 
 private:
     struct Impl;
