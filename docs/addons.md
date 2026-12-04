@@ -59,30 +59,33 @@
 Поля: `permissions` ∈ {network, fs-ro, fs-rw, exec}; `runtime` ∈ {`shared` (`.so`, dlopen),
 `process` (отдельный процесс, v2)}; `configSchema` — JSON Schema для экрана настроек.
 
-## 4. ABI v1 (C-интерфейс)
+## 4. ABI v1 — модуль SDK + `extern "C"` точка входа
 
-Граница — чистый C (`extern "C"`): через неё **не ходят** STL-типы, исключения, std::string.
-Версия ABI в имени структуры; мажорная несовместимость → новый `mb_plugin_v2` + `abi` в манифесте.
+SDK — **обычный именованный модуль** `mb.plugin` (без C-заголовка, без фасада, без макросов —
+сервер живёт на Linux, `visibility`-атрибут пишется прямо в коде). Через границу **не ходят**
+STL-объекты и исключения — только POD-типы и C-строки; версия — `mb_plugin_abi` (constexpr);
+мажорная несовместимость → `mb_plugin_v2` + `abi` в манифесте.
 
-```c
-/* mb_plugin.h (SDK, поставляется ядром) */
-#define MB_PLUGIN_ABI 1
+```cpp
+/* mb.plugin.cppm (SDK, поставляется ядром) */
+export module mb.plugin;
 
-typedef struct mb_ctx mb_ctx;              /* непрозрачный контекст ядра */
+export inline constexpr int mb_plugin_abi = 1;
 
-typedef struct {
-    int      (*http_get)(mb_ctx*, const char* url, const char* user_agent,
-                         char** body, size_t* body_len, int* status, char** err);
-    void     (*log)(mb_ctx*, int level, const char* msg);
-    void     (*emit)(mb_ctx*, const char* event, const char* json_payload); /* mb.events */
-    void*    user_data;
-} mb_ctx_v1;
+export struct mb_ctx_v1 {
+    void* user_data;
+    int  (*http_get)(mb_ctx_v1*, const char* url, const char* user_agent,
+                     char** body, size_t* body_len, int* status, char** err);
+    void (*log)(mb_ctx_v1*, int level, const char* msg);
+    int  (*json_emit)(mb_ctx_v1*, const char* json);        /* mb.events */
+    const char* (*get_param)(mb_ctx_v1*, const char* key);
+};
 
-typedef struct {
-    const char* (*manifest_json)(void);          /* манифест §3 */
-    int         (*init)(mb_ctx_v1* ctx);        /* 0 = ok, иначе код ошибки */
-    int         (*configure)(mb_ctx_v1* ctx, const char* json); /* конфиг из БД */
-    void        (*shutdown)(mb_ctx_v1* ctx);
+export struct mb_plugin_v1 {
+    const char* (*manifest_json)(void);                     /* манифест §3 */
+    int  (*init)(mb_ctx_v1* ctx);                           /* 0 = ok */
+    int  (*configure)(mb_ctx_v1* ctx, const char* json);    /* конфиг из БД */
+    void (*shutdown)(mb_ctx_v1* ctx);
     /* операции по capabilities — таблица колбэков: */
     struct {
         int (*import_submit)(mb_ctx_v1*, const char* params_json,
@@ -92,26 +95,28 @@ typedef struct {
         int (*scrobble)(mb_ctx_v1*, const char* event_json, char** err);
         int (*recommend)(mb_ctx_v1*, const char* query_json, char** cards_json, char** err);
     } ops;
-} mb_plugin_v1;
+};
 
-/* экспорт из .so: */
-MB_PLUGIN_EXPORT const mb_plugin_v1* mb_plugin_entry(void);
+export using mb_plugin_entry_fn = const mb_plugin_v1* (*)(void);
+
+export {
+    extern "C" const mb_plugin_v1* mb_plugin_entry(void);   /* C-линковка — только здесь */
+}
 ```
 
 Правила: вся память — через функции SDK (`mb_alloc`/`mb_free`) или передача владения, описанная в
 SDK; ошибки — коды + `err`-строки (никаких исключений через границу); колбэки — без блокировок
 дольше сетевого таймаута (иначе аддон считается зависшим: ядро шлёт отдельный watchdog).
 
-**Язык реализации аддона — свободный.** Граница остаётся `extern "C"` (у C++ нет стабильного
-ABI, а у модулей — ABI-истории через границы shared-библиотек), но *внутри* аддон может быть
-на **C++23 с модулями**: SDK поставляет C-заголовок и модульную обёртку `import mb.plugin;`
-(фасад над заголовком, как в [ADR-0010](decisions/0010-client-core-cpp.md)); доступен и
-`import std;` на тулчейне сервера ([ADR-0001](decisions/0001-cpp23-modules.md)). Сборка аддонов —
-тем же Nix-тулчейном, что и ядро.
+**Язык реализации аддона — свободный.** C-линковка нужна только у точки входа (иначе `dlsym`
+не найдёт символ); *внутри* аддон — обычный C++23 с модулями: `import mb.plugin;` и
+`import std;`. Модуль std собирается из исходников libstdc++ (`bits/std.cc`, поставляется с
+GCC ≥ 15; CMake ≥ 4 при GCC 16 делает это автоматически — синтетический std-таргет).
+Сборка аддонов — тем же Nix-тулчейном, что и ядро.
 
 Рабочий пример: [server/plugins/examples/mock/](../server/plugins/examples/mock/README.md) —
-C-ABI заголовок, модульный фасад, аддон с `import` и хост с `dlopen`; проверен сборкой на
-GCC 16.2 и CMake 4.5.
+модуль SDK, аддон с `import std;` и хост с `dlopen`; проверен сборкой на GCC 16.2
+(Makefile) и CMake 4.5 (авто-std).
 
 ## 5. Жизненный цикл и изоляция
 

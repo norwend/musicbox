@@ -14,9 +14,10 @@
 1. **Граница**: аддоны живут только на сервере (`plugins/*.so`, dlopen); клиент получает
    **паки** (после авторизации) и **контент-контракты** (ReleaseCard, TrackListItem,
    SearchResults, FeedSection, RecommendationCard, HubPage), которые рендерит сам, нативно по HIG.
-2. **ABI v1** — чистый C (`extern "C"`, `mb_plugin_v1`): манифест, init/configure/shutdown,
-   колбэки операций; STL/исключения через границу не ходят; память — функции SDK;
-   версионирование ABI.
+2. **ABI v1** — обычный именованный модуль SDK `mb.plugin` (без C-заголовка и макросов,
+   Linux-only): POD-структуры `mb_ctx_v1`/`mb_plugin_v1`, колбэки операций, версия —
+   `mb_plugin_abi` (constexpr); C-линковка — только у точки входа `mb_plugin_entry`
+   (иначе `dlsym` не найдёт символ); STL/исключения через границу не ходят.
 3. **Манифест**: capabilities (`import.source`, `metadata.*`, `scrobble`, `recommend`,
    `bridge.telegram`, `bridge.xmpp`, будущий `hub.provider`), `configSchema` (JSON Schema),
    permissions, `runtime` (`shared`|`process`), `defaultEnabled`.
@@ -26,8 +27,9 @@
    музыку» строится из `formSchema`; результаты — контракты; импорт — общий конвейер `mb.ingest`.
 6. Dogfooding: первые аддоны (MB/AcoustID/CAA/LRCLIB, Bandcamp, Telegram, last.fm) пишутся
    поверх SDK.
-7. Язык реализации аддона свободный: внутри — C++23 с модулями (`import mb.plugin;` — фасад
-   SDK), граница — `extern "C"` (нет стабильного C++/модульного ABI через dlopen).
+7. Язык реализации аддона свободный: внутри — C++23 с модулями (`import mb.plugin;`,
+   `import std;` — модуль std из `bits/std.cc` либstdc++, CMake ≥ 4 при GCC 16 делает это
+   автоматически); C-линковка — только у точки входа (нет стабильного C++ ABI через dlopen).
 
 ## Последствия
 

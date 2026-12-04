@@ -1,23 +1,15 @@
 /* mock_addon.cpp — пример аддона на C++23 с модулями.
  *
- * Реализация — обычный TU-потребитель модуля SDK: `import mb.plugin;`.
- * Экспортируемая точка входа остаётся extern "C" (нет стабильного C++ ABI
- * через dlopen — см. docs/addons.md §4). Внутри — обычный C++23.
- *
- * Важно: макросы не экспортируются из модулей, поэтому MB_PLUGIN_EXPORT
- * берём из отдельного mb_export.h, а типы — из `import mb.plugin;`.
+ * Реализация — обычный потребитель SDK: `import mb.plugin;` + `import std;`.
+ * Точка входа — extern "C" (нет стабильного C++ ABI через dlopen, docs/addons.md §4);
+ * внутри — обычный C++23.
  */
 import mb.plugin;
-
-#include "mb_export.h"
-
-#include <cstdlib>
-#include <cstring>
-#include <string>
+import std;
 
 namespace {
 
-constexpr const char* kManifest = R"({
+constexpr std::string_view kManifest = R"({
   "schema": 1,
   "id": "org.musicbox.example.mock",
   "name": "Mock Source",
@@ -34,7 +26,7 @@ constexpr const char* kManifest = R"({
   "defaultEnabled": false
 })";
 
-constexpr const char* kCards = R"({
+constexpr std::string_view kCards = R"({
   "cards": [
     {
       "id": "mock-album-1",
@@ -49,21 +41,20 @@ constexpr const char* kCards = R"({
   ]
 })";
 
-char* dup_string(const std::string& s) {
+char* dup_string(std::string_view s) {
     auto* p = static_cast<char*>(std::malloc(s.size() + 1));
-    if (p) std::memcpy(p, s.c_str(), s.size() + 1);
+    if (p) std::memcpy(p, s.data(), s.size() + 1);
     return p;
 }
 
 mb_ctx_v1* g_ctx = nullptr;   /* контекст ядра — для log/json_emit в операциях */
 
-const char* manifest_json() { return kManifest; }
+const char* manifest_json() { return kManifest.data(); }
 
 int metadata_search(mb_ctx_v1* ctx, const char* query_json, char** out_json) {
     (void)ctx;
     if (!query_json || !out_json) return -1;
-    const std::string q = query_json;
-    if (q.find("mock") == std::string::npos) {
+    if (std::string_view(query_json).find("mock") == std::string_view::npos) {
         *out_json = nullptr;  /* пустой результат — штатная ситуация */
         return 0;
     }
@@ -103,13 +94,10 @@ void shutdown(mb_ctx_v1* ctx) {
 
 }  // namespace
 
-/* --- C ABI: ровно то, что ждёт загрузчик ядра --- */
+/* --- точка входа: ровно то, что ждёт загрузчик ядра --- */
 
-extern "C" MB_PLUGIN_EXPORT const mb_plugin_v1* mb_plugin_entry(void) {
-    static const mb_plugin_v1 vtable{manifest_json,
-                                     init,
-                                     configure,
-                                     shutdown,
+extern "C" __attribute__((visibility("default"))) const mb_plugin_v1* mb_plugin_entry(void) {
+    static const mb_plugin_v1 vtable{manifest_json, init, configure, shutdown,
                                      {metadata_search, import_submit}};
     return &vtable;
 }
