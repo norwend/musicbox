@@ -11,7 +11,7 @@ DATA="build/plugin-data"
 LOG="build/plugin-server.log"
 
 echo "== build addons"
-for addon in mock fixtures musicbrainz coverart lrclib lastfm urlimport telegram; do
+for addon in mock fixtures musicbrainz coverart lrclib lastfm urlimport telegram xmpp; do
     make -C "server/plugins/examples/$addon" >/dev/null
 done
 mkdir -p build/plugins
@@ -23,6 +23,7 @@ cp server/plugins/examples/lrclib/build/liblrclib_addon.so build/plugins/
 cp server/plugins/examples/lastfm/build/liblastfm_addon.so build/plugins/
 cp server/plugins/examples/urlimport/build/liburlimport_addon.so build/plugins/
 cp server/plugins/examples/telegram/build/libtelegram_addon.so build/plugins/
+cp server/plugins/examples/xmpp/build/libxmpp_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 rm -rf "tests/fixtures/music/Watch Drop"
@@ -337,6 +338,10 @@ BRIDGE_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
     -H 'Content-Type: application/json' -d '{"enabled":true}' \
     "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.bridge.telegram")
 [ "$BRIDGE_ON" = "200" ] || { echo "FAIL: enable bridge (got $BRIDGE_ON)"; exit 1; }
+XMPP_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{"enabled":true}' \
+    "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.bridge.xmpp")
+[ "$XMPP_ON" = "200" ] || { echo "FAIL: enable xmpp bridge (got $XMPP_ON)"; exit 1; }
 curl -s -o /dev/null -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
     -d '{"type":"Listen","object":{"type":"Track","id":"bridge-track","name":"Alpha","artist_credit":[{"name":"Test Artist"}]}}' \
     "http://127.0.0.1:$PORT/api/v1/federation/publish"
@@ -346,6 +351,9 @@ for _ in $(seq 1 50); do
 done
 grep -q "TELEGRAM sendMessage chat_id=test-chat" build/mb-stub.log 2>/dev/null \
     || { echo "FAIL: bridge did not notify telegram"; tail -5 build/mb-stub.log; exit 1; }
+for _ in $(seq 1 50); do grep -q "xmpp tune" "$LOG" 2>/dev/null && break; sleep 0.1; done
+grep -q "xmpp tune.*<title>Alpha</title>" "$LOG" 2>/dev/null \
+    || { echo "FAIL: xmpp bridge did not publish tune"; tail -8 "$LOG"; exit 1; }
 
 echo "== stream integrity (sha256)"
 SRC="tests/fixtures/music/Test Artist/Test Album/01-alpha.flac"

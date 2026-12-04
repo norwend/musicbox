@@ -62,6 +62,10 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   mbcore двумя слайсами (device + `iphonesimulator`), цель iOS 18.0 (Xcode 16.4 на раннере;
   Liquid Glass 26+ — через `if #available`), авто-выбор симулятора, device-сборка unsigned
   и упаковка `.ipa` в артефакты.
+- **bridge.xmpp (инкремент, фаза 4):** аддон `org.musicbox.bridge.xmpp` — собирает
+  XEP-0118 user-tune stanza и пишет в лог (событие `notify` при Listen); полный
+  TCP+TLS+SASL-транспорт — TODO (нужен живой Jabber-сервер). E2E: включение → publish Listen →
+  в логе `xmpp tune: <title>Alpha</title>`.
 - **Cue-разделение FLAC (инкремент, фаза 1):** модуль `mb.cue` — парсер внешних
   `.cue` (одно-/мультифайловый: FILE-секции, TRACK/TITLE/PERFORMER, INDEX 01; INDEX 00 —
   pregap). Сканер собирает cue-листы, «занимает» описанные файлы (целиком не импортируются),
