@@ -8,7 +8,22 @@ module mb.plugins;
 
 import std;
 import mb.plugin;
+import mb.net;
 import mb.db;
+
+namespace {
+
+/* Строки, которые ядро отдаёт аддону через колбэки (malloc), освобождает аддон (free). */
+char* copyString(std::string_view value) {
+    auto* p = static_cast<char*>(std::malloc(value.size() + 1));
+    if (p) {
+        std::memcpy(p, value.data(), value.size());
+        p[value.size()] = '\0';
+    }
+    return p;
+}
+
+}  // namespace
 
 struct Mb::PluginHost::Impl {
     struct Loaded {
@@ -78,6 +93,26 @@ struct Mb::PluginHost::Impl {
                       << msg << '\n';
         };
         plugin->ctx.jsonEmit = [](MbCtxV1*, const char*) { return 0; };
+        plugin->ctx.httpGet = [](MbCtxV1*, const char* url, const char* user_agent,
+                                 char** body, size_t* body_len, int* status, char** err) -> int {
+            try {
+                std::vector<std::pair<std::string, std::string>> headers;
+                if (user_agent && *user_agent) headers.emplace_back("User-Agent", user_agent);
+                const auto response = Mb::httpGet(url, headers);
+                if (status) *status = response.status;
+                if (body_len) *body_len = response.body.size();
+                if (body) {
+                    *body = static_cast<char*>(std::malloc(response.body.size() + 1));
+                    if (!*body) return -1;
+                    std::memcpy(*body, response.body.data(), response.body.size());
+                    (*body)[response.body.size()] = '\0';
+                }
+                return 0;
+            } catch (const std::exception& e) {
+                if (err) *err = copyString(e.what());
+                return -1;
+            }
+        };
         plugin->ctx.getParam = [](MbCtxV1*, const char*) -> const char* { return nullptr; };
 
         const auto stored = database.pluginEnabled(plugin->info.id);
@@ -112,18 +147,23 @@ struct Mb::PluginHost::Impl {
 
     // Общий вызов операции ABI: проверка enabled/наличия op + перехват ошибок.
     std::expected<std::string, std::string> runOp(Loaded* p, const char* op_name,
-                                                  int (*op)(MbCtxV1*, const char*, char**),
+                                                  int (*op)(MbCtxV1*, const char*, char**, char**),
                                                   const std::string& input) {
         if (!p->info.enabled) return std::unexpected("provider disabled: " + p->info.id);
         if (!op) return std::unexpected(std::string("provider has no ") + op_name);
         char* out = nullptr;
-        const int rc = op(&p->ctx, input.c_str(), &out);
+        char* err = nullptr;
+        const int rc = op(&p->ctx, input.c_str(), &out, &err);
         if (rc != 0 || !out) {
+            const std::string message =
+                err ? err : std::string("provider error (rc=") + std::to_string(rc) + ")";
             if (out) std::free(out);
-            return std::unexpected(std::string("provider error (rc=") + std::to_string(rc) + ")");
+            if (err) std::free(err);
+            return std::unexpected(message);
         }
         std::string result(out);
         std::free(out);
+        if (err) std::free(err);
         return result;
     }
 };
@@ -195,10 +235,34 @@ std::expected<std::string, std::string> Mb::PluginHost::metadataSearch(
     return impl_->runOp(p, "metadataSearch", p->vtable->ops.metadataSearch, query_json);
 }
 
-std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
-    const std::string& id, const std::string& params_json) {
+std::expected<std::string, std::string> Mb::PluginHost::metadataFetch(
+    const std::string& id, const std::string& mbids_json) {
     std::lock_guard lock(impl_->mu);
     Impl::Loaded* p = impl_->find(id);
     if (!p) return std::unexpected("provider not found: " + id);
-    return impl_->runOp(p, "importSubmit", p->vtable->ops.importSubmit, params_json);
+    return impl_->runOp(p, "metadataFetch", p->vtable->ops.metadataFetch, mbids_json);
+}
+
+std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
+    const std::string& id, const std::string& params_json, const std::string& staging_dir) {
+    std::lock_guard lock(impl_->mu);
+    Impl::Loaded* p = impl_->find(id);
+    if (!p) return std::unexpected("provider not found: " + id);
+    if (!p->info.enabled) return std::unexpected("provider disabled: " + id);
+    if (!p->vtable->ops.importSubmit) return std::unexpected("provider has no importSubmit");
+    char* out = nullptr;
+    char* err = nullptr;
+    const int rc =
+        p->vtable->ops.importSubmit(&p->ctx, params_json.c_str(), staging_dir.c_str(), &out, &err);
+    if (rc != 0 || !out) {
+        const std::string message =
+            err ? err : std::string("provider error (rc=") + std::to_string(rc) + ")";
+        if (out) std::free(out);
+        if (err) std::free(err);
+        return std::unexpected(message);
+    }
+    std::string result(out);
+    std::free(out);
+    if (err) std::free(err);
+    return result;
 }

@@ -354,6 +354,33 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
                         makeObject({{"id", job_id}, {"status", "queued"}}));
     }
 
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "metadata" &&
+        req.method() == http::verb::patch) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!database.track(*id)) {
+            return sendError(sock, req, http::status::not_found, "track not found");
+        }
+        std::optional<std::string> title;
+        std::optional<int> year;
+        std::optional<std::string> genre;
+        if (body->contains("title") && (*body)["title"].is_string()) {
+            title = (*body)["title"].get<std::string>();
+        }
+        if (body->contains("year") && (*body)["year"].is_number_integer()) {
+            year = (*body)["year"].get<int>();
+        }
+        if (body->contains("genre") && (*body)["genre"].is_string()) {
+            genre = (*body)["genre"].get<std::string>();
+        }
+        database.updateTrackMetadata(*id, title, year, genre);
+        const auto updated = database.track(*id);
+        if (!updated) return sendError(sock, req, http::status::not_found, "track not found");
+        return sendJson(sock, req, http::status::ok, trackJson(*updated));
+    }
+
     if (seg.size() == 3 && seg[2] == "providers" && req.method() == http::verb::get) {
         std::string capability;
         if (const auto cap = queryParam(r.query, "capability")) capability = *cap;
@@ -397,13 +424,13 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         const auto info = plugins.get(source);
         if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
         if (!info->enabled) return sendError(sock, req, http::status::conflict, "provider disabled");
-        json params_json = body->contains("params") ? (*body)["params"] : json::object();
-        params_json["staging_dir"] = cfg.staging_dir.string();  // аддон скачивает сюда файлы
-        const std::string params = params_json.dump();
+        const std::string params =
+        (body->contains("params") ? (*body)["params"] : json::object()).dump();
+
         const std::string job_id = jobs.create("import:" + source);
         std::thread([job_id, source, params, &plugins, &jobs, &database, staging = cfg.staging_dir]() {
             jobs.markRunning(job_id);
-            auto result = plugins.importSubmit(source, params);
+            auto result = plugins.importSubmit(source, params, staging.string());
             if (!result) {
                 jobs.fail(job_id, result.error());
                 return;

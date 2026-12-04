@@ -142,6 +142,36 @@ case "$ESTATE" in
     *) echo "FAIL: enrich candidates missing stub recording"; exit 1 ;;
 esac
 
+echo "== addon network via ABI httpGet"
+FETCH=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"query\":\"http://127.0.0.1:$MB_PORT/ws/2/recording/\"}" \
+    "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.example.fixtures/search")
+echo "$FETCH"
+case "$FETCH" in
+    *'"has_recording":true'*) ;;
+    *) echo "FAIL: addon httpGet through ABI"; exit 1 ;;
+esac
+
+echo "== patch track metadata"
+PATCHED=$(curl -s -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"title":"Alpha Edited","year":1999,"genre":"rock"}' \
+    "http://127.0.0.1:$PORT/api/v1/tracks/1/metadata")
+echo "$PATCHED"
+case "$PATCHED" in
+    *'"title":"Alpha Edited"'*) ;;
+    *) echo "FAIL: patch title"; exit 1 ;;
+esac
+SEARCH2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/search?q=Edited")
+case "$SEARCH2" in
+    *'"Alpha Edited"'*) ;;
+    *) echo "FAIL: patched title not searchable"; exit 1 ;;
+esac
+ALBUM2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/1")
+case "$ALBUM2" in
+    *'"year":1999'*) ;;
+    *) echo "FAIL: patched album year"; exit 1 ;;
+esac
+
 echo "== persistence after restart"
 stop
 start

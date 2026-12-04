@@ -39,21 +39,29 @@ int main(int argc, char* argv[]) {
     const MbPluginV1* plugin = entry();
     std::printf("abi = %d\nmanifest:\n%s\n", mb_plugin_abi, plugin->manifestJson());
 
-    MbCtxV1 ctx{nullptr, logCb, jsonEmitCb, getParamCb};
+    MbCtxV1 ctx{};
+    ctx.user_data = nullptr;
+    ctx.httpGet = nullptr;  // демо не использует сеть
+    ctx.log = logCb;
+    ctx.jsonEmit = jsonEmitCb;
+    ctx.getParam = getParamCb;
 
     if (plugin->init(&ctx) != 0) { std::cerr << "init failed\n"; return 1; }
     plugin->configure(&ctx, R"({"greeting":"bonjour"})");
 
     char* out = nullptr;
-    if (plugin->ops.metadataSearch(&ctx, R"({"query":"mock rock"})", &out) == 0 && out) {
+    char* err = nullptr;
+    if (plugin->ops.metadataSearch(&ctx, R"({"query":"mock rock"})", &out, &err) == 0 && out) {
         std::printf("metadataSearch ->\n%s\n", out);
         std::free(out);
     }
     out = nullptr;
-    if (plugin->ops.importSubmit(&ctx, R"({"url":"https://example.invalid/album"})", &out) == 0 && out) {
+    if (plugin->ops.importSubmit(&ctx, R"({"url":"https://example.invalid/album"})",
+                                 "build/staging", &out, &err) == 0 && out) {
         std::printf("importSubmit ->\n%s\n", out);
         std::free(out);
     }
+    if (err) std::free(err);
     plugin->shutdown(&ctx);
     dlclose(handle);
     std::printf("OK\n");

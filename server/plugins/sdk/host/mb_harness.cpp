@@ -37,7 +37,10 @@ int main(int argc, char* argv[]) {
     const MbPluginV1* p = entry();
     std::printf("Addon: %s\n", p->manifestJson());
 
-    MbCtxV1 ctx{nullptr, logCb, jsonEmitCb, nullptr};
+    MbCtxV1 ctx{};
+    ctx.log = logCb;
+    ctx.jsonEmit = jsonEmitCb;
+    ctx.httpGet = nullptr;  // юнит-харнесс без сети
     p->init(&ctx);
 
     int passed = 0, failed = 0;
@@ -54,19 +57,22 @@ int main(int argc, char* argv[]) {
         const std::string expect = (t2 == std::string::npos) ? "" : line.substr(t2 + 1);
 
         char* out = nullptr;
+        char* err = nullptr;
         int rc = -1;
-        if (op == "metadataSearch") rc = p->ops.metadataSearch(&ctx, args.c_str(), &out);
-        else if (op == "importSubmit") rc = p->ops.importSubmit(&ctx, args.c_str(), &out);
+        if (op == "metadataSearch") rc = p->ops.metadataSearch(&ctx, args.c_str(), &out, &err);
+        else if (op == "metadataFetch") rc = p->ops.metadataFetch(&ctx, args.c_str(), &out, &err);
+        else if (op == "importSubmit") rc = p->ops.importSubmit(&ctx, args.c_str(), "", &out, &err);
         else { std::printf("  FAIL line %d: unknown op '%s'\n", lineno, op.c_str()); ++failed; continue; }
 
         const bool ok = (rc == 0) && ((expect.empty() && !out) || (out && std::strstr(out, expect.c_str())));
         std::printf("  %s line %d: %s\n", ok ? "PASS" : "FAIL", lineno, op.c_str());
         if (!ok) {
-            std::printf("    rc=%d out=%s\n", rc, out ? out : "(null)");
+            std::printf("    rc=%d out=%s err=%s\n", rc, out ? out : "(null)", err ? err : "(none)");
             if (!expect.empty()) std::printf("    expected substring: %s\n", expect.c_str());
             ++failed;
         } else ++passed;
         std::free(out);
+        if (err) std::free(err);
     }
 
     p->shutdown(&ctx);

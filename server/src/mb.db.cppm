@@ -198,6 +198,28 @@ public:
         s.exec();
     }
 
+    // PATCH /tracks/{id}/metadata: название трека + год/жанр его альбома.
+    void updateTrackMetadata(std::int64_t track_id, const std::optional<std::string>& title,
+                             const std::optional<int>& year, const std::optional<std::string>& genre) {
+        std::lock_guard lock(mu_);
+        if (title) {
+            Stmt s(db_, "UPDATE tracks SET title = ? WHERE id = ?;");
+            s.bindText(1, *title);
+            s.bindInt64(2, track_id);
+            s.exec();
+        }
+        if (year || genre) {
+            Stmt s(db_, "UPDATE albums SET year = COALESCE(?, year), genre = COALESCE(?, genre) "
+                        "WHERE id = (SELECT album_id FROM tracks WHERE id = ?);");
+            if (year) s.bindInt64(1, static_cast<std::int64_t>(*year));
+            else s.bindNull(1);
+            if (genre) s.bindText(2, *genre);
+            else s.bindNull(2);
+            s.bindInt64(3, track_id);
+            s.exec();
+        }
+    }
+
 private:
     struct Stmt {
         sqlite3_stmt* s = nullptr;
@@ -211,6 +233,7 @@ private:
             sqlite3_bind_text(s, i, v.c_str(), static_cast<int>(v.size()), SQLITE_TRANSIENT);
         }
         void bindInt64(int i, std::int64_t v) { sqlite3_bind_int64(s, i, v); }
+        void bindNull(int i) { sqlite3_bind_null(s, i); }
         bool step() { return sqlite3_step(s) == SQLITE_ROW; }
         void exec() {
             if (sqlite3_step(s) != SQLITE_DONE) throw std::runtime_error("sqlite step failed");

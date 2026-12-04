@@ -30,11 +30,14 @@ public:
     void loadAll();
     std::vector<PluginInfo> list(const std::string& capability = {}) const;
     std::optional<PluginInfo> get(const std::string& id) const;
+    std::expected<std::string, std::string> metadataFetch(const std::string& id,
+                                                           const std::string& mbids_json);
     bool setEnabled(const std::string& id, bool enabled);
     std::expected<std::string, std::string> metadataSearch(const std::string& id,
                                                             const std::string& query_json);
     std::expected<std::string, std::string> importSubmit(const std::string& id,
-                                                         const std::string& params_json);
+                                                         const std::string& params_json,
+                                                         const std::string& staging_dir);
 
 private:
     struct Impl;

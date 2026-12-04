@@ -64,6 +64,13 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   Проверено юнит-тестом парсинга и E2E через локальный stub MusicBrainz (`--musicbrainz-url`).
   Далее: применение метаданных (`PATCH /tracks/{id}/metadata`), аддоны-провайдеры метаданных
   поверх ABI (`httpGet`), обложки (CAA) и тексты (LRCLIB), `GET /packs`.
+- **ABI доведён до целевого + PATCH метаданных (инкремент 9):** ABI расширен до
+  [addons.md §4](addons.md): `httpGet` в контексте (сеть ядра для аддонов),
+  `metadataSearch(..., err)`, `metadataFetch`, `importSubmit(..., staging_dir, ...)`,
+  `scrobble`/`recommend` (поля для фазы 4); `mb_plugin_abi = 2` (ревизия на месте — внешних
+  потребителей SDK ещё нет). Реализован `PATCH /tracks/{id}/metadata` (название трека,
+  год/жанр альбома). E2E: fixtures-аддон качает JSON через `httpGet`; PATCH меняет трек,
+  поиск находит новое название, год альбома обновлён.
 
 ## Зависимости
 

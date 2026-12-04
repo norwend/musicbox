@@ -48,9 +48,19 @@ public:
 })";
     }
 
-    std::string importSubmit(const std::string& params_json) override {
+    // Поиск: поле "query" — это URL; качаем его через сеть ядра (ABI httpGet).
+    std::string metadataSearch(const std::string& query_json) override {
+        const std::string url = jsonString(query_json, "query");
+        if (url.empty()) return R"({"error":"query must be a URL"})";
+        const auto response = httpGet(url);  // при сетевой ошибке бросает — мост отдаст err
+        const bool has_recording = response.body.find("stub-mbid-1") != std::string::npos;
+        return std::string(R"({"fetched":true,"status":)") + std::to_string(response.status) +
+               R"(,"bytes":)" + std::to_string(response.body.size()) +
+               R"(,"has_recording":)" + (has_recording ? "true" : "false") + "}";
+    }
+
+    std::string importSubmit(const std::string& params_json, const std::string& staging_dir) override {
         const std::string source_dir = jsonString(params_json, "source_dir");
-        const std::string staging_dir = jsonString(params_json, "staging_dir");
         if (source_dir.empty() || staging_dir.empty()) {
             return R"({"error":"source_dir and staging_dir are required"})";
         }

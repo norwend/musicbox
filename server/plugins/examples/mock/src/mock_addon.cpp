@@ -37,8 +37,9 @@ public:
         return std::string(k_cards);
     }
 
-    std::string importSubmit(const std::string& params_json) override {
+    std::string importSubmit(const std::string& params_json, const std::string& staging_dir) override {
         (void)params_json;
+        (void)staging_dir;
         const std::string url = param("url");                          // параметры job от ядра
         if (!url.empty()) emit(std::string(R"({"event":"import.start","url":")") + url + "\"}");
         return std::string(k_cards);
