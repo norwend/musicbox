@@ -397,17 +397,18 @@ case "$ESTATE" in
     *'stub-mbid-1'*) ;;
     *) echo "FAIL: enrich candidates missing stub recording"; exit 1 ;;
 esac
-case "$ESTATE" in
-    *'"cover_url":"/api/v1/artwork/$ALBUM_ID"'*) ;;
-    *) echo "FAIL: cover not attached to enrich result"; exit 1 ;;
-esac
+if ! printf '%s' "$ESTATE" | grep -q '"cover_url":"/api/v1/artwork/'$ALBUM_ID'"'; then
+    echo "FAIL: cover not attached to enrich result"
+    echo "$ESTATE"
+    tail -20 "$LOG"
+    exit 1
+fi
 COVER_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/artwork/$ALBUM_ID")
 [ "$COVER_CODE" = "200" ] || { echo "FAIL: /artwork/$ALBUM_ID status $COVER_CODE"; exit 1; }
 ALBUM_COVER=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID")
-case "$ALBUM_COVER" in
-    *'"cover_url":"/api/v1/artwork/$ALBUM_ID"'*) ;;
-    *) echo "$ALBUM_COVER"; echo "FAIL: album cover_url"; exit 1 ;;
-esac
+if ! printf '%s' "$ALBUM_COVER" | grep -q '"cover_url":"/api/v1/artwork/'$ALBUM_ID'"'; then
+    echo "$ALBUM_COVER"; echo "FAIL: album cover_url"; exit 1
+fi
 
 echo "== lyrics (LRCLIB stub)"
 LYRICS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/lyrics")
