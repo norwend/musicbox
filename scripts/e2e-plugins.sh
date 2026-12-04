@@ -11,8 +11,10 @@ LOG="build/plugin-server.log"
 
 echo "== build mock addon"
 make -C server/plugins/examples/mock >/dev/null
+make -C server/plugins/examples/fixtures >/dev/null
 mkdir -p build/plugins
 cp server/plugins/examples/mock/build/libmock_addon.so build/plugins/
+cp server/plugins/examples/fixtures/build/libfixtures_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 
@@ -87,6 +89,36 @@ echo "$STATE"
 case "$STATE" in
     *'mock-album-1'*) ;;
     *) echo "FAIL: job result"; exit 1 ;;
+esac
+
+echo "== staging import via fixtures addon"
+mkdir -p build/plugin-fixtures-src
+cp "tests/fixtures/music/Test Artist/Test Album/01-alpha.flac" build/plugin-fixtures-src/
+FJOB=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"source\":\"org.musicbox.example.fixtures\",\"params\":{\"source_dir\":\"$PWD/build/plugin-fixtures-src\"}}" \
+    "http://127.0.0.1:$PORT/api/v1/import")
+echo "$FJOB"
+FJOB_ID=$(printf '%s' "$FJOB" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+[ -n "$FJOB_ID" ] || { echo "FAIL: no fixtures job id"; exit 1; }
+
+FSTATE=""
+for _ in $(seq 1 100); do
+    FSTATE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/$FJOB_ID")
+    case "$FSTATE" in
+        *'"status":"done"'*) break ;;
+        *'"status":"failed"'*) echo "$FSTATE"; echo "FAIL: fixtures job failed"; exit 1 ;;
+    esac
+    sleep 0.1
+done
+echo "$FSTATE"
+case "$FSTATE" in
+    *'"imported":1'*) ;;
+    *) echo "FAIL: staging import did not add a track"; exit 1 ;;
+esac
+ALBUM=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/1")
+case "$ALBUM" in
+    *'"track_count":3'*) ;;
+    *) echo "$ALBUM"; echo "FAIL: album should now have 3 tracks (staging import)"; exit 1 ;;
 esac
 
 echo "== persistence after restart"

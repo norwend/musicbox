@@ -53,6 +53,11 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   с progress/log/result. E2E: mock-аддон → job `done` с карточками. Дальше: staging-каталог и
   скачивание в аддонах, персистентность задач, WS-события `providers.changed`/`job.updated`,
   метаданные-аддоны (MusicBrainz/AcoustID/CAA/LRCLIB), `GET /packs`.
+- **Staging-пайплайн (инкремент 7):** `--staging` (по умолчанию `data/staging`), сервер
+  подставляет `staging_dir` в params импорта, после `importSubmit` сканирует staging в
+  библиотеку; job возвращает `{"imported": N}`. Пример-аддон `fixtures`
+  ([README](../server/plugins/examples/fixtures/README.md)): копирует файлы в staging — E2E
+  проверяет, что после импорта альбом получает новый трек.
 
 ## Зависимости
 

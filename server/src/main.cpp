@@ -9,14 +9,17 @@ import mb.jobs;
 
 int main(int argc, char** argv) {
     try {
-        const Mb::Config cfg = Mb::parseArgs(argc, argv);
+        Mb::Config cfg = Mb::parseArgs(argc, argv);
         std::filesystem::create_directories(cfg.data_dir);
+        if (cfg.staging_dir.empty()) cfg.staging_dir = cfg.data_dir / "staging";
+        std::filesystem::create_directories(cfg.staging_dir);
 
         Mb::Db database(cfg.data_dir / "musicbox.db");
         const Mb::ScanStats stats = Mb::scan(database, cfg.library_roots);
         std::println(std::cerr, "[info] scan: {} files, {} added, {} skipped, {} failed",
                      stats.files, stats.added, stats.skipped, stats.failed);
-        std::println(std::cerr, "[info] data dir: {}", cfg.data_dir.string());
+        std::println(std::cerr, "[info] data dir: {} (staging: {})", cfg.data_dir.string(),
+                     cfg.staging_dir.string());
 
         Mb::PluginHost plugins(database, cfg.plugins_dir);
         plugins.loadAll();

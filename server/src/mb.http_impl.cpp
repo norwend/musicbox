@@ -354,15 +354,30 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         const auto info = plugins.get(source);
         if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
         if (!info->enabled) return sendError(sock, req, http::status::conflict, "provider disabled");
-        const std::string params = body.contains("params") ? body["params"].dump() : "{}";
+        json params_json = body.contains("params") ? body["params"] : json::object();
+        params_json["staging_dir"] = cfg.staging_dir.string();  // аддон скачивает сюда файлы
+        const std::string params = params_json.dump();
         const std::string job_id = jobs.create("import:" + source);
-        std::thread([job_id, source, params, &plugins, &jobs]() {
+        std::thread([job_id, source, params, &plugins, &jobs, &database, staging = cfg.staging_dir]() {
             jobs.markRunning(job_id);
-            if (auto result = plugins.importSubmit(source, params)) {
-                jobs.finish(job_id, *result);
-            } else {
+            auto result = plugins.importSubmit(source, params);
+            if (!result) {
                 jobs.fail(job_id, result.error());
+                return;
             }
+            // Всё, что аддон скачал в staging, индексируем в библиотеку.
+            const auto stats = Mb::scan(database, {staging});
+            jobs.appendLog(job_id, "imported " + std::to_string(stats.added) +
+                                       " track(s) from staging");
+            json merged;
+            try {
+                merged = json::parse(*result);
+            } catch (const std::exception&) {
+                merged = makeObject({{"raw", *result}});
+            }
+            merged["imported"] = stats.added;
+            merged["staging"] = staging.string();
+            jobs.finish(job_id, merged.dump());
         }).detach();
         return sendJson(sock, req, http::status::accepted,
                         makeObject({{"id", job_id}, {"status", "queued"}}));

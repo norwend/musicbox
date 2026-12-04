@@ -12,6 +12,7 @@ struct Config {
     std::uint16_t port = 8080;
     std::string token = "musicbox-dev";
     std::filesystem::path data_dir = "data";
+    std::filesystem::path staging_dir;  // пусто → data_dir/staging
     std::vector<std::filesystem::path> library_roots{"library"};
     std::filesystem::path plugins_dir{"plugins"};
     bool auth_required = true;
@@ -51,6 +52,7 @@ Config parseArgs(int argc, char** argv) {
         else if (arg == "--data") cfg.data_dir = next("--data");
         else if (arg == "--library") custom_roots.emplace_back(next("--library"));
         else if (arg == "--plugins") cfg.plugins_dir = next("--plugins");
+        else if (arg == "--staging") cfg.staging_dir = next("--staging");
         else if (arg == "--token") cfg.token = next("--token");
         else if (arg == "--no-auth") cfg.auth_required = false;
         else if (arg == "--help" || arg == "-h") { printUsage(argv[0]); std::exit(0); }

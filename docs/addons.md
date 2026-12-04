@@ -235,6 +235,11 @@ SQLite и вызовом `init`/`shutdown`), `POST /providers/{id}/search` — �
 статус/результат (progress, log, result). Персистентность задач и WS-события — следующие
 инкременты; скачивание файлов в staging и `GET /packs` — дальше.
 
+**Реализовано (инкремент 7):** staging-пайплайн — сервер подставляет `staging_dir` в params
+`POST /import`; аддон скачивает/копирует туда файлы; после `importSubmit` сервер сканирует
+staging (TagLib) и индексирует в библиотеку, job возвращает `{"imported": N}`. Пример:
+[server/plugins/examples/fixtures/](../server/plugins/examples/fixtures/README.md).
+
 Экран «Добавить музыку» в iOS строится динамически: для каждого `import.source` — форма из
 `formSchema` (поле «Ссылка Bandcamp», выбор чата Telegram…); результаты — `SearchResults`/
 `FeedSection`; настройки аддонов метаданных — экран с приоритетами (перетаскивание) и

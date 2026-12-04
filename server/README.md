@@ -21,11 +21,13 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
   --library tests/fixtures/music \
   --data build/test-data \
   --plugins build/plugins \
+  --staging build/staging \
   --port 18080
 ```
 
 Токен по умолчанию — `musicbox-dev` (`--no-auth` отключает авторизацию для dev).
-`--plugins DIR` — каталог аддонов (`.so`, ABI `mb.plugin`); пустой/несуществующий каталог
+`--plugins DIR` — каталог аддонов (`.so`, ABI `mb.plugin`); `--staging DIR` — каталог импорта
+(по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
 
 ## API (фаза 1)
