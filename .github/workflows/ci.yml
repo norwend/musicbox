@@ -30,6 +30,8 @@ jobs:
             for i in $(seq 1 100); do curl -sf http://127.0.0.1:18080/api/v1/healthz >/dev/null && break; sleep 0.2; done
             MBCORE_BASE_URL=http://127.0.0.1:18080 MBCORE_TOKEN=musicbox-dev ./build/core/mbcore-integration
           '
+      - name: Plugin registry E2E (mock addon)
+        run: nix develop path:$PWD/infra#server -c bash -c 'scripts/e2e-plugins.sh'
 
   ios:
     # Включается переменной репозитория ENABLE_IOS_CI=true (нужен macOS-раннер).
