@@ -107,6 +107,12 @@ Funkwhale ([доки федерации](https://docs.funkwhale.audio/stable/dev
 
 ## 7. Инфраструктура федерации
 
+**Статус реализации (инкремент 14):** готовы WebFinger, Actor (Person), NodeInfo 2.1,
+публичные маршруты `/federation/actors/{name}`, `/federation/inbox` (URL), включаются
+`--instance HOST`. HTTP Signatures (RSA-2048), inbox/outbox, активности Follow/Accept/
+Listen/Like, allowlist и доставка — следующие инкременты фазы 3.
+
+
 1. **Идентичность**: `@user@host`; WebFinger; NodeInfo 2.1.
 2. **Подписи**: RSA-2048 (совместимость с Мастодоном/Funkwhale), ключ в акторе; Ed25519 —
    позже как дополнение. Допуск `Date` ±60 с, защита от повторов (id активностей в БД).

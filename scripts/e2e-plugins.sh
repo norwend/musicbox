@@ -41,7 +41,8 @@ start() {
         --plugins build/plugins --port "$PORT" \
         --musicbrainz-url "http://127.0.0.1:$MB_PORT" \
         --coverart-url "http://127.0.0.1:$MB_PORT" \
-        --lrclib-url "http://127.0.0.1:$MB_PORT" --packs build/packs > "$LOG" 2>&1 &
+        --lrclib-url "http://127.0.0.1:$MB_PORT" --packs build/packs \
+        --instance music.example.test > "$LOG" 2>&1 &
     SERVER_PID=$!
     for _ in $(seq 1 100); do
         curl -sf "http://127.0.0.1:$PORT/api/v1/healthz" >/dev/null && return 0
@@ -89,6 +90,27 @@ case "$PROVIDERS" in
     *'"org.musicbox.example.mock"'*) ;;
     *) echo "FAIL: mock addon not registered"; exit 1 ;;
 esac
+
+echo "== federation: webfinger/actor/nodeinfo"
+WF=$(curl -s "http://127.0.0.1:$PORT/.well-known/webfinger?resource=acct:me@music.example.test")
+echo "$WF"
+case "$WF" in *'/federation/actors/me'*) ;; *) echo "FAIL: webfinger"; exit 1 ;; esac
+ACTOR_DOC=$(curl -s "http://127.0.0.1:$PORT/federation/actors/me")
+case "$ACTOR_DOC" in
+    *'"type":"Person"'*) ;;
+    *) echo "$ACTOR_DOC"; echo "FAIL: actor document"; exit 1 ;;
+esac
+case "$ACTOR_DOC" in
+    *'"inbox":"https://music.example.test/federation/actors/me/inbox"'*) ;;
+    *) echo "FAIL: actor inbox URL"; exit 1 ;;
+esac
+NI=$(curl -s "http://127.0.0.1:$PORT/.well-known/nodeinfo")
+case "$NI" in *'nodeinfo/2.1'*) ;; *) echo "FAIL: nodeinfo discovery"; exit 1 ;; esac
+NID=$(curl -s "http://127.0.0.1:$PORT/nodeinfo/2.1")
+case "$NID" in *'"software":{"name":"musicbox"'*) ;;
+    *) echo "$NID"; echo "FAIL: nodeinfo document"; exit 1 ;; esac
+UNKNOWN_ACTOR=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/federation/actors/bob")
+[ "$UNKNOWN_ACTOR" = "404" ] || { echo "FAIL: unknown actor should be 404, got $UNKNOWN_ACTOR"; exit 1; }
 
 echo "== stream integrity (sha256)"
 SRC="tests/fixtures/music/Test Artist/Test Album/01-alpha.flac"

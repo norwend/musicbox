@@ -15,6 +15,9 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(cfg.staging_dir);
         std::filesystem::create_directories(cfg.data_dir / "art");
         if (cfg.packs_dir.empty()) cfg.packs_dir = cfg.data_dir / "packs";
+        if (cfg.federation_enabled && cfg.public_url.empty() && !cfg.instance_host.empty()) {
+            cfg.public_url = "https://" + cfg.instance_host;
+        }
         std::filesystem::create_directories(cfg.packs_dir);
 
         Mb::Db database(cfg.data_dir / "musicbox.db");

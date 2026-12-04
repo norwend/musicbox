@@ -82,6 +82,13 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `GET /packs` — манифесты паков из `--packs` (для iOS: шейдер-паки/темы).
   Юнит-тест разбора LRCLIB + E2E через stub (синхронные строки и список паков).
   Далее: персистентность job, WS-события, last.fm-аддон, федерация (фаза 3).
+- **Фаза 3, фундамент федерации (инкремент 14):** модуль `mb.federation` — WebFinger
+  (`acct:actor@instance` → актор), ActivityPub Actor (`Person` с `inbox/outbox/followers/
+  following/sharedInbox`), NodeInfo 2.1 (discovery + документ со статистикой). Публичные
+  маршруты работают без Bearer, включаются `--instance HOST` (+`--actor`, `--public-url`).
+  URL-схема — как в [federation.md](federation.md): `/federation/actors/{name}`, `/federation/inbox`.
+  E2E: webfinger/actor/nodeinfo, неизвестный актор → 404. Далее: RSA-ключи и HTTP Signatures,
+  inbox/outbox с активностями (Follow/Accept/Listen/Like), allowlist и доставка.
 - **Загрузка треков и ETag (инкремент 13):** `POST /api/v1/upload` (multipart, до 512 МБ):
   файлы сохраняются в staging уникальными именами, затем скан индексирует их; задача
   персистентна и возвращает `{saved, saved_bytes, imported}`. Стрим получил `ETag`

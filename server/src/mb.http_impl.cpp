@@ -21,6 +21,7 @@ import mb.plugins;
 import mb.jobs;
 import mb.enrich;
 import mb.lyrics;
+import mb.federation;
 
 namespace {
 
@@ -80,6 +81,17 @@ void sendJson(tcp::socket& sock, const http::request<http::string_body>& req,
     res.set(http::field::content_type, "application/json");
     res.set(http::field::server, "musicbox/" + std::string(Mb::version));
     res.body() = body.dump();
+    res.prepare_payload();
+    res.keep_alive(false);
+    http::write(sock, res);
+}
+
+void sendTypedJson(tcp::socket& sock, const http::request<http::string_body>& req,
+                   http::status status, const std::string& content_type, const std::string& body) {
+    http::response<http::string_body> res{status, req.version()};
+    res.set(http::field::content_type, content_type);
+    res.set(http::field::server, "musicbox/" + std::string(Mb::version));
+    res.body() = body;
     res.prepare_payload();
     res.keep_alive(false);
     http::write(sock, res);
@@ -378,6 +390,42 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
                    const Route& r, const Mb::Config& cfg, Mb::Db& database,
                    Mb::PluginHost& plugins, Mb::JobStore& jobs) {
     const auto& seg = r.segments;
+
+    // ---- Публичные эндпоинты федерации (без Bearer) ----
+    const Mb::FederationConfig federation{cfg.instance_host, cfg.actor_name, cfg.public_url,
+                                          cfg.federation_enabled};
+    if (cfg.federation_enabled) {
+        if (seg.size() == 2 && seg[0] == ".well-known" && seg[1] == "webfinger" &&
+            req.method() == http::verb::get) {
+            const auto resource = queryParam(r.query, "resource");
+            if (!resource) return sendError(sock, req, http::status::bad_request, "resource is required");
+            const auto body = Mb::webfinger(federation, *resource);
+            if (body.empty()) return sendError(sock, req, http::status::not_found, "unknown resource");
+            return sendTypedJson(sock, req, http::status::ok, "application/jrd+json", body);
+        }
+        if (seg.size() == 3 && seg[0] == "federation" && seg[1] == "actors" &&
+            req.method() == http::verb::get) {
+            if (seg[2] != cfg.actor_name) {
+                return sendError(sock, req, http::status::not_found, "unknown actor");
+            }
+            return sendTypedJson(sock, req, http::status::ok, "application/activity+json",
+                                 Mb::actorDocument(federation));
+        }
+        if (seg.size() == 2 && seg[0] == ".well-known" && seg[1] == "nodeinfo" &&
+            req.method() == http::verb::get) {
+            return sendTypedJson(sock, req, http::status::ok, "application/json",
+                                 Mb::nodeinfoDiscovery(federation));
+        }
+        if (seg.size() == 2 && seg[0] == "nodeinfo" && seg[1] == "2.1" &&
+            req.method() == http::verb::get) {
+            const auto albums = static_cast<int>(database.albums("added").size());
+            int tracks = 0;
+            for (const auto& album : database.albums("added")) tracks += album.track_count;
+            return sendTypedJson(sock, req, http::status::ok, "application/json",
+                                 Mb::nodeinfoDocument(federation, albums, tracks));
+        }
+    }
+
     if (seg.size() < 3 || seg[0] != "api" || seg[1] != "v1") {
         return sendError(sock, req, http::status::not_found, "unknown endpoint");
     }

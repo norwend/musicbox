@@ -32,6 +32,9 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 `--coverart-url` — базовый URL Cover Art Archive (default https://coverartarchive.org);
 `--lrclib-url` — базовый URL LRCLIB (default https://lrclib.net);
 `--packs DIR` — каталог клиентских паков (default `data/packs`).
+`--instance HOST` — включить федерацию (`@actor@HOST`), публичные WebFinger/Actor/NodeInfo;
+`--actor NAME` — имя локального актора (default `me`);
+`--public-url URL` — публичный URL инстанса (default `https://HOST`).
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
 
@@ -55,6 +58,10 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/api/v1/tracks/{id}/lyrics` | тексты (plain + synced LRC) из LRCLIB |
 | GET | `/api/v1/packs` | клиентские паки (манифесты из `--packs`) |
 | POST | `/api/v1/upload` | загрузка файлов (multipart, до 512 МБ) → job: staging + скан |
+| GET | `/.well-known/webfinger` | WebFinger: `acct:actor@instance` → актор (при `--instance`) |
+| GET | `/.well-known/nodeinfo` | NodeInfo discovery 2.1 |
+| GET | `/nodeinfo/2.1` | NodeInfo документ (софт/версия/статистика) |
+| GET | `/federation/actors/{name}` | ActivityPub Actor (`application/activity+json`) |
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.
