@@ -11,7 +11,7 @@ DATA="build/plugin-data"
 LOG="build/plugin-server.log"
 
 echo "== build addons"
-for addon in mock fixtures musicbrainz coverart lrclib lastfm; do
+for addon in mock fixtures musicbrainz coverart lrclib lastfm urlimport; do
     make -C "server/plugins/examples/$addon" >/dev/null
 done
 mkdir -p build/plugins
@@ -21,6 +21,7 @@ cp server/plugins/examples/musicbrainz/build/libmusicbrainz_addon.so build/plugi
 cp server/plugins/examples/coverart/build/libcoverart_addon.so build/plugins/
 cp server/plugins/examples/lrclib/build/liblrclib_addon.so build/plugins/
 cp server/plugins/examples/lastfm/build/liblastfm_addon.so build/plugins/
+cp server/plugins/examples/urlimport/build/liburlimport_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 
@@ -33,6 +34,8 @@ JSON
 cat > build/mb-stub/api/search/index.html <<'JSON'
 [{"id":1,"trackName":"Alpha","artistName":"Test Artist","plainLyrics":"first line\nsecond line","syncedLyrics":"[00:01.00]first line\n[00:05.00]second line"}]
 JSON
+mkdir -p build/mb-stub/media
+cp "tests/fixtures/music/Test Artist/Test Album/01-alpha.flac" build/mb-stub/media/track.flac
 mkdir -p build/packs/shaders-default
 cat > build/packs/shaders-default/manifest.json <<'JSON'
 {"id":"shaders-default","name":"Default shaders","kind":"shaders","version":"1.0.0"}
@@ -316,6 +319,24 @@ STAGED_FILE=$(ls "build/plugin-data/staging/${UPLOAD_ID}"-0-* 2>/dev/null | head
 [ -n "$STAGED_FILE" ] || { echo "FAIL: staged upload missing"; exit 1; }
 [ "$(sha256sum < "$STAGED_FILE" | cut -d' ' -f1)" = "$(sha256sum < "$UPLOAD_SRC" | cut -d' ' -f1)" ] \
     || { echo "FAIL: uploaded bytes differ from source"; exit 1; }
+
+echo "== urlimport addon (import.source)"
+URLIMP_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{"enabled":true}' \
+    "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.urlimport")
+[ "$URLIMP_ON" = "200" ] || { echo "FAIL: enable urlimport (got $URLIMP_ON)"; exit 1; }
+URLJOB=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"source\":\"org.musicbox.urlimport\",\"params\":{\"urls\":[\"http://127.0.0.1:$MB_PORT/media/track.flac\"]}}" \
+    "http://127.0.0.1:$PORT/api/v1/import")
+echo "$URLJOB"
+URLJOB_ID=$(printf '%s' "$URLJOB" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+[ -n "$URLJOB_ID" ] || { echo "FAIL: no urlimport job id"; exit 1; }
+URLSTATE=$(poll_job "$URLJOB_ID" "urlimport") || exit 1
+case "$URLSTATE" in *'"imported":1'*) ;;
+    *) echo "$URLSTATE"; echo "FAIL: urlimport did not import"; exit 1 ;; esac
+[ "$(sha256sum < "build/plugin-data/staging/track.flac" | cut -d' ' -f1)" = \
+  "$(sha256sum < "tests/fixtures/music/Test Artist/Test Album/01-alpha.flac" | cut -d' ' -f1)" ] \
+    || { echo "FAIL: downloaded file differs from source"; exit 1; }
 
 echo "== metadata enrich (MusicBrainz stub)"
 EJOB=$(curl -s -X POST -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/enrich")

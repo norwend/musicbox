@@ -82,6 +82,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `GET /packs` — манифесты паков из `--packs` (для iOS: шейдер-паки/темы).
   Юнит-тест разбора LRCLIB + E2E через stub (синхронные строки и список паков).
   Далее: персистентность job, WS-события, last.fm-аддон, федерация (фаза 3).
+- **URL-импорт — аддон (инкремент 20):** `org.musicbox.urlimport` (`import.source`):
+  скачивает прямые ссылки (`params.urls`/`params.url`) через ABI `httpGet` в staging,
+  ядро индексирует; ответ `{downloaded, files, failed}`. Покрывает прямые файлы Bandcamp
+  и ссылки на файлы из Telegram (скрейпер Bandcamp-страниц и MTProto-клиент — отдельные
+  задачи). E2E: скачивание по URL → sha256 совпадает с исходником → `imported:1`.
+  Далее: bridge-аддоны (уведомления), шейдеры/DSL, Funkwhale-интероп, iOS-CI.
 - **last.fm — аддон (инкремент 19):** `POST /tracks/{id}/scrobble` (правило ≥50% трека;
   событие и креды передаются аддонам `scrobble`), `GET /api/v1/recommendations?track_id=`
   (карточки `{source,track,artist,reason,actions}` от аддонов `recommend`). Аддон
