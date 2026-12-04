@@ -37,6 +37,7 @@ target_sources(mb_modules
       src/mb.net.cppm
       src/mb.federation.cppm
       src/mb.delivery.cppm
+      src/mb.cue.cppm
       plugins/sdk/mb.plugin.cppm
 )
 target_sources(mb_modules PRIVATE
@@ -45,6 +46,7 @@ target_sources(mb_modules PRIVATE
   src/mb.net_impl.cpp
   src/mb.federation_impl.cpp
   src/mb.delivery_impl.cpp
+  src/mb.cue_impl.cpp
 )
 target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS} OpenSSL::SSL OpenSSL::Crypto)
 target_include_directories(mb_modules PUBLIC
@@ -67,3 +69,7 @@ add_test(NAME mb-signature-tests COMMAND mb-signature-tests)
 
 add_executable(mb-sign-helper tests/sign_helper.cpp)
 target_link_libraries(mb-sign-helper PRIVATE mb_modules OpenSSL::Crypto)
+
+add_executable(mb-cue-tests tests/test_cue.cpp)
+target_link_libraries(mb-cue-tests PRIVATE mb_modules)
+add_test(NAME mb-cue-tests COMMAND mb-cue-tests)

@@ -296,6 +296,25 @@ IF_RANGE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" -H 'If-Range:
     -r 0-99 "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream")
 [ "$IF_RANGE_CODE" = "200" ] || { echo "FAIL: If-Range mismatch should be 200, got $IF_RANGE_CODE"; exit 1; }
 
+echo "== cue-разделение"
+CUE_ALBUM_ID=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums" \
+    | python3 -c 'import json,sys; print(next(a["id"] for a in json.load(sys.stdin)["items"] if a["title"] == "Cue Album"))')
+CUE_DETAIL=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/$CUE_ALBUM_ID")
+case "$CUE_DETAIL" in
+    *'"track_count":3'*) ;;
+    *) echo "$CUE_DETAIL"; echo "FAIL: cue album should have 3 tracks"; exit 1 ;; esac
+case "$CUE_DETAIL" in
+    *'Part One'*'Part Three'*) ;;
+    *) echo "$CUE_DETAIL"; echo "FAIL: cue track titles"; exit 1 ;; esac
+CUE_TID=$(printf '%s' "$CUE_DETAIL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tracks"][0]["id"])')
+CUE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" -r 0-99 \
+    "http://127.0.0.1:$PORT/api/v1/tracks/$CUE_TID/stream")
+[ "$CUE_CODE" = "206" ] || { echo "FAIL: cue track stream ($CUE_CODE)"; exit 1; }
+case "$CUE_DETAIL" in
+    *'cue-demo'*) echo "FAIL: whole file imported alongside split tracks"; exit 1 ;;
+    *) ;;
+esac
+
 echo "== providers?capability="
 PROV_CAP=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers?capability=metadata.lookup")
 case "$PROV_CAP" in *'org.musicbox.musicbrainz'*) ;; *) echo "$PROV_CAP"; echo "FAIL: capability filter"; exit 1 ;; esac

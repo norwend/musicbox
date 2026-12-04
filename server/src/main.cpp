@@ -31,7 +31,7 @@ int main(int argc, char** argv) {
             std::println(std::cerr, "[info] federation: actor {}@{}",
                          cfg.actor_name, cfg.instance_host);
         }
-        const Mb::ScanStats stats = Mb::scan(database, cfg.library_roots);
+        const Mb::ScanStats stats = Mb::scan(database, cfg.library_roots, cfg.data_dir / "split");
         std::println(std::cerr, "[info] scan: {} files, {} added, {} skipped, {} failed",
                      stats.files, stats.added, stats.skipped, stats.failed);
         std::println(std::cerr, "[info] data dir: {} (staging: {})", cfg.data_dir.string(),

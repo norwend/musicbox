@@ -629,10 +629,11 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
             return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
         }
         if (seg.size() == 4 && seg[3] == "scan" && req.method() == http::verb::post) {
-            const auto stats = Mb::scan(database, cfg.library_roots);
+            const auto stats = Mb::scan(database, cfg.library_roots, cfg.data_dir / "split");
             return sendJson(sock, req, http::status::ok,
                              makeObject({{"files", stats.files}, {"added", stats.added},
-                                          {"skipped", stats.skipped}, {"failed", stats.failed}}));
+                                          {"skipped", stats.skipped}, {"failed", stats.failed},
+                                          {"warnings", stats.warnings}}));
         }
     }
 

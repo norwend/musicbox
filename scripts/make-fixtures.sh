@@ -6,7 +6,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dir="${1:-$root/tests/fixtures/music}"
 
-mkdir -p "$dir/Test Artist/Test Album" "$dir/Other Artist"
+mkdir -p "$dir/Test Artist/Test Album" "$dir/Other Artist" "$dir/Cue Artist/Cue Album"
 gen() { ffmpeg -hide_banner -loglevel error -y "$@"; }
 
 gen -f lavfi -i "sine=frequency=440:duration=4" \
@@ -21,5 +21,24 @@ gen -f lavfi -i "sine=frequency=660:duration=2" \
 gen -f lavfi -i "sine=frequency=770:duration=2" \
     -metadata title="Delta" -metadata artist="Other Artist" -metadata album="Loose Tracks" \
     -metadata date=2021 -metadata track=2 "$dir/Other Artist/04-delta.wav"
+
+# cue-демо: один FLAC на 30 с, cue режет его на 3 трека по 10 с.
+gen -f lavfi -i "sine=frequency=880:duration=30" -ar 44100 -ac 2 \
+    "$dir/Cue Artist/Cue Album/cue-demo.flac"
+cat > "$dir/Cue Artist/Cue Album/cue-demo.cue" <<'CUE'
+PERFORMER "Cue Artist"
+TITLE "Cue Album"
+FILE "cue-demo.flac" WAVE
+  TRACK 01 AUDIO
+    TITLE "Part One"
+    PERFORMER "Cue Artist"
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE "Part Two"
+    INDEX 01 00:10:00
+  TRACK 03 AUDIO
+    TITLE "Part Three"
+    INDEX 01 00:20:00
+CUE
 
 find "$dir" -type f | sort

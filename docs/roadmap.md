@@ -26,7 +26,7 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 - **Фаза 1** ✅ — сервер: модули `mb.core/db/library/http`, скан TagLib, SQLite, REST,
   Range-стриминг (бит-в-бит, sha256 в E2E), ETag/If-Range, upload; `mbcore` (API/очередь/транспорт)
   + C-API; SwiftUI-каркас (библиотека/альбом/плеер, буферизация 15 с, обложки AsyncImage).
-  Не сделано из фазы 1: cue-разделение FLAC, транскодинг (ALAC/AAC), WS-события,
+  Не сделано из фазы 1: встроенный CUESHEET, транскодинг (ALAC/AAC), WS-события,
   Now Playing (локскрин/фон) в iOS, офлайн-менеджер в mbcore, UI-переключатель
   сортировки, прогон iOS в CI.
 - **Фаза 2** ✅ по инфраструктуре и аддонам — SDK (ABI v3), реестр (dlopen/enable/persist),
@@ -41,6 +41,13 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
   доставки с бэкоффом, троттлинг Listen; E2E двух инстансов. Не сделано: fed-клиент в `mbcore`,
   экран «Друзья», подписанный доступ к аудио (сейчас аудио закрыто токеном).
+- **Cue-разделение FLAC (инкремент, фаза 1):** модуль `mb.cue` — парсер внешних
+  `.cue` (одно-/мультифайловый: FILE-секции, TRACK/TITLE/PERFORMER, INDEX 01; INDEX 00 —
+  pregap). Сканер собирает cue-листы, «занимает» описанные файлы (целиком не импортируются),
+  режет их ffmpeg (`-ss`/`-t` по таймкодам, `-map_metadata -1`, flac, теги из cue) в
+  `data/split` с детерминированными именами (повторный скан — без перекодирования);
+  при сбое ffmpeg — fallback: файл целиком + warning. Юнит-тест парсера (`mb-cue-tests`)
+  и E2E: Cue Album = 3 трека, стрим 206. Не сделано: встроенный CUESHEET (VORBIS_COMMENT).
 - **Фаза 4** ✅ частично — last.fm-аддон (scrobble с md5-подписью, рекомендации) и
   `bridge.telegram`; не сделано: экран «Для тебя» и цепочка recommend→импорт, bridge.xmpp.
 - **Фазы 5–7** — не начаты: шейдеры/CustomEngine, хабы+DSL+Android, Funkwhale-интероп.
