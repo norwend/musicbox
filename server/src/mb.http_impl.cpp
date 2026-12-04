@@ -106,6 +106,13 @@ void sendError(tcp::socket& sock, const http::request<http::string_body>& req,
                            {"detail", std::string(detail)}}));
 }
 
+void sendEmpty(tcp::socket& sock, const http::request<http::string_body>& req,
+               http::status status) {
+    http::response<http::empty_body> res{status, req.version()};
+    res.keep_alive(false);
+    http::write(sock, res);
+}
+
 void sendBytes(tcp::socket& sock, const http::request<http::string_body>& req,
                const std::string& content_type, const std::string& body) {
     http::response<http::string_body> res{http::status::ok, req.version()};
@@ -811,6 +818,154 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
                                     {"source", (*lyrics).value("source", "provider")}}));
     }
 
+    if (seg.size() == 3 && seg[2] == "playlists" && req.method() == http::verb::get) {
+        json items = json::array();
+        for (const auto& playlist : database.playlists()) {
+            items.push_back(makeObject({{"id", playlist.id},
+                                        {"name", playlist.name},
+                                        {"description", playlist.description},
+                                        {"visibility", playlist.visibility},
+                                        {"track_count", playlist.track_count},
+                                        {"cover_url", nullptr},
+                                        {"shared", false}}));
+        }
+        return sendJson(sock, req, http::status::ok, items);
+    }
+    if (seg.size() == 3 && seg[2] == "playlists" && req.method() == http::verb::post) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        const std::string name = body->value("name", "");
+        if (name.empty()) return sendError(sock, req, http::status::bad_request, "name is required");
+        const std::string description = body->value("description", "");
+        const std::string visibility = body->value("visibility", "private");
+        if (visibility != "private" && visibility != "friends" && visibility != "public") {
+            return sendError(sock, req, http::status::bad_request, "bad visibility");
+        }
+        const auto id = database.createPlaylist(name, description, visibility);
+        const auto playlist = database.playlist(id);
+        if (!playlist) return sendError(sock, req, http::status::internal_server_error, "create failed");
+        return sendJson(sock, req, http::status::created,
+                        makeObject({{"id", playlist->id},
+                                    {"name", playlist->name},
+                                    {"description", playlist->description},
+                                    {"visibility", playlist->visibility},
+                                    {"track_count", playlist->track_count},
+                                    {"cover_url", nullptr},
+                                    {"shared", false}}));
+    }
+    if (seg.size() == 4 && seg[2] == "playlists" && req.method() == http::verb::get) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto playlist = database.playlist(*id);
+        if (!playlist) return sendError(sock, req, http::status::not_found, "playlist not found");
+        json tracks = json::array();
+        for (const auto track_id : database.playlistTrackIds(*id)) {
+            if (const auto track = database.track(track_id)) tracks.push_back(trackJson(*track));
+        }
+        return sendJson(sock, req, http::status::ok,
+                        makeObject({{"id", playlist->id},
+                                    {"name", playlist->name},
+                                    {"description", playlist->description},
+                                    {"visibility", playlist->visibility},
+                                    {"track_count", playlist->track_count},
+                                    {"cover_url", nullptr},
+                                    {"shared", false},
+                                    {"tracks", tracks}}));
+    }
+    if (seg.size() == 4 && seg[2] == "playlists" && req.method() == http::verb::patch) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!database.playlist(*id)) {
+            return sendError(sock, req, http::status::not_found, "playlist not found");
+        }
+        std::optional<std::string> name;
+        std::optional<std::string> description;
+        std::optional<std::string> visibility;
+        if (body->contains("name") && (*body)["name"].is_string()) name = (*body)["name"].get<std::string>();
+        if (body->contains("description") && (*body)["description"].is_string()) {
+            description = (*body)["description"].get<std::string>();
+        }
+        if (body->contains("visibility") && (*body)["visibility"].is_string()) {
+            visibility = (*body)["visibility"].get<std::string>();
+        }
+        database.updatePlaylist(*id, name, description, visibility);
+        const auto playlist = database.playlist(*id);
+        return sendJson(sock, req, http::status::ok,
+                        makeObject({{"id", playlist->id},
+                                    {"name", playlist->name},
+                                    {"description", playlist->description},
+                                    {"visibility", playlist->visibility},
+                                    {"track_count", playlist->track_count},
+                                    {"cover_url", nullptr},
+                                    {"shared", false}}));
+    }
+    if (seg.size() == 4 && seg[2] == "playlists" && req.method() == http::verb::delete_) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        if (!database.playlist(*id)) {
+            return sendError(sock, req, http::status::not_found, "playlist not found");
+        }
+        database.deletePlaylist(*id);
+        return sendEmpty(sock, req, http::status::no_content);
+    }
+    if (seg.size() == 5 && seg[2] == "playlists" && seg[4] == "items" &&
+        req.method() == http::verb::post) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        if (!database.playlist(*id)) {
+            return sendError(sock, req, http::status::not_found, "playlist not found");
+        }
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        std::vector<std::int64_t> track_ids;
+        if (body->contains("track_ids") && (*body)["track_ids"].is_array()) {
+            for (const auto& item : (*body)["track_ids"]) {
+                try {
+                    track_ids.push_back(std::stoll(item.get<std::string>()));
+                } catch (const std::exception&) {
+                    // не число — игнорируем
+                }
+            }
+        }
+        if (track_ids.empty()) {
+            return sendError(sock, req, http::status::bad_request, "track_ids are required");
+        }
+        for (const auto track_id : track_ids) {
+            if (!database.track(track_id)) {
+                return sendError(sock, req, http::status::not_found, "track not found");
+            }
+        }
+        database.addPlaylistTracks(*id, track_ids);
+        return sendEmpty(sock, req, http::status::no_content);
+    }
+    if (seg.size() == 5 && seg[2] == "playlists" && seg[4] == "items" &&
+        req.method() == http::verb::delete_) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        if (!database.playlist(*id)) {
+            return sendError(sock, req, http::status::not_found, "playlist not found");
+        }
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        std::vector<std::int64_t> track_ids;
+        if (body->contains("track_ids") && (*body)["track_ids"].is_array()) {
+            for (const auto& item : (*body)["track_ids"]) {
+                try {
+                    track_ids.push_back(std::stoll(item.get<std::string>()));
+                } catch (const std::exception&) {
+                    // пропускаем
+                }
+            }
+        }
+        if (track_ids.empty()) {
+            return sendError(sock, req, http::status::bad_request, "track_ids are required");
+        }
+        database.removePlaylistTracks(*id, track_ids);
+        return sendEmpty(sock, req, http::status::no_content);
+    }
+
     if (seg.size() == 3 && seg[2] == "providers" && req.method() == http::verb::get) {
         // ?capability=... — фильтр по capability (если не задан — все).
         const auto capability = queryParam(r.query, "capability").value_or("");
@@ -1255,6 +1410,7 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
     try {
         routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins, jobs);
     } catch (const std::exception& e) {
+        std::cerr << "[http] route error: " << e.what() << '\n';
         sendError(sock, req, http::status::internal_server_error, e.what());
     }
     sock.shutdown(tcp::socket::shutdown_send, ec);

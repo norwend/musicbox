@@ -61,6 +61,9 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/api/v1/artwork/{album_id}` | обложка альбома (JPEG, после обогащения) |
 | GET | `/api/v1/tracks/{id}/lyrics` | тексты (plain + synced LRC) из LRCLIB |
 | GET | `/api/v1/packs` | клиентские паки (манифесты из `--packs`) |
+| GET/POST | `/api/v1/playlists` | список / создание плейлистов |
+| GET/PATCH/DELETE | `/api/v1/playlists/{id}` | плейлист с треками / правка / удаление |
+| POST/DELETE | `/api/v1/playlists/{id}/items` | добавить/убрать треки (`track_ids[]`, 204) |
 | POST | `/api/v1/upload` | загрузка файлов (multipart, до 512 МБ) → job: staging + скан |
 | POST | `/api/v1/tracks/{id}/scrobble` | событие воспроизведения → аддоны `scrobble` (≥50%) |
 | GET | `/api/v1/recommendations` | карточки рекомендаций от аддонов `recommend` |

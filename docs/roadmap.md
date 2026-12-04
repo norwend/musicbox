@@ -41,6 +41,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
   доставки с бэкоффом, троттлинг Listen; E2E двух инстансов. Не сделано: fed-клиент в `mbcore`,
   экран «Друзья», подписанный доступ к аудио (сейчас аудио закрыто токеном).
+- **Плейлисты (сервер, инкремент фазы 2):** таблицы `playlists`/`playlist_items`
+  (позиция, FK-каскады), API по контракту OpenAPI: `GET/POST /playlists`
+  (name/description/visibility), `GET/PATCH/DELETE /playlists/{id}`,
+  `POST/DELETE /playlists/{id}/items` (`track_ids[]`, 204). E2E: создать → добавить 2 трека
+  → track_count=2 → rename → убрать трек → удалить → 404. Клиент (mbcore/iOS) и шаринг
+  `mb:shared` (фаза 3) — следующими инкрементами.
 - **Cue-разделение FLAC (инкремент, фаза 1):** модуль `mb.cue` — парсер внешних
   `.cue` (одно-/мультифайловый: FILE-секции, TRACK/TITLE/PERFORMER, INDEX 01; INDEX 00 —
   pregap). Сканер собирает cue-листы, «занимает» описанные файлы (целиком не импортируются),

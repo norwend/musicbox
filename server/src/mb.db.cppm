@@ -92,6 +92,19 @@ public:
             CREATE TABLE IF NOT EXISTS blocked_domains (
                 domain TEXT PRIMARY KEY
             );
+            CREATE TABLE IF NOT EXISTS playlists (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                visibility TEXT NOT NULL DEFAULT 'private',
+                created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS playlist_items (
+                playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                PRIMARY KEY (playlist_id, track_id)
+            );
             CREATE TABLE IF NOT EXISTS followers (
                 actor TEXT PRIMARY KEY,
                 inbox TEXT NOT NULL DEFAULT '',
@@ -448,6 +461,110 @@ public:
     bool isDomainBlocked(const std::string& url) {
         std::lock_guard lock(mu_);
         return isDomainBlockedLocked(url);
+    }
+
+    // ---- плейлисты ----
+
+    struct PlaylistRow {
+        std::int64_t id{};
+        std::string name;
+        std::string description;
+        std::string visibility;
+        int track_count{};
+    };
+
+    std::int64_t createPlaylist(const std::string& name, const std::string& description,
+                                const std::string& visibility) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO playlists(name, description, visibility) VALUES (?, ?, ?);");
+        s.bindText(1, name);
+        s.bindText(2, description);
+        s.bindText(3, visibility);
+        s.exec();
+        return sqlite3_last_insert_rowid(db_);
+    }
+
+    std::vector<PlaylistRow> playlists() {
+        std::lock_guard lock(mu_);
+        std::vector<PlaylistRow> out;
+        Stmt s(db_, "SELECT p.id, p.name, p.description, p.visibility, COUNT(i.track_id) "
+                    "FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id = p.id "
+                    "GROUP BY p.id ORDER BY p.created, p.id;");
+        while (s.step()) {
+            out.push_back({s.colInt64(0), s.colText(1), s.colText(2), s.colText(3),
+                           static_cast<int>(s.colInt64(4))});
+        }
+        return out;
+    }
+
+    std::optional<PlaylistRow> playlist(std::int64_t id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT p.id, p.name, p.description, p.visibility, COUNT(i.track_id) "
+                    "FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id = p.id "
+                    "WHERE p.id = ? GROUP BY p.id;");
+        s.bindInt64(1, id);
+        if (!s.step()) return std::nullopt;
+        return PlaylistRow{s.colInt64(0), s.colText(1), s.colText(2), s.colText(3),
+                           static_cast<int>(s.colInt64(4))};
+    }
+
+    void updatePlaylist(std::int64_t id, const std::optional<std::string>& name,
+                        const std::optional<std::string>& description,
+                        const std::optional<std::string>& visibility) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "UPDATE playlists SET name = COALESCE(?, name), "
+                    "description = COALESCE(?, description), "
+                    "visibility = COALESCE(?, visibility) WHERE id = ?;");
+        if (name) s.bindText(1, *name);
+        else s.bindNull(1);
+        if (description) s.bindText(2, *description);
+        else s.bindNull(2);
+        if (visibility) s.bindText(3, *visibility);
+        else s.bindNull(3);
+        s.bindInt64(4, id);
+        s.exec();
+    }
+
+    void deletePlaylist(std::int64_t id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "DELETE FROM playlists WHERE id = ?;");
+        s.bindInt64(1, id);
+        s.exec();
+    }
+
+    void addPlaylistTracks(std::int64_t playlist_id, const std::vector<std::int64_t>& track_ids) {
+        std::lock_guard lock(mu_);
+        std::int64_t position = 0;
+        Stmt max_pos(db_, "SELECT COALESCE(MAX(position), 0) FROM playlist_items WHERE playlist_id = ?;");
+        max_pos.bindInt64(1, playlist_id);
+        if (max_pos.step()) position = max_pos.colInt64(0);
+        for (const auto track_id : track_ids) {
+            Stmt s(db_, "INSERT OR IGNORE INTO playlist_items(playlist_id, position, track_id) "
+                        "VALUES (?, ?, ?);");
+            s.bindInt64(1, playlist_id);
+            s.bindInt64(2, ++position);
+            s.bindInt64(3, track_id);
+            s.exec();
+        }
+    }
+
+    void removePlaylistTracks(std::int64_t playlist_id, const std::vector<std::int64_t>& track_ids) {
+        std::lock_guard lock(mu_);
+        for (const auto track_id : track_ids) {
+            Stmt s(db_, "DELETE FROM playlist_items WHERE playlist_id = ? AND track_id = ?;");
+            s.bindInt64(1, playlist_id);
+            s.bindInt64(2, track_id);
+            s.exec();
+        }
+    }
+
+    std::vector<std::int64_t> playlistTrackIds(std::int64_t playlist_id) {
+        std::lock_guard lock(mu_);
+        std::vector<std::int64_t> out;
+        Stmt s(db_, "SELECT track_id FROM playlist_items WHERE playlist_id = ? ORDER BY position;");
+        s.bindInt64(1, playlist_id);
+        while (s.step()) out.push_back(s.colInt64(0));
+        return out;
     }
 
     // ---- доставка (персистентная очередь) ----

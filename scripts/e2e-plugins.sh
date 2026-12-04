@@ -315,6 +315,41 @@ case "$CUE_DETAIL" in
     *) ;;
 esac
 
+echo "== playlists"
+PL_CREATE=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"name":"Favourites"}' "http://127.0.0.1:$PORT/api/v1/playlists")
+echo "$PL_CREATE"
+PL_ID=$(printf '%s' "$PL_CREATE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+BETA_ID=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID" \
+    | python3 -c 'import json,sys; print(next(t["id"] for t in json.load(sys.stdin)["tracks"] if t["track_no"]==2))')
+ADD_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d "{\"track_ids\":[\"$ALPHA_ID\",\"$BETA_ID\"]}" \
+    "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID/items")
+[ "$ADD_CODE" = "204" ] || { echo "FAIL: add tracks ($ADD_CODE)"; exit 1; }
+PL_GET=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID")
+case "$PL_GET" in *'"track_count":2'*) ;;
+    *) echo "$PL_GET"; echo "FAIL: playlist track_count"; exit 1 ;; esac
+PL_LIST=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/playlists")
+case "$PL_LIST" in *'Favourites'*) ;;
+    *) echo "$PL_LIST"; echo "FAIL: playlists list"; exit 1 ;; esac
+PATCH_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{"name":"Renamed"}' \
+    "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID")
+[ "$PATCH_CODE" = "200" ] || { echo "FAIL: rename playlist ($PATCH_CODE)"; exit 1; }
+REM_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d "{\"track_ids\":[\"$BETA_ID\"]}" \
+    "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID/items")
+[ "$REM_CODE" = "204" ] || { echo "FAIL: remove track ($REM_CODE)"; exit 1; }
+PL_GET2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID")
+case "$PL_GET2" in *'"track_count":1'*) ;;
+    *) echo "$PL_GET2"; echo "FAIL: track_count after remove"; exit 1 ;; esac
+DEL_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID")
+[ "$DEL_CODE" = "204" ] || { echo "FAIL: delete playlist ($DEL_CODE)"; exit 1; }
+GONE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID")
+[ "$GONE_CODE" = "404" ] || { echo "FAIL: deleted playlist should be 404 ($GONE_CODE)"; exit 1; }
+
 echo "== providers?capability="
 PROV_CAP=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers?capability=metadata.lookup")
 case "$PROV_CAP" in *'org.musicbox.musicbrainz'*) ;; *) echo "$PROV_CAP"; echo "FAIL: capability filter"; exit 1 ;; esac
