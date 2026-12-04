@@ -53,6 +53,10 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   транскодов не поддерживается — original по-прежнему с Range/ETag); `playable_formats`
   в JSON треков = `[original, alac, aac256, aac128]`, неизвестный fmt → 400. E2E: aac128
   начинается с ADTS-sync 0xFF, alac — с `ftyp`, bad fmt → 400.
+- **iOS-CI починен (инкремент):** nlohmann через `brew --prefix nlohmann-json`,
+  mbcore двумя слайсами (device + `iphonesimulator`), цель iOS 18.0 (Xcode 16.4 на раннере;
+  Liquid Glass 26+ — через `if #available`), авто-выбор симулятора, device-сборка unsigned
+  и упаковка `.ipa` в артефакты.
 - **Cue-разделение FLAC (инкремент, фаза 1):** модуль `mb.cue` — парсер внешних
   `.cue` (одно-/мультифайловый: FILE-секции, TRACK/TITLE/PERFORMER, INDEX 01; INDEX 00 —
   pregap). Сканер собирает cue-листы, «занимает» описанные файлы (целиком не импортируются),

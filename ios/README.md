@@ -7,7 +7,7 @@ SwiftUI-приложение поверх C++-ядра [`mbcore`](../core/README
 
 | Путь | Роль |
 |---|---|
-| `project.yml` | xcodegen-спека (iOS 26+, Swift 6, strict concurrency) |
+| `project.yml` | xcodegen-спека (iOS 18+, Swift 6, strict concurrency; Liquid Glass 26+ через `if #available`) |
 | `MusicBox/Bridge/MbcoreC.h` | bridging header: `#include "mbcore/capi.h"` |
 | `MusicBox/Net/MBCore.swift` | обёртка C-API: JSON → Codable, ошибки |
 | `MusicBox/Models/Models.swift` | `Album/Track/Artist/AlbumDetail` (зеркало API) |
@@ -20,10 +20,10 @@ SwiftUI-приложение поверх C++-ядра [`mbcore`](../core/README
 ## Сборка (macOS)
 
 ```sh
-# 1. статическая библиотека mbcore под iOS (arm64, iOS 26)
+# 1. статическая библиотека mbcore под iOS (arm64, iOS 18; для симулятора добавьте -DCMAKE_OSX_SYSROOT=iphonesimulator)
 cmake -S core -B build/mbcore-ios -G Xcode \
   -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
-  -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 -DNLOHMANN_INCLUDE_DIR="$(brew --prefix nlohmann-json)/include"
 cmake --build build/mbcore-ios --config Release
 
 # 2. Xcode-проект из спеки

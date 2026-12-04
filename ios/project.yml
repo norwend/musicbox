@@ -2,8 +2,8 @@ name: MusicBox
 options:
   bundleIdPrefix: app.musicbox
   deploymentTarget:
-    iOS: "26.0"
-  xcodeVersion: "26.0"
+    iOS: "18.0"
+  xcodeVersion: "16.4"
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -24,6 +24,7 @@ targets:
           - $(SRCROOT)/../core/include
         LIBRARY_SEARCH_PATHS:
           - $(SRCROOT)/../build/mbcore-ios/$(CONFIGURATION)-$(PLATFORM_NAME)
+          - $(SRCROOT)/../build/mbcore-ios-sim/$(CONFIGURATION)-$(PLATFORM_NAME)
         OTHER_LDFLAGS:
           - -lmbcore
     info:

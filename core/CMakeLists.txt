@@ -7,7 +7,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_compile_options(-Wall -Wextra)
 
-find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
+find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED
+  HINTS "${NLOHMANN_INCLUDE_DIR}"
+        "$ENV{HOMEBREW_PREFIX}/opt/nlohmann-json/include"
+        "/opt/homebrew/opt/nlohmann-json/include")
 
 add_library(mbcore STATIC
   src/api.cpp
