@@ -30,6 +30,11 @@ public:
     void loadAll();
     std::vector<PluginInfo> list(const std::string& capability = {}) const;
     std::optional<PluginInfo> get(const std::string& id) const;
+    // Конфиг аддона из БД (JSON-строка); nullopt — аддон не найден.
+    std::optional<std::string> getConfig(const std::string& id) const;
+    // Устанавливает конфиг: применяет через configure (если инициализирован) и
+    // сохраняет в БД. Ошибка в expected — конфиг отвергнут аддоном (не сохранён).
+    std::expected<bool, std::string> setConfig(const std::string& id, const std::string& json);
     std::expected<std::string, std::string> metadataFetch(const std::string& id,
                                                            const std::string& mbids_json);
     bool setEnabled(const std::string& id, bool enabled);

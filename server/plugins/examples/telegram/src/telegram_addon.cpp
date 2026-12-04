@@ -1,7 +1,8 @@
 /* telegram_addon.cpp — bridge.telegram: доставка событий в Telegram (Bot API, HTTP).
  *
  * Музыку не скачивает и в ядро не входит: получает событие шины (listen/import/…)
- * и отправляет уведомление через Bot API. Креды приходят из ядра в событии.
+ * и отправляет уведомление через Bot API. Креды приходят через configure()
+ * из конфига аддона в БД (endpoint/token/chat_id) и хранятся у нас.
  */
 #include <nlohmann/json.hpp>
 
@@ -50,15 +51,20 @@ public:
 })";
     }
 
-    // {"type":"listen","activity":{...},"credentials":{endpoint,token,chat_id}}
+    // Конфиг аддона ({"endpoint","token","chat_id"}) приходит через configure()
+    // и хранится у нас; пустые token/chat_id — ошибка при уведомлении.
+    void configure(const std::string& config_json) override {
+        if (config_json.empty()) return;
+        const json config = json::parse(config_json);
+        endpoint_ = config.value("endpoint", endpoint_);
+        token_ = config.value("token", token_);
+        chat_id_ = config.value("chat_id", chat_id_);
+    }
+
+    // {"type":"listen","activity":{...}}
     void notify(const std::string& event_json) override {
         const json event = json::parse(event_json);
-        const json credentials = event.value("credentials", json::object());
-        const std::string endpoint =
-            credentials.value("endpoint", "https://api.telegram.org");
-        const std::string token = credentials.value("token", "");
-        const std::string chat_id = credentials.value("chat_id", "");
-        if (token.empty() || chat_id.empty()) {
+        if (token_.empty() || chat_id_.empty()) {
             throw std::runtime_error("telegram token/chat_id are not configured");
         }
 
@@ -76,13 +82,18 @@ public:
             if (!artist.empty()) text += " — " + artist;
         }
 
-        const std::string url = endpoint + "/bot" + token + "/sendMessage?chat_id=" +
-                                urlEncode(chat_id) + "&text=" + urlEncode(text);
+        const std::string url = endpoint_ + "/bot" + token_ + "/sendMessage?chat_id=" +
+                                urlEncode(chat_id_) + "&text=" + urlEncode(text);
         const auto response = httpGet(url, "MusicBox/0.1");
         if (response.status != 200) {
             throw std::runtime_error("telegram status " + std::to_string(response.status));
         }
     }
+
+private:
+    std::string endpoint_{"https://api.telegram.org"};
+    std::string token_;
+    std::string chat_id_;
 };
 
 }  // namespace

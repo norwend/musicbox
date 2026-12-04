@@ -685,7 +685,6 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         if (!track) return sendError(sock, req, http::status::not_found, "track not found");
         const std::string job_id = jobs.create("enrich:track:" + std::to_string(*id));
         std::thread([job_id, song = *track, &jobs, &database, &plugins,
-                     base = cfg.musicbrainz_url, cover_base = cfg.coverart_url,
                      art_dir = cfg.data_dir / "art"]() {
             jobs.markRunning(job_id);
             try {
@@ -694,8 +693,7 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
                     if (!provider.enabled) continue;
                     const auto result = plugins.metadataSearch(
                         provider.id,
-                        makeObject({{"query", song.title + " " + song.artist},
-                                    {"endpoint", base}}).dump());
+                        makeObject({{"query", song.title + " " + song.artist}}).dump());
                     if (!result) {
                         jobs.appendLog(job_id, "provider " + provider.id + ": " + result.error());
                         continue;
@@ -729,8 +727,7 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
                         const auto cover = plugins.metadataFetch(
                             provider.id,
                             makeObject({{"kind", "cover"},
-                                        {"release_mbid", release_mbid},
-                                        {"endpoint", cover_base}}).dump());
+                                        {"release_mbid", release_mbid}}).dump());
                         if (!cover) continue;
                         try {
                             const json document = json::parse(*cover);
@@ -795,8 +792,7 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
                 makeObject({{"kind", "lyrics"},
                             {"artist", track->artist},
                             {"title", track->title},
-                            {"album", track->album},
-                            {"endpoint", cfg.lrclib_url}}).dump());
+                            {"album", track->album}}).dump());
             if (!result) continue;
             try {
                 lyrics = json::parse(*result);
@@ -827,6 +823,40 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         }
         if (!plugins.setEnabled(seg[3], (*body)["enabled"].get<bool>())) {
             return sendError(sock, req, http::status::not_found, "provider not found");
+        }
+        const auto info = plugins.get(seg[3]);
+        if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
+        return sendJson(sock, req, http::status::ok, providerJson(*info));
+    }
+    // Конфиг провайдера: хранится в БД и применяется через configure() аддона.
+    if (seg.size() == 5 && seg[2] == "providers" && seg[4] == "config" &&
+        req.method() == http::verb::get) {
+        if (!plugins.get(seg[3])) {
+            return sendError(sock, req, http::status::not_found, "provider not found");
+        }
+        json config = nullptr;
+        if (const auto stored = plugins.getConfig(seg[3]); stored && !stored->empty()) {
+            try {
+                config = json::parse(*stored);
+            } catch (const std::exception&) {
+                config = *stored;  // не-JSON в БД — отдаём как есть
+            }
+        }
+        return sendJson(sock, req, http::status::ok, makeObject({{"config", config}}));
+    }
+    if (seg.size() == 5 && seg[2] == "providers" && seg[4] == "config" &&
+        req.method() == http::verb::patch) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!body->contains("config") || !(*body)["config"].is_object()) {
+            return sendError(sock, req, http::status::bad_request, "config (object) is required");
+        }
+        if (!plugins.get(seg[3])) {
+            return sendError(sock, req, http::status::not_found, "provider not found");
+        }
+        const auto applied = plugins.setConfig(seg[3], (*body)["config"].dump());
+        if (!applied) {
+            return sendError(sock, req, http::status::bad_request, applied.error());
         }
         const auto info = plugins.get(seg[3]);
         if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
@@ -894,9 +924,6 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
             json bridge_event;
             bridge_event["type"] = "listen";
             bridge_event["activity"] = activity;
-            bridge_event["credentials"] = makeObject({{"endpoint", cfg.telegram_url},
-                                                      {"token", cfg.telegram_token},
-                                                      {"chat_id", cfg.telegram_chat}});
             plugins.notifyAll(bridge_event.dump());
         }
         return sendJson(sock, req, http::status::accepted,
@@ -1038,9 +1065,6 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
                                        {"title", track->title},
                                        {"artist", track->artist},
                                        {"album", track->album}});
-        payload["credentials"] = makeObject(
-            {{"endpoint", cfg.lastfm_url}, {"api_key", cfg.lastfm_api_key},
-             {"api_secret", cfg.lastfm_api_secret}, {"session", cfg.lastfm_session}});
 
         json providers = json::array();
         json errors = json::array();
@@ -1082,9 +1106,7 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         const json query =
             makeObject({{"track", makeObject({{"artist", track->artist},
                                               {"title", track->title}})},
-                        {"limit", limit},
-                        {"credentials", makeObject({{"endpoint", cfg.lastfm_url},
-                                                    {"api_key", cfg.lastfm_api_key}})}});
+                        {"limit", limit}});
         json cards = json::array();
         json errors = json::array();
         for (const auto& provider : plugins.list("recommend")) {

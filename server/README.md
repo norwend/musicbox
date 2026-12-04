@@ -28,15 +28,13 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 Токен по умолчанию — `musicbox-dev` (`--no-auth` отключает авторизацию для dev).
 `--plugins DIR` — каталог аддонов (`.so`, ABI `mb.plugin`); `--staging DIR` — каталог импорта
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует).
-`--musicbrainz-url` — endpoint для аддонов `metadata.lookup` (default https://musicbrainz.org; для тестов — stub);
-`--coverart-url` — endpoint для аддонов `metadata.artwork` (default https://coverartarchive.org);
-`--lrclib-url` — endpoint для аддонов `metadata.lyrics` (default https://lrclib.net);
 `--packs DIR` — каталог клиентских паков (default `data/packs`).
+Конфигурация провайдеров (MusicBrainz/CAA/LRCLIB/last.fm/Telegram) живёт в аддонах:
+она хранится в SQLite и задаётся через `PATCH /api/v1/providers/{id}/config` —
+ядро знает только capability-имена.
 `--instance HOST` — включить федерацию (`@actor@HOST`), публичные WebFinger/Actor/NodeInfo;
 `--actor NAME` — имя локального актора (default `me`);
 `--public-url URL` — публичный URL инстанса (default `https://HOST`).
-`--lastfm-url`, `--lastfm-api-key`, `--lastfm-api-secret`, `--lastfm-session` — креды для аддона last.fm;
-`--telegram-url`, `--telegram-token`, `--telegram-chat` — креды для аддона bridge.telegram.
 Ключи актора (RSA-2048) создаются в `data/federation/` при включённой федерации.
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
@@ -54,6 +52,8 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | POST | `/api/v1/library/scan` | пересканировать корни |
 | GET | `/api/v1/providers?capability=` | реестр аддонов |
 | PATCH | `/api/v1/providers/{id}` | включить/выключить аддон (`{"enabled": true}`) |
+| GET | `/api/v1/providers/{id}/config` | конфиг аддона (`{"config": {...}\|null}`) |
+| PATCH | `/api/v1/providers/{id}/config` | конфиг аддона (`{"config": {...}}` → `configure()`) |
 | POST | `/api/v1/providers/{id}/search` | вызвать `metadata_search` аддона |
 | POST | `/api/v1/import` | импорт: `{"source","params"}` → job (202) |
 | GET | `/api/v1/jobs/{id}` | статус/результат задачи (персистентны в SQLite) |

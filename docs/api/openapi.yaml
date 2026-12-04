@@ -592,6 +592,41 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Provider" }
 
+  /providers/{id}/config:
+    get:
+      tags: [providers]
+      summary: Конфиг аддона-провайдера из БД
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Конфиг (JSON) или null, если не задан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  config: { type: object, additionalProperties: true, nullable: true }
+    patch:
+      tags: [providers]
+      summary: Задать конфиг аддона (сохраняется в БД и применяется через configure)
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                config: { type: object, additionalProperties: true }
+              required: [config]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+
   /packs:
     get:
       tags: [providers]

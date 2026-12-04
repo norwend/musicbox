@@ -25,17 +25,26 @@ public:
 })";
     }
 
-    // {"kind":"cover","release_mbid":"...","endpoint":"https://coverartarchive.org"}
-    // -> {"cover_url":"..."} — байты скачивает ядро (единый кэш/хранилище обложек).
+    // Конфиг аддона ({"endpoint": ...}) приходит через configure() и хранится у нас.
+    void configure(const std::string& config_json) override {
+        if (config_json.empty()) return;
+        const json config = json::parse(config_json);
+        endpoint_ = config.value("endpoint", endpoint_);
+    }
+
+    // {"kind":"cover","release_mbid":"..."} -> {"cover_url":"..."} —
+    // байты скачивает ядро (единый кэш/хранилище обложек).
     std::string metadataFetch(const std::string& request_json) override {
         const json request = json::parse(request_json);
         const std::string release_mbid = request.value("release_mbid", "");
-        const std::string endpoint = request.value("endpoint", "https://coverartarchive.org");
         if (release_mbid.empty()) return R"({"cover_url":null})";
         json result;
-        result["cover_url"] = endpoint + "/release/" + release_mbid + "/front-500";
+        result["cover_url"] = endpoint_ + "/release/" + release_mbid + "/front-500";
         return result.dump();
     }
+
+private:
+    std::string endpoint_{"https://coverartarchive.org"};
 };
 
 }  // namespace

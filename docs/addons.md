@@ -189,7 +189,10 @@ const MbPluginV1* mbPluginEntry() {
 ## 5. Жизненный цикл и изоляция
 
 - Загрузка: `plugins/*.so`, dlopen, проверка `mbPluginEntry` и `abi`.
-- Состояние в БД (`plugins`, `plugin_config`): enabled/disabled, конфиг JSON. Горячая
+- Состояние в БД (таблица `plugins`): enabled/disabled и `config_json` — конфиг провайдера
+  (endpoint, ключи и т.п.). Ядро не знает содержимого конфига: оно передаёт строку аддону
+  через `configure()` после успешного `init()` при загрузке, при включении
+  (`PATCH /providers/{id}`) и сразу при `PATCH /providers/{id}/config`. Горячая
   перезагрузка: SIGHUP или `PATCH /providers/{id}` → переинициализация одного аддона.
 - **Ядро живо при падении аддона**: каждый вызов — в try-зоне с сигнальными границами;
   краш аддона → пометка `crashed`, авто-деактивация после N падений, событие в WS.
@@ -238,6 +241,8 @@ GET /api/v1/providers?capability=import
 → {"items": [{id, name, version, capabilities, enabled, status}]}
 
 PATCH /api/v1/providers/{id}  {"enabled": true}   ← персистится в БД, init/shutdown аддона
+GET   /api/v1/providers/{id}/config               ← конфиг провайдера из БД ({"config": {...}|null})
+PATCH /api/v1/providers/{id}/config  {"config": {...}}  ← сохраняется в БД + configure() аддона
 POST  /api/v1/providers/{id}/search  {"query": "..."} ← проксирование в metadataSearch аддона
 POST  /api/v1/import {source, params}          ← params соответствуют formSchema
 GET  /api/v1/packs                            ← манифесты клиентских паков (после авторизации)
@@ -260,6 +265,11 @@ SQLite и вызовом `init`/`shutdown`), `POST /providers/{id}/search` — �
 staging (TagLib) и индексирует в библиотеку, job возвращает `{"imported": N}`. Пример:
 [server/plugins/examples/fixtures/](../server/plugins/examples/fixtures/README.md).
 
+**Реализовано (модульность):** конфиги провайдеров вынесены из ядра в аддоны —
+`plugins.config_json` в SQLite + `configure()` (при загрузке, включении и через
+`PATCH /providers/{id}/config`); `GET /providers/{id}/config` отдаёт сохранённый конфиг.
+Ядро знает только capability-имена, провайдерская конфигурация — целиком в аддонах.
+
 Экран «Добавить музыку» в iOS строится динамически: для каждого `import.source` — форма из
 `formSchema` (поле «Ссылка Bandcamp», выбор чата Telegram…); результаты — `SearchResults`/
 `FeedSection`; настройки аддонов метаданных — экран с приоритетами (перетаскивание) и
@@ -268,7 +278,8 @@ staging (TagLib) и индексирует в библиотеку, job возв
 ## 9. Референс-аддон: last.fm (scrobble + recommend)
 
 - Авторизация: web-флоу last.fm — iOS открывает браузер, сервер завершает обмен
-  (API key → auth token → session key), ключ сессии хранится в `plugin_config` (при
+  (API key → auth token → session key), ключ сессии хранится в конфиге аддона
+  (`plugins.config_json`, применяется через `configure()`; при
   мультипользовательности — per-user).
 - Скробблинг: события воспроизведения идут из `mbcore` через `POST /tracks/{id}/scrobble`;
   аддон шлёт `track.updateNowPlaying` и `track.scrobble` по правилам last.fm (≥50% трека или

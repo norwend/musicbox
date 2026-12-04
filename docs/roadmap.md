@@ -45,6 +45,15 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ### Журнал инкрементов
 
+- **Модульность: конфиги провайдеров вынесены из ядра в аддоны (config_json в БД + configure),
+  ядро знает только capability-имена:** из `Config` и CLI удалены
+  `--musicbrainz-url/--coverart-url/--lrclib-url/--lastfm-*/--telegram-*`; конвейеры ядра
+  (enrich/обложки/тексты/scrobble/recommend/bridge) шлют аддонам только generic-поля —
+  без `endpoint`/`credentials`. Конфиг провайдера хранится в `plugins.config_json` (SQLite,
+  миграция ALTER TABLE) и применяется через `configure()` при загрузке, включении и
+  `PATCH /api/v1/providers/{id}/config`; `GET /api/v1/providers/{id}/config` отдаёт его.
+  Аддоны musicbrainz/coverart/lrclib/lastfm/telegram читают конфиг из `configure()`
+  (дефолты в коде аддона). E2E ставит конфиги через PATCH и проверяет их персистентность.
 - **Фаза 1 (инкремент 1):** сервер-ядро готово — C++23-модули (`mb.core/mb.db/mb.library/mb.http`),
   скан библиотеки (TagLib: FLAC/MP3/WAV/…), SQLite-индекс, REST API (альбомы/артисты/поиск/скан),
   Range-стриминг (206 + `Content-Range`), bearer-авторизация, nix dev-shell (`infra/flake.nix`),

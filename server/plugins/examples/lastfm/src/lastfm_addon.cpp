@@ -2,7 +2,8 @@
  *
  * scrobble: track.scrobble с подписью api_sig (MD5 от отсортированных параметров + secret).
  * recommend: track.getSimilar (read-метод, нужен только api_key).
- * Креды приходят из ядра в JSON (endpoint/api_key/api_secret/session).
+ * Креды приходят через configure() из конфига аддона в БД
+ * (endpoint/api_key/api_secret/session) и хранятся у нас.
  */
 #include <nlohmann/json.hpp>
 #include <openssl/evp.h>
@@ -66,16 +67,21 @@ public:
 })";
     }
 
-    // event_json: {"track":{title,artist,album}, "timestamp":..., "credentials":{...}}
+    // Конфиг аддона ({"endpoint","api_key","api_secret","session"}) приходит
+    // через configure() и хранится у нас; пустые креды — ошибка при вызове.
+    void configure(const std::string& config_json) override {
+        if (config_json.empty()) return;
+        const json config = json::parse(config_json);
+        endpoint_ = config.value("endpoint", endpoint_);
+        api_key_ = config.value("api_key", api_key_);
+        api_secret_ = config.value("api_secret", api_secret_);
+        session_ = config.value("session", session_);
+    }
+
+    // event_json: {"track":{title,artist,album}, "timestamp":...}
     void scrobble(const std::string& event_json) override {
         const json event = json::parse(event_json);
-        const json credentials = event.value("credentials", json::object());
-        const std::string endpoint =
-            credentials.value("endpoint", "https://ws.audioscrobbler.com");
-        const std::string api_key = credentials.value("api_key", "");
-        const std::string api_secret = credentials.value("api_secret", "");
-        const std::string session = credentials.value("session", "");
-        if (api_key.empty() || api_secret.empty() || session.empty()) {
+        if (api_key_.empty() || api_secret_.empty() || session_.empty()) {
             throw std::runtime_error("last.fm credentials are not configured");
         }
         const auto& track = event.at("track");
@@ -87,8 +93,8 @@ public:
                                                   {"artist", artist},
                                                   {"track", title},
                                                   {"timestamp", std::to_string(event.value("timestamp", 0))},
-                                                  {"api_key", api_key},
-                                                  {"sk", session},
+                                                  {"api_key", api_key_},
+                                                  {"sk", session_},
                                                   {"format", "json"}};
         std::string signature_base;
         std::string query;
@@ -97,10 +103,10 @@ public:
             if (!query.empty()) query += "&";
             query += urlEncode(name) + "=" + urlEncode(value);
         }
-        const std::string api_sig = md5Hex(signature_base + api_secret);
+        const std::string api_sig = md5Hex(signature_base + api_secret_);
 
         const auto response =
-            httpGet(endpoint + "/2.0/?" + query + "&api_sig=" + api_sig, "MusicBox/0.1");
+            httpGet(endpoint_ + "/2.0/?" + query + "&api_sig=" + api_sig, "MusicBox/0.1");
         if (response.status != 200) {
             throw std::runtime_error("last.fm status " + std::to_string(response.status));
         }
@@ -110,22 +116,18 @@ public:
         }
     }
 
-    // query_json: {"track":{artist,title}, "limit":N, "credentials":{api_key,endpoint}}
+    // query_json: {"track":{artist,title}, "limit":N}
     std::string recommend(const std::string& query_json) override {
         const json request = json::parse(query_json);
-        const json credentials = request.value("credentials", json::object());
-        const std::string endpoint =
-            credentials.value("endpoint", "https://ws.audioscrobbler.com");
-        const std::string api_key = credentials.value("api_key", "");
-        if (api_key.empty()) throw std::runtime_error("last.fm api_key is not configured");
+        if (api_key_.empty()) throw std::runtime_error("last.fm api_key is not configured");
         const auto& track = request.value("track", json::object());
         const std::string artist = track.value("artist", "");
         const std::string title = track.value("title", "");
         if (artist.empty() || title.empty()) throw std::runtime_error("seed track is required");
 
-        const std::string url = endpoint + "/2.0/?method=track.getSimilar&artist=" +
+        const std::string url = endpoint_ + "/2.0/?method=track.getSimilar&artist=" +
                                 urlEncode(artist) + "&track=" + urlEncode(title) +
-                                "&api_key=" + urlEncode(api_key) + "&format=json&limit=" +
+                                "&api_key=" + urlEncode(api_key_) + "&format=json&limit=" +
                                 std::to_string(request.value("limit", 5));
         const auto response = httpGet(url, "MusicBox/0.1");
         if (response.status != 200) {
@@ -152,6 +154,12 @@ public:
         result["cards"] = cards;
         return result.dump();
     }
+
+private:
+    std::string endpoint_{"https://ws.audioscrobbler.com"};
+    std::string api_key_;
+    std::string api_secret_;
+    std::string session_;
 };
 
 }  // namespace

@@ -109,7 +109,8 @@ public:
             );
             CREATE TABLE IF NOT EXISTS plugins (
                 id TEXT PRIMARY KEY,
-                enabled INTEGER NOT NULL DEFAULT 0
+                enabled INTEGER NOT NULL DEFAULT 0,
+                config_json TEXT NOT NULL DEFAULT ''
             );
         )");
         // Миграции старых БД (инкременты 10+).
@@ -124,6 +125,7 @@ public:
         tryAlter("ALTER TABLE followers ADD COLUMN inbox TEXT NOT NULL DEFAULT '';");
         tryAlter("ALTER TABLE activities ADD COLUMN direction TEXT NOT NULL DEFAULT 'in';");
         tryAlter("ALTER TABLE activities ADD COLUMN object_key TEXT NOT NULL DEFAULT '';");
+        tryAlter("ALTER TABLE plugins ADD COLUMN config_json TEXT NOT NULL DEFAULT '';");
     }
 
     ~Db() { sqlite3_close(db_); }
@@ -254,6 +256,27 @@ public:
                     "ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled;");
         s.bindText(1, id);
         s.bindInt64(2, enabled ? 1 : 0);
+        s.exec();
+    }
+
+    // Конфиг провайдера (JSON-строка; '' = не задан), живёт в аддоне, а не в ядре.
+    std::string pluginConfig(const std::string& id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT config_json FROM plugins WHERE id = ?;");
+        s.bindText(1, id);
+        if (!s.step()) return {};
+        return s.colText(0);
+    }
+
+    void setPluginConfig(const std::string& id, const std::string& json) {
+        std::lock_guard lock(mu_);
+        // Только config_json: enabled сохраняется отдельно (setPluginEnabled),
+        // чтобы конфиг не «включал» аддон и не создавал строку с enabled=0
+        // у defaultEnabled-аддона без записи в БД.
+        Stmt s(db_, "INSERT INTO plugins(id, config_json) VALUES (?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET config_json = excluded.config_json;");
+        s.bindText(1, id);
+        s.bindText(2, json);
         s.exec();
     }
 

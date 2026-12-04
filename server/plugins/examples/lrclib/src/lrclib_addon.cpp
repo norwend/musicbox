@@ -39,16 +39,22 @@ public:
 })";
     }
 
-    // {"kind":"lyrics","artist":"...","title":"...","album":"...","endpoint":"https://lrclib.net"}
+    // Конфиг аддона ({"endpoint": ...}) приходит через configure() и хранится у нас.
+    void configure(const std::string& config_json) override {
+        if (config_json.empty()) return;
+        const json config = json::parse(config_json);
+        endpoint_ = config.value("endpoint", endpoint_);
+    }
+
+    // {"kind":"lyrics","artist":"...","title":"...","album":"..."}
     std::string metadataFetch(const std::string& request_json) override {
         const json request = json::parse(request_json);
         const std::string artist = request.value("artist", "");
         const std::string title = request.value("title", "");
         const std::string album = request.value("album", "");
-        const std::string endpoint = request.value("endpoint", "https://lrclib.net");
         if (title.empty()) return R"({"plain":null,"synced":null})";
 
-        std::string url = endpoint + "/api/search?track_name=" + urlEncode(title) +
+        std::string url = endpoint_ + "/api/search?track_name=" + urlEncode(title) +
                           "&artist_name=" + urlEncode(artist);
         if (!album.empty()) url += "&album_name=" + urlEncode(album);
         const auto response = httpGet(url, "MusicBox/0.1");
@@ -72,6 +78,9 @@ public:
         }
         return result.dump();
     }
+
+private:
+    std::string endpoint_{"https://lrclib.net"};
 };
 
 }  // namespace

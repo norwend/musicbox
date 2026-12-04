@@ -2,7 +2,7 @@
  *
  * Интерфейс тонкий; Boost.Beast/OpenSSL — в mb.net_impl.cpp. Поддерживаются
  * http:// и https:// (проверка сертификата, SNI). Для тестов URL можно
- * подменить на локальный stub (--musicbrainz-url).
+ * подменить на локальный stub (конфигом аддона-провайдера).
  */
 export module mb.net;
 

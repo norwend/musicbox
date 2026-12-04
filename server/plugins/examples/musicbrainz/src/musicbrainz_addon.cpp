@@ -48,14 +48,20 @@ public:
 })";
     }
 
-    // {"query":"artist title","endpoint":"https://musicbrainz.org"} -> {"candidates":[...]}
+    // Конфиг аддона ({"endpoint": ...}) приходит через configure() и хранится у нас.
+    void configure(const std::string& config_json) override {
+        if (config_json.empty()) return;
+        const json config = json::parse(config_json);
+        endpoint_ = config.value("endpoint", endpoint_);
+    }
+
+    // {"query":"artist title"} -> {"candidates":[...]}
     std::string metadataSearch(const std::string& query_json) override {
         const json request = json::parse(query_json);
         const std::string query = request.value("query", "");
-        const std::string endpoint = request.value("endpoint", "https://musicbrainz.org");
         if (query.empty()) return R"({"candidates":[]})";
 
-        const auto response = httpGet(endpoint + "/ws/2/recording/?query=" + urlEncode(query) +
+        const auto response = httpGet(endpoint_ + "/ws/2/recording/?query=" + urlEncode(query) +
                                           "&fmt=json&limit=5",
                                       "MusicBox/0.1");
         if (response.status != 200) {
@@ -65,6 +71,8 @@ public:
     }
 
 private:
+    std::string endpoint_{"https://musicbrainz.org"};
+
     static std::string candidatesFrom(const std::string& body) {
         json out = json::array();
         const json document = json::parse(body);

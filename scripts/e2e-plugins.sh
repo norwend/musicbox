@@ -49,14 +49,7 @@ PEER_A_PID=""
 PEER_B_PID=""
 start() {
     ./build/server/musicbox-server --library tests/fixtures/music --data "$DATA" \
-        --plugins build/plugins --port "$PORT" \
-        --musicbrainz-url "http://127.0.0.1:$MB_PORT" \
-        --coverart-url "http://127.0.0.1:$MB_PORT" \
-        --lrclib-url "http://127.0.0.1:$MB_PORT" --packs build/packs \
-        --lastfm-url "http://127.0.0.1:$MB_PORT" --lastfm-api-key test-key \
-        --lastfm-api-secret test-secret --lastfm-session test-session \
-        --telegram-url "http://127.0.0.1:$MB_PORT" --telegram-token test-token \
-        --telegram-chat test-chat \
+        --plugins build/plugins --port "$PORT" --packs build/packs \
         --instance music.example.test > "$LOG" 2>&1 &
     SERVER_PID=$!
     for _ in $(seq 1 100); do
@@ -111,6 +104,31 @@ echo "$PROVIDERS"
 case "$PROVIDERS" in
     *'"org.musicbox.example.mock"'*) ;;
     *) echo "FAIL: mock addon not registered"; exit 1 ;;
+esac
+
+# Конфиги провайдеров живут в аддонах: выставляем их через PATCH config
+# (defaultEnabled-аддоны уже инициализированы — PATCH перевызывает configure).
+echo "== provider configs"
+set_provider_config() {
+    local id="$1" json_cfg="$2"
+    local code
+    code=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+        -H 'Content-Type: application/json' -d "{\"config\":$json_cfg}" \
+        "http://127.0.0.1:$PORT/api/v1/providers/$id/config")
+    [ "$code" = "200" ] || { echo "FAIL: set config $id (got $code)"; exit 1; }
+}
+set_provider_config org.musicbox.musicbrainz "{\"endpoint\":\"http://127.0.0.1:$MB_PORT\"}"
+set_provider_config org.musicbox.coverart "{\"endpoint\":\"http://127.0.0.1:$MB_PORT\"}"
+set_provider_config org.musicbox.lrclib "{\"endpoint\":\"http://127.0.0.1:$MB_PORT\"}"
+set_provider_config org.musicbox.lastfm \
+    "{\"endpoint\":\"http://127.0.0.1:$MB_PORT\",\"api_key\":\"test-key\",\"api_secret\":\"test-secret\",\"session\":\"test-session\"}"
+set_provider_config org.musicbox.bridge.telegram \
+    "{\"endpoint\":\"http://127.0.0.1:$MB_PORT\",\"token\":\"test-token\",\"chat_id\":\"test-chat\"}"
+MB_CONFIG=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.musicbrainz/config")
+echo "$MB_CONFIG"
+case "$MB_CONFIG" in
+    *"http://127.0.0.1:$MB_PORT"*) ;;
+    *) echo "FAIL: provider config not readable via GET"; exit 1 ;;
 esac
 
 echo "== federation: webfinger/actor/nodeinfo"
@@ -492,6 +510,12 @@ echo "$PROVIDERS2"
 case "$PROVIDERS2" in
     *'"enabled":true'*) ;;
     *) echo "FAIL: enabled state not persisted"; exit 1 ;;
+esac
+CONFIG2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.lastfm/config")
+echo "$CONFIG2"
+case "$CONFIG2" in
+    *'test-key'*) ;;
+    *) echo "FAIL: provider config not persisted across restart"; exit 1 ;;
 esac
 PERSISTED_JOB=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/job-1")
 echo "$PERSISTED_JOB"

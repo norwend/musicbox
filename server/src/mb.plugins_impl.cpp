@@ -32,6 +32,7 @@ struct Mb::PluginHost::Impl {
         Mb::PluginInfo info;
         MbCtxV1 ctx{};
         bool initialized = false;
+        std::string config;  // JSON-конфиг провайдера из БД ('' = не задан)
 
         ~Loaded() {
             if (handle) dlclose(handle);
@@ -116,12 +117,17 @@ struct Mb::PluginHost::Impl {
         plugin->ctx.getParam = [](MbCtxV1*, const char*) -> const char* { return nullptr; };
 
         const auto stored = database.pluginEnabled(plugin->info.id);
+        plugin->config = database.pluginConfig(plugin->info.id);
         plugin->info.enabled = stored.value_or(manifest.value("defaultEnabled", false));
         if (plugin->info.enabled) {
             try {
                 const int rc = plugin->vtable->init(&plugin->ctx);
                 plugin->initialized = rc == 0;
                 plugin->info.status = plugin->initialized ? "active" : "error";
+                // Конфиг применяется сразу после init, если он сохранён в БД.
+                if (plugin->initialized && !applyConfig(*plugin)) {
+                    plugin->info.status = "error";
+                }
             } catch (const std::exception& e) {
                 plugin->info.status = "error";
                 std::cerr << "[plugins] init failed for " << plugin->info.id << ": " << e.what() << '\n';
@@ -143,6 +149,24 @@ struct Mb::PluginHost::Impl {
     static void shutdown(Loaded& p) {
         if (p.initialized && p.vtable->shutdown) p.vtable->shutdown(&p.ctx);
         p.initialized = false;
+    }
+
+    // Применяет сохранённый конфиг к инициализированному аддону (мост ловит
+    // исключения и возвращает код); false — аддон конфиг отверг.
+    static bool applyConfig(Loaded& p) {
+        if (p.config.empty() || !p.vtable->configure) return true;
+        try {
+            const int rc = p.vtable->configure(&p.ctx, p.config.c_str());
+            if (rc != 0) {
+                std::cerr << "[plugins] configure failed for " << p.info.id
+                          << " (rc=" << rc << ")\n";
+                return false;
+            }
+            return true;
+        } catch (const std::exception& e) {
+            std::cerr << "[plugins] configure threw for " << p.info.id << ": " << e.what() << '\n';
+            return false;
+        }
     }
 
     // Общий вызов операции ABI: проверка enabled/наличия op + перехват ошибок.
@@ -210,6 +234,38 @@ std::optional<Mb::PluginInfo> Mb::PluginHost::get(const std::string& id) const {
     return std::nullopt;
 }
 
+std::optional<std::string> Mb::PluginHost::getConfig(const std::string& id) const {
+    std::lock_guard lock(impl_->mu);
+    Impl::Loaded* p = impl_->find(id);
+    if (!p || p->config.empty()) return std::nullopt;
+    return p->config;
+}
+
+std::expected<bool, std::string> Mb::PluginHost::setConfig(const std::string& id,
+                                                           const std::string& json) {
+    std::lock_guard lock(impl_->mu);
+    Impl::Loaded* p = impl_->find(id);
+    if (!p) return std::unexpected("provider not found: " + id);
+    // Инициализированный аддон получает конфиг сразу; код != 0 (или исключение
+    // от чужого vtable) — конфиг отвергнут, в БД не сохраняем.
+    if (p->initialized && p->vtable->configure) {
+        try {
+            const int rc = p->vtable->configure(&p->ctx, json.c_str());
+            if (rc != 0) {
+                return std::unexpected("provider rejected config (rc=" + std::to_string(rc) + ")");
+            }
+        } catch (const std::exception& e) {
+            return std::unexpected(std::string("provider configure failed: ") + e.what());
+        }
+    }
+    // Сначала фиксируем enabled (создаёт строку, если её ещё нет — важно для
+    // defaultEnabled-аддонов), затем сам конфиг.
+    impl_->database.setPluginEnabled(id, p->info.enabled);
+    impl_->database.setPluginConfig(id, json);
+    p->config = json;
+    return true;
+}
+
 bool Mb::PluginHost::setEnabled(const std::string& id, bool enabled) {
     std::lock_guard lock(impl_->mu);
     Impl::Loaded* p = impl_->find(id);
@@ -218,6 +274,10 @@ bool Mb::PluginHost::setEnabled(const std::string& id, bool enabled) {
         const int rc = p->vtable->init(&p->ctx);
         p->initialized = rc == 0;
         p->info.status = p->initialized ? "active" : "error";
+        // Сохранённый конфиг применяется при включении (как и при загрузке).
+        if (p->initialized && !Impl::applyConfig(*p)) {
+            p->info.status = "error";
+        }
     } else if (!enabled && p->initialized) {
         Impl::shutdown(*p);
         p->info.status = "disabled";
