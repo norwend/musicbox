@@ -18,7 +18,7 @@ MusicBox — персональный музыкальный стриминг: �
 | `server/` — `musicbox-server` | C++23, именованные модули, Boost.Beast/Asio, SQLite, ffmpeg, TagLib | библиотека, REST+стриминг, аддоны, федерация |
 | `server/plugins/` — аддоны | C ABI (`.so`, dlopen), либо отдельный процесс | источники загрузки, метаданные, last.fm, bridge |
 | `server/mb-telegramd` | C++ + TDLib, отдельный процесс | Telegram-импорт (файлы > 20 МБ) |
-| `core/` — `mbcore` | C++23, module-first с автопробой | вся бизнес-логика клиентов (iOS, позже Android) |
+| `core/` — `mbcore` | C++23, API — заголовки, модули внутри (где поддерживаются) | вся бизнес-логика клиентов (iOS, позже Android) |
 | `ios/` — приложение | Swift 6 + SwiftUI, iOS 26+ | **только UI**: вёрстка, биндинги, шейдеры |
 
 Принцип «Swift — только UI»: ни строка бизнес-логики не пишется на Swift; `mbcore` целиком
