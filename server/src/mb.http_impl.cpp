@@ -811,8 +811,10 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     }
 
     if (seg.size() == 3 && seg[2] == "providers" && req.method() == http::verb::get) {
+        // ?capability=... — фильтр по capability (если не задан — все).
+        const auto capability = queryParam(r.query, "capability").value_or("");
         json items = json::array();
-        for (const auto& p : plugins.list("")) items.push_back(providerJson(p));
+        for (const auto& p : plugins.list(capability)) items.push_back(providerJson(p));
         return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
     }
     if (seg.size() == 4 && seg[2] == "providers" && req.method() == http::verb::patch) {

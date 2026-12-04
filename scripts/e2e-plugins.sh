@@ -288,6 +288,11 @@ IF_RANGE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" -H 'If-Range:
     -r 0-99 "http://127.0.0.1:$PORT/api/v1/tracks/1/stream")
 [ "$IF_RANGE_CODE" = "200" ] || { echo "FAIL: If-Range mismatch should be 200, got $IF_RANGE_CODE"; exit 1; }
 
+echo "== providers?capability="
+PROV_CAP=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers?capability=metadata.lookup")
+case "$PROV_CAP" in *'org.musicbox.musicbrainz'*) ;; *) echo "$PROV_CAP"; echo "FAIL: capability filter"; exit 1 ;; esac
+case "$PROV_CAP" in *'org.musicbox.coverart'*) echo "$PROV_CAP"; echo "FAIL: filter пропустил чужой capability"; exit 1 ;; esac
+
 echo "== enable"
 ENABLED=$(curl -s -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
     -d '{"enabled":true}' "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.example.mock")

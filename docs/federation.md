@@ -116,8 +116,10 @@ NodeInfo 2.1, RSA-2048 идентичность (`data/federation/`), HTTP Signa
 подписчика), окно `Date` ±60 с, привязка подписи к `actor`, `outbox` (OrderedCollection),
 `POST /api/v1/federation/publish` для `Listen/Like` с доставкой одобренным подписчикам.
 Готовы также: персистентная очередь доставки (воркер, бэкофф, 5 попыток), allowlist-API
-подписчиков, блок-лист доменов, троттлинг `Listen` (1/5 мин). Осталось: тесты на реальный
-Funkwhale/Mastodon, отображение «сейчас играет» в UI, строгий `Date`-дрейф на всех пирах.
+подписчиков, блок-лист доменов, троттлинг `Listen` (1/5 мин). Осталось (сверено аудитом фаз 1–4): RBAC/квоты/GC (§8), плейлисты и их шаринг,
+`Create/Update/Delete` (inbox обрабатывает только Follow/Undo), аудитории now_playing
+и `Delete(Listen)` (§6), подписанный доступ к аудио (§6), fed-клиент в mbcore и экран
+«Друзья»; тесты на реальный Funkwhale/Mastodon.
 
 
 1. **Идентичность**: `@user@host`; WebFinger; NodeInfo 2.1.

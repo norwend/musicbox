@@ -82,10 +82,13 @@ STL-объекты и исключения — только POD-типы и C-с
 /* mb.plugin.cppm (SDK, поставляется ядром) — текущая версия */
 export module mb.plugin;
 
-export inline constexpr int mb_plugin_abi = 1;
+export inline constexpr int mb_plugin_abi = 3;
 
 export struct MbCtxV1 {
     void* user_data;
+    /* Сеть для аддона: GET с таймаутами/редиректами; тело/ошибка — malloc, освобождает аддон. */
+    int  (*httpGet)(MbCtxV1*, const char* url, const char* user_agent,
+                    char** body, size_t* body_len, int* status, char** err);
     void (*log)(MbCtxV1*, int level, const char* msg);    /* 0=info 1=warn 2=error */
     int  (*jsonEmit)(MbCtxV1*, const char* json);         /* событие в mb.events */
     const char* (*getParam)(MbCtxV1*, const char* key);   /* параметр job (nullptr если нет) */
@@ -94,12 +97,17 @@ export struct MbCtxV1 {
 export struct MbPluginV1 {
     const char* (*manifestJson)(void);                    /* манифест §3 */
     int  (*init)(MbCtxV1* ctx);                           /* 0 = ok */
-    int  (*configure)(MbCtxV1* ctx, const char* json);    /* конфиг из БД */
+    int  (*configure)(MbCtxV1* ctx, const char* json);    /* конфиг из БД (config_json) */
     void (*shutdown)(MbCtxV1* ctx);
     /* операции по capabilities — таблица колбэков: */
     struct {
-        int (*metadataSearch)(MbCtxV1*, const char* query_json, char** out_json);
-        int (*importSubmit)(MbCtxV1*, const char* params_json, char** out_json);
+        int (*metadataSearch)(MbCtxV1*, const char* query_json, char** out_json, char** err);
+        int (*metadataFetch)(MbCtxV1*, const char* mbids_json, char** out_json, char** err);
+        int (*importSubmit)(MbCtxV1*, const char* params_json, const char* staging_dir,
+                            char** job_json, char** err);
+        int (*scrobble)(MbCtxV1*, const char* event_json, char** err);
+        int (*recommend)(MbCtxV1*, const char* query_json, char** cards_json, char** err);
+        int (*notify)(MbCtxV1*, const char* event_json, char** err);
     } ops;
 };
 
@@ -123,10 +131,11 @@ export {
 |---|---|
 | `httpGet` (в `MbCtxV1`) | реализовано: ядро выполняет GET через `mb.net` (таймауты, редиректы); используется examples/fixtures |
 | `metadataSearch` | реализовано: `POST /providers/{id}/search` |
-| `metadataFetch` | ABI готов; ядро пока не вызывает (появится с обогащением по MBID) |
+| `metadataFetch` | реализовано: ядро вызывает для обложек (`kind:cover`) и текстов (`kind:lyrics`) |
 | `importSubmit` + `staging_dir` | реализовано: `POST /import` + staging-пайплайн |
 | `scrobble`, `recommend` | реализовано: `/tracks/{id}/scrobble`, `/recommendations` (last.fm-аддон) |
 | `notify` | реализовано: ядро рассылает события bridge-аддонам (Listen → `bridge.telegram`) |
+| `configure`/config_json | реализовано: конфиг провайдера хранится в БД (`plugins.config_json`), применяется через `configure()`; `GET/PATCH /api/v1/providers/{id}/config` |
 
 **Язык реализации аддона — свободный.** C-линковка нужна только у точки входа (иначе `dlsym`
 не найдёт символ); *внутри* аддон — обычный C++23 с модулями: `import mb.plugin;` и

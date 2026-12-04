@@ -26,18 +26,23 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 - **Фаза 1** ✅ — сервер: модули `mb.core/db/library/http`, скан TagLib, SQLite, REST,
   Range-стриминг (бит-в-бит, sha256 в E2E), ETag/If-Range, upload; `mbcore` (API/очередь/транспорт)
   + C-API; SwiftUI-каркас (библиотека/альбом/плеер, буферизация 15 с, обложки AsyncImage).
-  Не сделано из фазы 1: cue-разделение FLAC, транскодинг (ALAC/AAC), WS-события, прогон iOS в CI.
+  Не сделано из фазы 1: cue-разделение FLAC, транскодинг (ALAC/AAC), WS-события,
+  Now Playing (локскрин/фон) в iOS, офлайн-менеджер в mbcore, UI-переключатель
+  сортировки, прогон iOS в CI.
 - **Фаза 2** ✅ по инфраструктуре и аддонам — SDK (ABI v3), реестр (dlopen/enable/persist),
   задачи (SQLite write-through), staging-импорт, паки, discovery (`/providers`);
   аддоны: `musicbrainz`, `coverart` (CAA), `lrclib`, `lastfm` (scrobble+recommend),
   `urlimport` (прямые ссылки → staging), `bridge.telegram`. Ядро — generic-конвейеры.
-  Отложено: Bandcamp-скрейпер, Telegram MTProto-импорт, bridge.xmpp.
+  Отложено: Bandcamp-скрейпер, Telegram MTProto-импорт, bridge.xmpp, AcoustID/fingerprint,
+  авто-применение тегов (merge/needs_enrich), watch-папка (inotify), офлайн-политика.
+  **Критерий приёмки фазы 2 («новый аддон в телефоне без обновления») не выполнен:** нет
+  WS-шины (`/ws`, `providers.changed`) и клиентского discovery-UI.
 - **Фаза 3** ✅ ядро федерации — WebFinger/Actor/NodeInfo 2.1, RSA-2048, HTTP Signatures,
   inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
   доставки с бэкоффом, троттлинг Listen; E2E двух инстансов. Не сделано: fed-клиент в `mbcore`,
   экран «Друзья», подписанный доступ к аудио (сейчас аудио закрыто токеном).
 - **Фаза 4** ✅ частично — last.fm-аддон (scrobble с md5-подписью, рекомендации) и
-  `bridge.telegram`; не сделано: экран «Для тебя», bridge.xmpp.
+  `bridge.telegram`; не сделано: экран «Для тебя» и цепочка recommend→импорт, bridge.xmpp.
 - **Фазы 5–7** — не начаты: шейдеры/CustomEngine, хабы+DSL+Android, Funkwhale-интероп.
 
 **Остаток по приоритетам:** cue/транскодинг и WS (фаза 1), Bandcamp/Telegram-скрейперы
