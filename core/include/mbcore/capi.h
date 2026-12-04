@@ -33,6 +33,20 @@ int mbcoreArtists(MbcoreClient* client, char** out_json, char** out_err);
 int mbcoreSearch(MbcoreClient* client, const char* query, char** out_json, char** out_err);
 int mbcoreStreamUrl(MbcoreClient* client, int64_t track_id, char** out_url, char** out_err);
 
+/* ---- Офлайн-менеджер ----
+ * OfflineManager создаётся на лету в каталоге dir (квота — MBCORE_OFFLINE_DEFAULT_QUOTA_BYTES).
+ * Возвращают JSON (освобождается mbFree()): download — объект трека, list/remove —
+ * {"items":[...]}. При ошибке возвращают NULL и пишут текст ошибки в *out_err.
+ */
+#define MBCORE_OFFLINE_DEFAULT_QUOTA_BYTES (2LL * 1024 * 1024 * 1024) /* 2 GiB */
+
+char* mbcoreOfflineDownload(MbcoreClient* client, const char* track_id, const char* title,
+                            const char* artist, const char* album, const char* stream_url,
+                            const char* dir, char** out_err);
+char* mbcoreOfflineList(MbcoreClient* client, const char* dir, char** out_err);
+char* mbcoreOfflineRemove(MbcoreClient* client, const char* dir, const char* track_id,
+                          char** out_err);
+
 void mbFree(char* ptr);
 const char* mbcoreVersion(void);
 

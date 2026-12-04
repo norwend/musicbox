@@ -18,6 +18,7 @@ add_library(mbcore STATIC
   src/http.cpp
   src/http_posix.cpp
   src/library.cpp
+  src/offline.cpp
   src/queue.cpp
 )
 target_include_directories(mbcore PUBLIC include "${NLOHMANN_INCLUDE_DIR}")
@@ -26,6 +27,10 @@ enable_testing()
 add_executable(mbcore-tests tests/test_main.cpp tests/fake_http.hpp)
 target_link_libraries(mbcore-tests PRIVATE mbcore)
 add_test(NAME mbcore-tests COMMAND mbcore-tests)
+
+add_executable(mbcore-offline-tests tests/test_offline.cpp tests/fake_http.hpp)
+target_link_libraries(mbcore-offline-tests PRIVATE mbcore)
+add_test(NAME mbcore-offline-tests COMMAND mbcore-offline-tests)
 
 add_executable(mbcore-integration tests/integration.cpp)
 target_link_libraries(mbcore-integration PRIVATE mbcore)

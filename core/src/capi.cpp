@@ -2,11 +2,13 @@
 
 #include "mbcore/api.hpp"
 #include "mbcore/http_posix.hpp"
+#include "mbcore/offline.hpp"
 
 #include <nlohmann/json.hpp>
 
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 
 namespace {
@@ -71,6 +73,45 @@ json tracksJson(const std::vector<MBCore::Track>& tracks) {
 int finishError(const MBCore::ApiError& error, char** out_err) {
     if (out_err) *out_err = dupString(error.message);
     return error.status == 0 ? MBCORE_ERR_TRANSPORT : MBCORE_ERR_HTTP;
+}
+
+// Офлайн-функции возвращают JSON напрямую (NULL + out_err при ошибке).
+char* finishJsonOrError(const json& value, char** out_err) {
+    char* result = dupString(value.dump());
+    if (!result && out_err) *out_err = dupString("out of memory");
+    return result;
+}
+
+char* finishOfflineError(const MBCore::ApiError& error, char** out_err) {
+    if (out_err) *out_err = dupString(error.message);
+    return nullptr;
+}
+
+json offlineTrackJson(const MBCore::OfflineTrack& track) {
+    return json{
+        {"track_id", track.track_id},
+        {"title", track.title},
+        {"artist", track.artist},
+        {"album", track.album},
+        {"path", track.path},
+        {"total_bytes", track.total_bytes},
+        {"downloaded_bytes", track.downloaded_bytes},
+        {"etag", track.etag},
+        {"state", track.state},
+    };
+}
+
+json offlineTracksJson(const std::vector<MBCore::OfflineTrack>& tracks) {
+    json items = json::array();
+    for (const auto& track : tracks) items.push_back(offlineTrackJson(track));
+    return json{{"items", items}};
+}
+
+// OfflineManager живёт только внутри вызова; http-клиент клиента не владеется менеджером.
+MBCore::OfflineManager makeOfflineManager(ClientImpl* impl, const std::string& dir) {
+    std::shared_ptr<MBCore::HttpClient> http(&impl->http, [](MBCore::HttpClient*) {});
+    return MBCore::OfflineManager(std::move(http), dir,
+                                  MBCORE_OFFLINE_DEFAULT_QUOTA_BYTES);
 }
 
 int finishJson(const json& value, char** out_json, char** out_err) {
@@ -160,8 +201,52 @@ int mbcoreStreamUrl(MbcoreClient* client, int64_t track_id, char** out_url, char
     return MBCORE_OK;
 }
 
+char* mbcoreOfflineDownload(MbcoreClient* client, const char* track_id, const char* title,
+                            const char* artist, const char* album, const char* stream_url,
+                            const char* dir, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !track_id || !title || !artist || !album || !stream_url || !dir) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto manager = makeOfflineManager(impl, dir);
+    auto result = manager.download(track_id, title, artist, album, stream_url);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(offlineTrackJson(*result), out_err);
+}
+
+char* mbcoreOfflineList(MbcoreClient* client, const char* dir, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !dir) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto manager = makeOfflineManager(impl, dir);
+    auto result = manager.list();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(offlineTracksJson(*result), out_err);
+}
+
+char* mbcoreOfflineRemove(MbcoreClient* client, const char* dir, const char* track_id,
+                          char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !dir || !track_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto manager = makeOfflineManager(impl, dir);
+    auto removed = manager.remove(track_id);
+    if (!removed) return finishOfflineError(removed.error(), out_err);
+    auto remaining = manager.list();
+    if (!remaining) return finishOfflineError(remaining.error(), out_err);
+    return finishJsonOrError(offlineTracksJson(*remaining), out_err);
+}
+
 void mbFree(char* ptr) { std::free(ptr); }
 
-const char* mbcoreVersion(void) { return "0.1.0"; }
+const char* mbcoreVersion(void) { return "0.2.0"; }
 
 }  // extern "C"
