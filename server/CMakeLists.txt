@@ -29,6 +29,7 @@ target_sources(mb_modules
     BASE_DIRS src plugins/sdk
     FILES
       src/mb.core.cppm
+      src/mb.events.cppm
       src/mb.db.cppm
       src/mb.library.cppm
       src/mb.http.cppm
@@ -73,3 +74,6 @@ target_link_libraries(mb-sign-helper PRIVATE mb_modules OpenSSL::Crypto)
 add_executable(mb-cue-tests tests/test_cue.cpp)
 target_link_libraries(mb-cue-tests PRIVATE mb_modules)
 add_test(NAME mb-cue-tests COMMAND mb-cue-tests)
+
+add_executable(mb-ws-probe tests/ws_probe.cpp)
+target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)

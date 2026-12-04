@@ -256,7 +256,11 @@ POST  /api/v1/providers/{id}/search  {"query": "..."} ← проксирован
 POST  /api/v1/import {source, params}          ← params соответствуют formSchema
 GET  /api/v1/packs                            ← манифесты клиентских паков (после авторизации)
 POST /api/v1/packs/{id}/activate
-WS: providers.changed, pack.updated
+GET /ws?token=...       ← WebSocket-шина событий (live, один поток на сессию):
+  {"type":"providers","data":{id, enabled, status, capabilities}}  ← загрузка аддона, enable/disable
+  {"type":"job","data":{id, kind, status, progress, error?}}       ← create/running/done/failed
+  {"type":"provider.event","data":<jsonEmit аддона>}               ← события аддонов в реальном времени
+  {"type":"listen","data":<ActivityPub Listen>}
 ```
 
 **Реализовано (инкремент 4):** реестр `mb.plugins` — dlopen `plugins/*.so`, разбор манифеста,
@@ -268,6 +272,13 @@ SQLite и вызовом `init`/`shutdown`), `POST /providers/{id}/search` — �
 (`mb.jobs`), асинхронно вызывает `importSubmit` аддона; `GET /jobs/{id}` и `GET /jobs` —
 статус/результат (progress, log, result). Персистентность задач и WS-события — следующие
 инкременты; скачивание файлов в staging и `GET /packs` — дальше.
+
+**Реализовано (WS-шина):** `GET /ws` — WebSocket-шина событий `mb.events` (токен в
+`?token=`): `job` (create/running/done/failed + рестарт-пометка), `providers` (загрузка
+аддона, enable/disable), `provider.event` (вызовы `jsonEmit` аддонов) и `listen`
+(ActivityPub Listen). Сообщение — `{"type":"...","data":<json>}`; сессия держит очередь
+в одном потоке и шлёт события клиенту. E2E-проба `mb-ws-probe` проверяет доставку
+job-события через import.
 
 **Реализовано (инкремент 7):** staging-пайплайн — сервер подставляет `staging_dir` в params
 `POST /import`; аддон скачивает/копирует туда файлы; после `importSubmit` сервер сканирует

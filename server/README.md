@@ -45,6 +45,7 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | Метод | Путь | Описание |
 |---|---|---|
 | GET | `/api/v1/healthz` | живость (без авторизации) |
+| GET | `/ws` | WebSocket-шина событий: job/providers/provider.event/listen; токен через `?token=` |
 | GET | `/api/v1/library/albums?sort=year|artist|title|added` | альбомы |
 | GET | `/api/v1/library/albums/{id}` | альбом с треками |
 | GET | `/api/v1/library/artists` | исполнители |

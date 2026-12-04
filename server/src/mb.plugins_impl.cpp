@@ -10,6 +10,7 @@ import std;
 import mb.plugin;
 import mb.net;
 import mb.db;
+import mb.events;
 
 namespace {
 
@@ -21,6 +22,37 @@ char* copyString(std::string_view value) {
         p[value.size()] = '\0';
     }
     return p;
+}
+
+// Экранирование кавычек для JSON-строки (id/status/capabilities — ASCII).
+std::string escapeJson(std::string_view value) {
+    std::string out;
+    out.reserve(value.size());
+    for (const char c : value) {
+        if (c == '"') out += "\\\"";
+        else out.push_back(c);
+    }
+    return out;
+}
+
+// Ручной JSON события providers: {"id","enabled","status","capabilities":[...]}.
+void publishProviders(const std::string& id, bool enabled, const std::string& status,
+                      const std::vector<std::string>& capabilities) {
+    std::string json = "{\"id\":\"";
+    json += escapeJson(id);
+    json += "\",\"enabled\":";
+    json += enabled ? "true" : "false";
+    json += ",\"status\":\"";
+    json += escapeJson(status);
+    json += "\",\"capabilities\":[";
+    for (std::size_t i = 0; i < capabilities.size(); ++i) {
+        if (i > 0) json += ',';
+        json += '"';
+        json += escapeJson(capabilities[i]);
+        json += '"';
+    }
+    json += "]}";
+    Mb::EventBus::instance().publish("providers", json);
 }
 
 }  // namespace
@@ -93,7 +125,10 @@ struct Mb::PluginHost::Impl {
             std::cerr << "[plugin:" << (level >= 2 ? "error" : level == 1 ? "warn" : "info") << "] "
                       << msg << '\n';
         };
-        plugin->ctx.jsonEmit = [](MbCtxV1*, const char*) { return 0; };
+        plugin->ctx.jsonEmit = [](MbCtxV1*, const char* json) {
+            Mb::EventBus::instance().publish("provider.event", json ? json : "null");
+            return 0;
+        };
         plugin->ctx.httpGet = [](MbCtxV1*, const char* url, const char* user_agent,
                                  char** body, size_t* body_len, int* status, char** err) -> int {
             try {
@@ -136,7 +171,10 @@ struct Mb::PluginHost::Impl {
             plugin->info.status = "disabled";
         }
         std::cerr << "[plugins] Loaded " << plugin->info.id << " (" << plugin->info.status << ")\n";
+        Loaded* registered = plugin.get();
         plugins.push_back(std::move(plugin));
+        publishProviders(registered->info.id, registered->info.enabled, registered->info.status,
+                         registered->info.capabilities);
     }
 
     Loaded* find(const std::string& id) {
@@ -284,6 +322,7 @@ bool Mb::PluginHost::setEnabled(const std::string& id, bool enabled) {
     }
     p->info.enabled = enabled;
     impl_->database.setPluginEnabled(id, enabled);
+    publishProviders(p->info.id, p->info.enabled, p->info.status, p->info.capabilities);
     return true;
 }
 

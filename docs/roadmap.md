@@ -35,8 +35,9 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `urlimport` (прямые ссылки → staging), `bridge.telegram`. Ядро — generic-конвейеры.
   Отложено: Bandcamp-скрейпер, Telegram MTProto-импорт, bridge.xmpp, AcoustID/fingerprint,
   авто-применение тегов (merge/needs_enrich), watch-папка (inotify), офлайн-политика.
-  **Критерий приёмки фазы 2 («новый аддон в телефоне без обновления») не выполнен:** нет
-  WS-шины (`/ws`, `providers.changed`) и клиентского discovery-UI.
+  **Критерий приёмки фазы 2 («новый аддон в телефоне без обновления») закрыт серверной
+  частью:** WS-шина `/ws` (`job`/`providers`/`provider.event`/`listen`); остаётся
+  клиентский discovery-UI (подписка iOS на live-события).
 - **Фаза 3** ✅ ядро федерации — WebFinger/Actor/NodeInfo 2.1, RSA-2048, HTTP Signatures,
   inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
   доставки с бэкоффом, троттлинг Listen; E2E двух инстансов. Не сделано: fed-клиент в `mbcore`,
@@ -73,6 +74,16 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ### Журнал инкрементов
 
+- **WS-шина событий (инкремент, фаза 2):** модуль `mb.events` — потокобезопасный синглтон
+  с подпиской/публикацией JSON-сообщений (`{"type","data"}`); `GET /ws` (WebSocket,
+  токен через `?token=`) отдаёт live-события: `job` (create/running/done/failed,
+  рестарт-пометка interrupted), `providers` (загрузка аддона, enable/disable),
+  `provider.event` (`jsonEmit` аддонов через ABI) и `listen` (ActivityPub Listen).
+  Сессия WS в одном потоке: подписка кладёт сообщения в очередь, цикл пишет клиенту
+  и опрашивает входящие с таймаутом. E2E-проба `mb-ws-probe`
+  ([scripts/e2e-plugins.sh](../scripts/e2e-plugins.sh)): import → job-событие по WS.
+  Критерий фазы 2 («новый аддон в телефоне без обновления») закрыт серверной частью —
+  остаётся клиентский discovery-UI (подписка iOS на `/ws`).
 - **Модульность: конфиги провайдеров вынесены из ядра в аддоны (config_json в БД + configure),
   ядро знает только capability-имена:** из `Config` и CLI удалены
   `--musicbrainz-url/--coverart-url/--lrclib-url/--lastfm-*/--telegram-*`; конвейеры ядра

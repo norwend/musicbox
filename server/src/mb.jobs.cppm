@@ -7,6 +7,7 @@ export module mb.jobs;
 
 export import std;
 import mb.db;
+import mb.events;
 
 export namespace Mb {
 
@@ -53,7 +54,13 @@ public:
             const auto id = job.id;
             jobs_.emplace(id, std::move(job));
         }
-        for (const auto& [id, job] : jobs_) persist(id, job);
+        for (const auto& [id, job] : jobs_) {
+            persist(id, job);
+            // Рестарт-пометка interrupted публикуется в шину, как обычный fail.
+            if (job.status == "failed" && job.error == "interrupted by restart") {
+                EventBus::instance().publish("job", jobEvent(job));
+            }
+        }
     }
 
     std::string create(const std::string& kind) {
@@ -64,33 +71,37 @@ public:
         job.kind = kind;
         jobs_.emplace(id, job);
         persist(id, job);
+        EventBus::instance().publish("job", jobEvent(job));
         return id;
     }
 
     void markRunning(const std::string& id, int progress = 10) {
-        update(id, [&](Job& job) {
+        const auto updated = update(id, [&](Job& job) {
             job.status = "running";
             job.progress = progress;
         });
+        if (updated) EventBus::instance().publish("job", jobEvent(*updated));
     }
 
     void appendLog(const std::string& id, std::string line) {
-        update(id, [&](Job& job) { job.log.push_back(std::move(line)); });
+        (void)update(id, [&](Job& job) { job.log.push_back(std::move(line)); });
     }
 
     void finish(const std::string& id, std::string result_json) {
-        update(id, [&](Job& job) {
+        const auto updated = update(id, [&](Job& job) {
             job.status = "done";
             job.progress = 100;
             job.result_json = std::move(result_json);
         });
+        if (updated) EventBus::instance().publish("job", jobEvent(*updated));
     }
 
     void fail(const std::string& id, std::string error) {
-        update(id, [&](Job& job) {
+        const auto updated = update(id, [&](Job& job) {
             job.status = "failed";
             job.error = std::move(error);
         });
+        if (updated) EventBus::instance().publish("job", jobEvent(*updated));
     }
 
     [[nodiscard]] std::optional<Job> get(const std::string& id) const {
@@ -110,12 +121,43 @@ public:
 
 private:
     template <class F>
-    void update(const std::string& id, F&& apply) {
+    std::optional<Job> update(const std::string& id, F&& apply) {
         std::lock_guard lock(mu_);
         const auto it = jobs_.find(id);
-        if (it == jobs_.end()) return;
+        if (it == jobs_.end()) return std::nullopt;
         apply(it->second);
         persist(id, it->second);
+        return it->second;
+    }
+
+    // Экранирование кавычек для JSON-строки (достаточно для error/id/kind).
+    static std::string escapeJson(std::string_view value) {
+        std::string out;
+        out.reserve(value.size());
+        for (const char c : value) {
+            if (c == '"') out += "\\\"";
+            else out.push_back(c);
+        }
+        return out;
+    }
+
+    // Ручной JSON-событие задачи: {"id","kind","status","progress","error"?}.
+    static std::string jobEvent(const Job& job) {
+        std::string json = "{\"id\":\"";
+        json += escapeJson(job.id);
+        json += "\",\"kind\":\"";
+        json += escapeJson(job.kind);
+        json += "\",\"status\":\"";
+        json += escapeJson(job.status);
+        json += "\",\"progress\":";
+        json += std::to_string(job.progress);
+        if (!job.error.empty()) {
+            json += ",\"error\":\"";
+            json += escapeJson(job.error);
+            json.push_back('"');
+        }
+        json.push_back('}');
+        return json;
     }
 
     void persist(const std::string& id, const Job& job) {

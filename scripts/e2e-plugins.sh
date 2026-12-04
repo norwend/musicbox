@@ -47,6 +47,7 @@ STUB_PID=$!
 SERVER_PID=""
 PEER_A_PID=""
 PEER_B_PID=""
+WS_PID=""
 start() {
     ./build/server/musicbox-server --library tests/fixtures/music --data "$DATA" \
         --plugins build/plugins --port "$PORT" --packs build/packs \
@@ -76,6 +77,11 @@ stop() {
     done
     PEER_A_PID=""
     PEER_B_PID=""
+    if [ -n "$WS_PID" ]; then
+        kill "$WS_PID" 2>/dev/null || true
+        wait "$WS_PID" 2>/dev/null || true
+        WS_PID=""
+    fi
 }
 trap stop EXIT
 
@@ -105,6 +111,21 @@ case "$PROVIDERS" in
     *'"org.musicbox.example.mock"'*) ;;
     *) echo "FAIL: mock addon not registered"; exit 1 ;;
 esac
+
+echo "== ws-шина"
+./build/server/mb-ws-probe "$PORT" musicbox-dev '"type":"job"' 10 > build/ws-probe.log 2>&1 &
+WS_PID=$!
+sleep 0.5
+# триггер события: job через import. Mock включаем заранее (defaultEnabled=false,
+# иначе import отвергается 409 до создания задачи); в поздней секции "== enable"
+# тот же PATCH идемпотентно повторяется.
+curl -s -o /dev/null -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"enabled":true}' "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.example.mock"
+curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' -d '{"source":"org.musicbox.example.mock","params":{"url":"https://example.invalid/ws"}}' "http://127.0.0.1:$PORT/api/v1/import" >/dev/null
+for _ in $(seq 1 50); do grep -q 'WS MATCH' build/ws-probe.log 2>/dev/null && break; sleep 0.2; done
+grep -q 'WS MATCH' build/ws-probe.log || { echo "FAIL: ws-шина не доставила событие"; tail -5 build/ws-probe.log; exit 1; }
+kill $WS_PID 2>/dev/null || true
+WS_PID=""
 
 # Конфиги провайдеров живут в аддонах: выставляем их через PATCH config
 # (defaultEnabled-аддоны уже инициализированы — PATCH перевызывает configure).

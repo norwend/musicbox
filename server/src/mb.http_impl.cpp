@@ -9,6 +9,7 @@ module;
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
+#include <boost/beast/websocket.hpp>
 #include <nlohmann/json.hpp>
 
 module mb.http;
@@ -22,6 +23,7 @@ import mb.jobs;
 import mb.federation;
 import mb.delivery;
 import mb.net;
+import mb.events;
 
 namespace {
 
@@ -1155,6 +1157,9 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         activity["object"] = body->contains("object") ? (*body)["object"] : json::object();
         const std::string payload = activity.dump();
         database.saveActivity(id, type, actor_url, payload, "out", object_key);
+        if (type == "Listen") {
+            Mb::EventBus::instance().publish("listen", activity.dump());
+        }
         Mb::enqueueToFollowers(database, payload);
         if (type == "Listen") {
             json bridge_event;
@@ -1476,6 +1481,78 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     sendError(sock, req, http::status::not_found, "unknown endpoint");
 }
 
+// Сессия WS-шины: все операции с сокетом — только из этого потока (io.run_for()).
+// Подписка на шину лишь кладёт сообщения в очередь; цикл раз в ~500 мс выгружает
+// очередь и пишет клиенту, сообщения клиента игнорируем, close/ошибка → выход.
+//
+// NB: beast-дедлайны (tcp_stream::expires_after и idle_timeout) на таймауте
+// ЗАКРЫВАЮТ сокет, а синхронные чтения их вовсе не видят (basic_stream::read_some
+// зовёт read_some сырого сокета), поэтому опрос построен на перманентном
+// async_read + io_context::run_for(500мс): он обрабатывает обработчики и
+// возвращается по таймауту, не трогая висящий read.
+void handleWebSocketSession(tcp::socket sock, const http::request<http::string_body>& req) {
+    asio::io_context io;  // свой контекст сессии: все ws-обработчики — в этом потоке
+    beast::websocket::stream<tcp::socket> ws{io};
+    ws.next_layer().assign(asio::ip::tcp::v4(), sock.release());
+
+    beast::error_code ec;
+    ws.accept(req, ec);
+    if (ec) return;
+    ws.binary(false);
+    ws.auto_fragment(false);
+    ws.text(true);
+
+    std::deque<std::string> queue;
+    std::mutex queue_mu;
+    const std::uint64_t sub_id = Mb::EventBus::instance().subscribe(
+        [&queue, &queue_mu](std::string_view json) {
+            std::lock_guard lock(queue_mu);
+            queue.emplace_back(json);
+        });
+
+    beast::flat_buffer buffer;
+    bool closed = false;
+    bool writing = false;
+    // Перманентное чтение: данные клиента выбрасываем, close/ошибка → флаг.
+    std::function<void()> arm_read = [&]() {
+        ws.async_read(buffer, [&](beast::error_code read_ec, std::size_t) {
+            if (read_ec) {
+                closed = true;
+                return;
+            }
+            buffer.consume(buffer.size());
+            arm_read();
+        });
+    };
+    arm_read();
+
+    // Цепочка записи: по одному сообщению из очереди; буфер живёт в shared_ptr
+    // до завершения async_write.
+    std::function<void()> pump = [&]() {
+        if (writing || closed) return;
+        std::lock_guard lock(queue_mu);
+        if (queue.empty()) return;
+        auto message = std::make_shared<std::string>(std::move(queue.front()));
+        queue.pop_front();
+        writing = true;
+        ws.async_write(asio::buffer(*message),
+                       [&, message](beast::error_code write_ec, std::size_t) {
+                           writing = false;
+                           if (write_ec) {
+                               closed = true;
+                               return;
+                           }
+                           pump();
+                       });
+    };
+
+    while (!closed) {
+        pump();
+        io.run_for(std::chrono::milliseconds(500));  // опрос очереди и чтения
+    }
+    Mb::EventBus::instance().unsubscribe(sub_id);
+}
+
 void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
                        Mb::PluginHost& plugins, Mb::JobStore& jobs) {
     beast::error_code ec;
@@ -1485,6 +1562,23 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
     http::read(sock, buffer, parser, ec);
     if (ec) return;
     const auto req = parser.release();
+
+    // WebSocket-шина событий: GET /ws, токен в query (?token=...).
+    if (beast::websocket::is_upgrade(req)) {
+        const Route ws_route = parseTarget(req.target());
+        if (ws_route.segments.size() != 1 || ws_route.segments[0] != "ws") {
+            return sendError(sock, req, http::status::not_found, "unknown endpoint");
+        }
+        if (cfg.auth_required) {
+            const auto token = queryParam(ws_route.query, "token");
+            if (!token || *token != cfg.token) {
+                return sendError(sock, req, http::status::unauthorized, "bad ws token");
+            }
+        }
+        handleWebSocketSession(std::move(sock), req);
+        return;
+    }
+
     try {
         routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins, jobs);
     } catch (const std::exception& e) {
