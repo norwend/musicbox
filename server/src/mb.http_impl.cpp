@@ -22,6 +22,7 @@ import mb.jobs;
 import mb.enrich;
 import mb.lyrics;
 import mb.federation;
+import mb.delivery;
 import mb.net;
 
 namespace {
@@ -465,6 +466,9 @@ void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body
     if (database.hasActivity(id)) {
         return sendJson(sock, req, http::status::ok, makeObject({{"status", "duplicate"}}));
     }
+    if (database.isDomainBlocked(actor)) {
+        return sendError(sock, req, http::status::forbidden, "domain is blocked");
+    }
     database.saveActivity(id, type, actor, req.body(), "in");
 
     if (type == "Follow") {
@@ -485,14 +489,9 @@ void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body
             const std::string payload = accept.dump();
             database.saveActivity(accept["id"].get<std::string>(), "Accept",
                                   accept["actor"].get<std::string>(), payload, "out");
-            std::thread([identity, key_id, inbox = actor_inbox, payload]() {
-                for (int attempt = 0; attempt < 3; ++attempt) {
-                    std::string error;
-                    if (Mb::deliverActivity(identity, key_id, inbox, payload, &error)) return;
-                    std::cerr << "[federation] Accept delivery attempt " << attempt + 1
-                              << " failed: " << error << '\n';
-                }
-            }).detach();
+            (void)identity;
+            (void)key_id;
+            database.enqueueDelivery(actor_inbox, payload);
         }
     } else if (type == "Undo") {
         database.removeFollower(actor);
@@ -780,6 +779,51 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
         return sendJson(sock, req, http::status::ok, providerJson(*info));
     }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "followers" &&
+        req.method() == http::verb::get) {
+        json items = json::array();
+        for (const auto& row : database.followerRows()) {
+            items.push_back(makeObject({{"actor", row.actor},
+                                        {"inbox", row.inbox},
+                                        {"approved", row.approved}}));
+        }
+        return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "followers" &&
+        req.method() == http::verb::patch) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!body->contains("actor") || !(*body)["actor"].is_string() ||
+            !body->contains("approved") || !(*body)["approved"].is_boolean()) {
+            return sendError(sock, req, http::status::bad_request, "actor and approved are required");
+        }
+        database.setFollowerApproved((*body)["actor"].get<std::string>(),
+                                     (*body)["approved"].get<bool>());
+        return sendJson(sock, req, http::status::ok, makeObject({{"status", "updated"}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "queue" &&
+        req.method() == http::verb::get) {
+        json items = json::array();
+        for (const auto& line : database.queueSummary()) items.push_back(line);
+        return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "blocked" &&
+        req.method() == http::verb::get) {
+        json items = json::array();
+        for (const auto& domain : database.blockedDomains()) items.push_back(domain);
+        return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "blocked" &&
+        req.method() == http::verb::post) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!body->contains("domain") || !(*body)["domain"].is_string()) {
+            return sendError(sock, req, http::status::bad_request, "domain is required");
+        }
+        database.blockDomain((*body)["domain"].get<std::string>());
+        return sendJson(sock, req, http::status::accepted, makeObject({{"status", "blocked"}}));
+    }
+
     if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "publish" &&
         req.method() == http::verb::post) {
         const auto body = parseBody(sock, req);
@@ -793,6 +837,19 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         }
         const std::string actor_url =
             cfg.public_url + "/federation/actors/" + cfg.actor_name;
+        const std::string object_key =
+            body->contains("object") && (*body)["object"].is_object() &&
+                    (*body)["object"].contains("id")
+                ? (*body)["object"]["id"].get<std::string>()
+                : ((*body)["object"].is_string() ? (*body)["object"].get<std::string>() : "");
+        if (type == "Listen" && !object_key.empty()) {
+            const auto last = database.lastListenAt(object_key);
+            const auto now_epoch = static_cast<std::int64_t>(std::time(nullptr));
+            if (last > 0 && now_epoch - last < 300) {
+                return sendError(sock, req, http::status::too_many_requests,
+                                 "listen throttled (1 per 5 min per track)");
+            }
+        }
         const std::string id = cfg.public_url + "/federation/activities/" +
                                std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
         json activity;
@@ -803,24 +860,8 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         activity["to"] = json::array({actor_url + "/followers"});
         activity["object"] = body->contains("object") ? (*body)["object"] : json::object();
         const std::string payload = activity.dump();
-        database.saveActivity(id, type, actor_url, payload, "out");
-
-        const auto inboxes = database.approvedFollowerInboxes();
-        if (!inboxes.empty()) {
-            const Mb::FederationIdentity identity{cfg.federation_private_key_pem,
-                                                  cfg.federation_public_key_pem};
-            const std::string key_id = actor_url + "#main-key";
-            std::thread([identity, key_id, inboxes, payload]() {
-                for (const auto& [follower, inbox] : inboxes) {
-                    for (int attempt = 0; attempt < 3; ++attempt) {
-                        std::string error;
-                        if (Mb::deliverActivity(identity, key_id, inbox, payload, &error)) break;
-                        std::cerr << "[federation] delivery to " << follower << " attempt "
-                                  << attempt + 1 << " failed: " << error << '\n';
-                    }
-                }
-            }).detach();
-        }
+        database.saveActivity(id, type, actor_url, payload, "out", object_key);
+        Mb::enqueueToFollowers(database, payload);
         return sendJson(sock, req, http::status::accepted, makeObject({{"id", id}, {"type", type}}));
     }
 

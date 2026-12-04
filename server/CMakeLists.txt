@@ -38,6 +38,7 @@ target_sources(mb_modules
       src/mb.enrich.cppm
       src/mb.lyrics.cppm
       src/mb.federation.cppm
+      src/mb.delivery.cppm
       plugins/sdk/mb.plugin.cppm
 )
 target_sources(mb_modules PRIVATE
@@ -47,6 +48,7 @@ target_sources(mb_modules PRIVATE
   src/mb.enrich_impl.cpp
   src/mb.lyrics_impl.cpp
   src/mb.federation_impl.cpp
+  src/mb.delivery_impl.cpp
 )
 target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS} OpenSSL::SSL OpenSSL::Crypto)
 target_include_directories(mb_modules PUBLIC

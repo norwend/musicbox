@@ -6,6 +6,7 @@ import mb.library;
 import mb.http;
 import mb.plugins;
 import mb.federation;
+import mb.delivery;
 import mb.jobs;
 
 int main(int argc, char** argv) {
@@ -19,14 +20,17 @@ int main(int argc, char** argv) {
         if (cfg.federation_enabled && cfg.public_url.empty() && !cfg.instance_host.empty()) {
             cfg.public_url = "https://" + cfg.instance_host;
         }
+        std::filesystem::create_directories(cfg.packs_dir);
+
+        Mb::Db database(cfg.data_dir / "musicbox.db");
         if (cfg.federation_enabled) {
             const auto identity = Mb::loadOrCreateIdentity(cfg.data_dir / "federation");
             cfg.federation_public_key_pem = identity.public_pem;
             cfg.federation_private_key_pem = identity.private_pem;
+            Mb::startDeliveryWorker(database, cfg);
+            std::println(std::cerr, "[info] federation: actor {}@{}",
+                         cfg.actor_name, cfg.instance_host);
         }
-        std::filesystem::create_directories(cfg.packs_dir);
-
-        Mb::Db database(cfg.data_dir / "musicbox.db");
         const Mb::ScanStats stats = Mb::scan(database, cfg.library_roots);
         std::println(std::cerr, "[info] scan: {} files, {} added, {} skipped, {} failed",
                      stats.files, stats.added, stats.skipped, stats.failed);

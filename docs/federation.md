@@ -115,8 +115,9 @@ NodeInfo 2.1, RSA-2048 идентичность (`data/federation/`), HTTP Signa
 Готовы также: `deliverActivity` с 3 ретраями, `Accept` на `Follow`, `Undo` (удаление
 подписчика), окно `Date` ±60 с, привязка подписи к `actor`, `outbox` (OrderedCollection),
 `POST /api/v1/federation/publish` для `Listen/Like` с доставкой одобренным подписчикам.
-Осталось: одобрение подписчиков (allowlist API), доставка в персистентной очереди с
-воркерами, Listen-троттлинг, блок-лист доменов, тесты на реальный Funkwhale/Mastodon.
+Готовы также: персистентная очередь доставки (воркер, бэкофф, 5 попыток), allowlist-API
+подписчиков, блок-лист доменов, троттлинг `Listen` (1/5 мин). Осталось: тесты на реальный
+Funkwhale/Mastodon, отображение «сейчас играет» в UI, строгий `Date`-дрейф на всех пирах.
 
 
 1. **Идентичность**: `@user@host`; WebFinger; NodeInfo 2.1.

@@ -68,6 +68,9 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | POST | `/federation/actors/{name}/inbox` | персональный inbox актора |
 | GET | `/federation/actors/{name}/outbox` | исходящие активности (OrderedCollection) |
 | POST | `/api/v1/federation/publish` | опубликовать `Listen`/`Like` (Bearer) с доставкой подписчикам |
+| GET/PATCH | `/api/v1/federation/followers` | список подписчиков и одобрение (allowlist) |
+| GET | `/api/v1/federation/queue` | состояние очереди доставки (диагностика) |
+| GET/POST | `/api/v1/federation/blocked` | блок-лист доменов |
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.

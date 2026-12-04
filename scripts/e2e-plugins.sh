@@ -141,13 +141,36 @@ case "$FOLLOWERS" in
     *) echo "$FOLLOWERS"; echo "FAIL: follower not stored"; exit 1 ;;
 esac
 
+echo "== federation: allowlist + очередь доставки + блок-лист"
+FOLLOWERS_API=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/federation/followers")
+case "$FOLLOWERS_API" in *'"approved":false'*) ;;
+    *) echo "$FOLLOWERS_API"; echo "FAIL: follower should be pending"; exit 1 ;; esac
+APPROVE=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d "{\"actor\":\"$SELF_ACTOR\",\"approved\":true}" \
+    "http://127.0.0.1:$PORT/api/v1/federation/followers")
+[ "$APPROVE" = "200" ] || { echo "FAIL: approve follower (got $APPROVE)"; exit 1; }
+BLOCK=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"domain":"evil.example"}' "http://127.0.0.1:$PORT/api/v1/federation/blocked")
+[ "$BLOCK" = "202" ] || { echo "FAIL: block domain (got $BLOCK)"; exit 1; }
+BLOCKED_LIST=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/federation/blocked")
+case "$BLOCKED_LIST" in *'evil.example'*) ;;
+    *) echo "$BLOCKED_LIST"; echo "FAIL: blocked list"; exit 1 ;; esac
+
 echo "== federation: publish Listen + outbox + Undo"
 PUBLISHED=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
-    -d '{"type":"Listen","object":{"type":"Track","name":"Alpha"}}' \
+    -d '{"type":"Listen","object":{"type":"Track","id":"track-1","name":"Alpha"}}' \
     "http://127.0.0.1:$PORT/api/v1/federation/publish")
 echo "$PUBLISHED"
 case "$PUBLISHED" in *'"type":"Listen"'*) ;;
     *) echo "FAIL: publish Listen"; exit 1 ;; esac
+THROTTLED=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
+    -H 'Content-Type: application/json' \
+    -d '{"type":"Listen","object":{"type":"Track","id":"track-1","name":"Alpha"}}' \
+    "http://127.0.0.1:$PORT/api/v1/federation/publish")
+[ "$THROTTLED" = "429" ] || { echo "FAIL: Listen throttle should be 429, got $THROTTLED"; exit 1; }
+QUEUE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/federation/queue")
+case "$QUEUE" in *'federation/actors/me/inbox'*) ;;
+    *) echo "$QUEUE"; echo "FAIL: delivery queue has no entry"; exit 1 ;; esac
 OUTBOX=$(curl -s "http://127.0.0.1:$PORT/federation/actors/me/outbox")
 case "$OUTBOX" in *'"type":"Listen"'*) ;;
     *) echo "$OUTBOX"; echo "FAIL: Listen not in outbox"; exit 1 ;; esac

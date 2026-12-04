@@ -78,7 +78,19 @@ public:
                 actor TEXT NOT NULL,
                 payload TEXT NOT NULL,
                 direction TEXT NOT NULL DEFAULT 'in',
+                object_key TEXT NOT NULL DEFAULT '',
                 created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS deliveries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                inbox TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_at INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS blocked_domains (
+                domain TEXT PRIMARY KEY
             );
             CREATE TABLE IF NOT EXISTS followers (
                 actor TEXT PRIMARY KEY,
@@ -111,6 +123,7 @@ public:
         tryAlter("ALTER TABLE albums ADD COLUMN cover_path TEXT NOT NULL DEFAULT '';");
         tryAlter("ALTER TABLE followers ADD COLUMN inbox TEXT NOT NULL DEFAULT '';");
         tryAlter("ALTER TABLE activities ADD COLUMN direction TEXT NOT NULL DEFAULT 'in';");
+        tryAlter("ALTER TABLE activities ADD COLUMN object_key TEXT NOT NULL DEFAULT '';");
     }
 
     ~Db() { sqlite3_close(db_); }
@@ -299,17 +312,29 @@ public:
     }
 
     void saveActivity(const std::string& id, const std::string& type, const std::string& actor,
-                      const std::string& payload, const std::string& direction) {
+                      const std::string& payload, const std::string& direction,
+                      const std::string& object_key = "") {
         std::lock_guard lock(mu_);
         Stmt s(db_,
-               "INSERT OR IGNORE INTO activities(id, type, actor, payload, direction) "
-               "VALUES (?, ?, ?, ?, ?);");
+               "INSERT OR IGNORE INTO activities(id, type, actor, payload, direction, object_key) "
+               "VALUES (?, ?, ?, ?, ?, ?);");
         s.bindText(1, id);
         s.bindText(2, type);
         s.bindText(3, actor);
         s.bindText(4, payload);
         s.bindText(5, direction);
+        s.bindText(6, object_key);
         s.exec();
+    }
+
+    // Троттлинг Listen: время последней такой активности для object_key (epoch, 0 = нет).
+    std::int64_t lastListenAt(const std::string& object_key) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT COALESCE(MAX(CAST(strftime('%s', created) AS INTEGER)), 0) "
+                    "FROM activities WHERE type = 'Listen' AND object_key = ?;");
+        s.bindText(1, object_key);
+        if (!s.step()) return 0;
+        return s.colInt64(0);
     }
 
     std::vector<std::string> activityPayloads(const std::string& direction) {
@@ -318,6 +343,30 @@ public:
         Stmt s(db_, "SELECT payload FROM activities WHERE direction = ? ORDER BY created;");
         s.bindText(1, direction);
         while (s.step()) out.push_back(s.colText(0));
+        return out;
+    }
+
+    void setFollowerApproved(const std::string& actor, bool approved) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "UPDATE followers SET approved = ? WHERE actor = ?;");
+        s.bindInt64(1, approved ? 1 : 0);
+        s.bindText(2, actor);
+        s.exec();
+    }
+
+    struct FollowerRow {
+        std::string actor;
+        std::string inbox;
+        bool approved = false;
+    };
+
+    std::vector<FollowerRow> followerRows() {
+        std::lock_guard lock(mu_);
+        std::vector<FollowerRow> out;
+        Stmt s(db_, "SELECT actor, inbox, approved FROM followers ORDER BY actor;");
+        while (s.step()) {
+            out.push_back({s.colText(0), s.colText(1), s.colInt64(2) != 0});
+        }
         return out;
     }
 
@@ -351,7 +400,109 @@ public:
         std::lock_guard lock(mu_);
         std::vector<std::pair<std::string, std::string>> out;
         Stmt s(db_, "SELECT actor, inbox FROM followers WHERE approved = 1 AND inbox != '';");
-        while (s.step()) out.emplace_back(s.colText(0), s.colText(1));
+        while (s.step()) {
+            if (!isDomainBlockedLocked(s.colText(1))) out.emplace_back(s.colText(0), s.colText(1));
+        }
+        return out;
+    }
+
+    std::string hostOf(const std::string& url) {
+        const auto scheme = url.find("://");
+        std::string rest = scheme == std::string::npos ? url : url.substr(scheme + 3);
+        const auto stop = rest.find_first_of("/:?");
+        return stop == std::string::npos ? rest : rest.substr(0, stop);
+    }
+
+    // Без блокировки (вызывать под mu_).
+    bool isDomainBlockedLocked(const std::string& url) {
+        const std::string host = hostOf(url);
+        if (host.empty()) return false;
+        Stmt s(db_, "SELECT 1 FROM blocked_domains WHERE domain = ?;");
+        s.bindText(1, host);
+        return s.step();
+    }
+
+    bool isDomainBlocked(const std::string& url) {
+        std::lock_guard lock(mu_);
+        return isDomainBlockedLocked(url);
+    }
+
+    // ---- доставка (персистентная очередь) ----
+
+    void enqueueDelivery(const std::string& inbox, const std::string& payload, std::int64_t delay_seconds = 0) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO deliveries(inbox, payload, next_at) "
+                    "VALUES (?, ?, CAST(strftime('%s','now') AS INTEGER) + ?);");
+        s.bindText(1, inbox);
+        s.bindText(2, payload);
+        s.bindInt64(3, delay_seconds);
+        s.exec();
+    }
+
+    struct DeliveryRow {
+        std::int64_t id{};
+        std::string inbox;
+        std::string payload;
+        int attempts{};
+    };
+
+    std::optional<DeliveryRow> claimDelivery() {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT id, inbox, payload, attempts FROM deliveries "
+                    "WHERE next_at <= CAST(strftime('%s','now') AS INTEGER) "
+                    "AND attempts < 5 ORDER BY id LIMIT 1;");
+        if (!s.step()) return std::nullopt;
+        DeliveryRow row;
+        row.id = s.colInt64(0);
+        row.inbox = s.colText(1);
+        row.payload = s.colText(2);
+        row.attempts = static_cast<int>(s.colInt64(3));
+        return row;
+    }
+
+    void finishDelivery(std::int64_t id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "DELETE FROM deliveries WHERE id = ?;");
+        s.bindInt64(1, id);
+        s.exec();
+    }
+
+    void failDelivery(std::int64_t id, const std::string& error) {
+        std::lock_guard lock(mu_);
+        // Экспоненциальная пауза: 5, 15, 45, 135, 405 секунд.
+        Stmt s(db_, "UPDATE deliveries SET attempts = attempts + 1, last_error = ?, "
+                    "next_at = CAST(strftime('%s','now') AS INTEGER) + (5 * (1 << attempts)) "
+                    "WHERE id = ?;");
+        s.bindText(1, error);
+        s.bindInt64(2, id);
+        s.exec();
+    }
+
+    std::vector<std::string> queueSummary() {
+        std::lock_guard lock(mu_);
+        std::vector<std::string> out;
+        Stmt s(db_, "SELECT inbox, attempts, last_error FROM deliveries ORDER BY id;");
+        while (s.step()) {
+            out.push_back(s.colText(0) + " | attempts=" + std::to_string(s.colInt64(1)) +
+                          " | " + s.colText(2));
+        }
+        return out;
+    }
+
+    // ---- блок-лист доменов ----
+
+    void blockDomain(const std::string& domain) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT OR IGNORE INTO blocked_domains(domain) VALUES (?);");
+        s.bindText(1, domain);
+        s.exec();
+    }
+
+    std::vector<std::string> blockedDomains() {
+        std::lock_guard lock(mu_);
+        std::vector<std::string> out;
+        Stmt s(db_, "SELECT domain FROM blocked_domains ORDER BY domain;");
+        while (s.step()) out.push_back(s.colText(0));
         return out;
     }
 
