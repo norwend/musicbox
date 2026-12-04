@@ -93,6 +93,17 @@ void sendError(tcp::socket& sock, const http::request<http::string_body>& req,
                            {"detail", std::string(detail)}}));
 }
 
+void sendBytes(tcp::socket& sock, const http::request<http::string_body>& req,
+               const std::string& content_type, const std::string& body) {
+    http::response<http::string_body> res{http::status::ok, req.version()};
+    res.set(http::field::content_type, content_type);
+    res.set(http::field::server, "musicbox/" + std::string(Mb::version));
+    res.body() = body;
+    res.prepare_payload();
+    res.keep_alive(false);
+    http::write(sock, res);
+}
+
 bool authorized(const Mb::Config& cfg, const http::request<http::string_body>& req) {
     if (!cfg.auth_required) return true;
     const auto it = req.find(http::field::authorization);
@@ -122,9 +133,12 @@ std::optional<json> parseBody(tcp::socket& sock, const http::request<http::strin
 }
 
 json albumJson(const Mb::AlbumRow& a) {
+    const json cover = a.cover_path.empty()
+                           ? json(nullptr)
+                           : json("/api/v1/artwork/" + std::to_string(a.id));
     return makeObject({{"id", a.id}, {"title", a.title}, {"artist", a.artist},
                         {"year", a.year}, {"genre", a.genre}, {"track_count", a.track_count},
-                        {"cover_url", nullptr}});
+                        {"cover_url", cover}});
 }
 
 json trackJson(const Mb::TrackRow& t) {
@@ -328,6 +342,20 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         return streamTrack(sock, req, *id, database);
     }
 
+    if (seg.size() == 4 && seg[2] == "artwork" && req.method() == http::verb::get) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto album = database.album(*id);
+        if (!album || album->cover_path.empty()) {
+            return sendError(sock, req, http::status::not_found, "artwork not found");
+        }
+        std::ifstream file(album->cover_path, std::ios::binary);
+        if (!file) return sendError(sock, req, http::status::not_found, "artwork file missing");
+        const std::string bytes((std::istreambuf_iterator<char>(file)),
+                                std::istreambuf_iterator<char>());
+        return sendBytes(sock, req, "image/jpeg", bytes);
+    }
+
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "enrich" &&
         req.method() == http::verb::post) {
         const auto id = pathId(sock, req, seg[3]);
@@ -335,16 +363,36 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         const auto track = database.track(*id);
         if (!track) return sendError(sock, req, http::status::not_found, "track not found");
         const std::string job_id = jobs.create("enrich:track:" + std::to_string(*id));
-        std::thread([job_id, song = *track, &jobs, base = cfg.musicbrainz_url]() {
+        std::thread([job_id, song = *track, &jobs, &database, base = cfg.musicbrainz_url,
+                     cover_base = cfg.coverart_url, art_dir = cfg.data_dir / "art"]() {
             jobs.markRunning(job_id);
             try {
-                const std::string candidates = Mb::searchCandidates(base, song.title, song.artist);
-                const json result = makeObject(
+                const json candidates = json::parse(Mb::searchCandidates(base, song.title, song.artist));
+                json result = makeObject(
                     {{"track", makeObject({{"id", song.id},
                                            {"title", song.title},
                                            {"artist", song.artist},
                                            {"album", song.album}})},
-                     {"candidates", json::parse(candidates)}});
+                     {"candidates", candidates}});
+                // Обложка: первый кандидат с release MBID → Cover Art Archive.
+                if (candidates.is_array() && !candidates.empty() &&
+                    candidates[0].contains("release_mbid") &&
+                    !candidates[0]["release_mbid"].get<std::string>().empty()) {
+                    try {
+                        const std::string bytes =
+                            Mb::fetchCover(cover_base, candidates[0]["release_mbid"].get<std::string>());
+                        std::filesystem::create_directories(art_dir);
+                        const auto cover_path = art_dir / (std::to_string(song.album_id) + ".jpg");
+                        std::ofstream out(cover_path, std::ios::binary);
+                        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                        out.close();
+                        database.setAlbumCover(song.album_id, cover_path.string());
+                        result["cover_url"] = "/api/v1/artwork/" + std::to_string(song.album_id);
+                        jobs.appendLog(job_id, "cover saved (" + std::to_string(bytes.size()) + " bytes)");
+                    } catch (const std::exception& e) {
+                        jobs.appendLog(job_id, std::string("cover skipped: ") + e.what());
+                    }
+                }
                 jobs.finish(job_id, result.dump());
             } catch (const std::exception& e) {
                 jobs.fail(job_id, std::string("enrich failed: ") + e.what());

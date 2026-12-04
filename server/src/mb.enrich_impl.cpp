@@ -50,6 +50,7 @@ std::string Mb::parseMusicBrainzCandidates(const std::string& json_text, int lim
             }
             if (recording.contains("releases") && !recording["releases"].empty()) {
                 const auto& release = recording["releases"][0];
+                candidate["release_mbid"] = release.value("id", "");
                 candidate["album"] = release.value("title", "");
                 candidate["year"] = yearOf(release.value("date", ""));
             }
@@ -81,4 +82,16 @@ std::string Mb::searchCandidates(const std::string& base_url, const std::string&
                                  std::to_string(response.status));
     }
     return parseMusicBrainzCandidates(response.body, 5);
+}
+
+std::string Mb::fetchCover(const std::string& base_url, const std::string& release_mbid) {
+    if (release_mbid.empty()) throw std::runtime_error("empty release mbid");
+    std::string base = base_url;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    const auto response = Mb::httpGet(base + "/release/" + release_mbid + "/front-500");
+    if (response.status != 200) {
+        throw std::runtime_error("coverart responded with status " +
+                                 std::to_string(response.status));
+    }
+    return response.body;
 }

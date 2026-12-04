@@ -20,9 +20,10 @@ cp server/plugins/examples/fixtures/build/libfixtures_addon.so build/plugins/
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 
 echo "== MusicBrainz stub"
-mkdir -p build/mb-stub/ws/2/recording
+mkdir -p build/mb-stub/ws/2/recording build/mb-stub/release/rel-mbid-1
+printf "\xff\xd8\xff\xe0stub-cover-bytes" > build/mb-stub/release/rel-mbid-1/front-500
 cat > build/mb-stub/ws/2/recording/index.html <<'JSON'
-{"recordings":[{"id":"stub-mbid-1","title":"Alpha (stub)","score":100,"artist-credit":[{"name":"Test Artist"}],"releases":[{"title":"Test Album","date":"2020-05-01"}]}]}
+{"recordings":[{"id":"stub-mbid-1","title":"Alpha (stub)","score":100,"artist-credit":[{"name":"Test Artist"}],"releases":[{"id":"rel-mbid-1","title":"Test Album","date":"2020-05-01"}]}]}
 JSON
 python3 -m http.server "$MB_PORT" --directory build/mb-stub > build/mb-stub.log 2>&1 &
 STUB_PID=$!
@@ -31,7 +32,8 @@ SERVER_PID=""
 start() {
     ./build/server/musicbox-server --library tests/fixtures/music --data "$DATA" \
         --plugins build/plugins --port "$PORT" \
-        --musicbrainz-url "http://127.0.0.1:$MB_PORT" > "$LOG" 2>&1 &
+        --musicbrainz-url "http://127.0.0.1:$MB_PORT" \
+        --coverart-url "http://127.0.0.1:$MB_PORT" > "$LOG" 2>&1 &
     SERVER_PID=$!
     for _ in $(seq 1 100); do
         curl -sf "http://127.0.0.1:$PORT/api/v1/healthz" >/dev/null && return 0
@@ -140,6 +142,17 @@ ESTATE=$(poll_job "$EJOB_ID" "enrich") || exit 1
 case "$ESTATE" in
     *'stub-mbid-1'*) ;;
     *) echo "FAIL: enrich candidates missing stub recording"; exit 1 ;;
+esac
+case "$ESTATE" in
+    *'"cover_url":"/api/v1/artwork/1"'*) ;;
+    *) echo "FAIL: cover not attached to enrich result"; exit 1 ;;
+esac
+COVER_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/artwork/1")
+[ "$COVER_CODE" = "200" ] || { echo "FAIL: /artwork/1 status $COVER_CODE"; exit 1; }
+ALBUM_COVER=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/1")
+case "$ALBUM_COVER" in
+    *'"cover_url":"/api/v1/artwork/1"'*) ;;
+    *) echo "$ALBUM_COVER"; echo "FAIL: album cover_url"; exit 1 ;;
 esac
 
 echo "== addon network via ABI httpGet"

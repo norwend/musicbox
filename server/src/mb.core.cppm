@@ -16,6 +16,7 @@ struct Config {
     std::vector<std::filesystem::path> library_roots{"library"};
     std::filesystem::path plugins_dir{"plugins"};
     std::string musicbrainz_url{"https://musicbrainz.org"};
+    std::string coverart_url{"https://coverartarchive.org"};
     bool auth_required = true;
 };
 
@@ -37,6 +38,7 @@ void printUsage(const char* argv0) {
         << "  --plugins DIR      каталог аддонов .so (default plugins)\n"
         << "  --staging DIR      каталог импорта (default data/staging)\n"
         << "  --musicbrainz-url  базовый URL MusicBrainz (default https://musicbrainz.org)\n"
+        << "  --coverart-url     базовый URL Cover Art Archive (default https://coverartarchive.org)\n"
         << "  --token TOKEN      bearer-токен (default musicbox-dev)\n"
         << "  --no-auth          отключить авторизацию (только для dev)\n";
 }
@@ -57,6 +59,7 @@ Config parseArgs(int argc, char** argv) {
         else if (arg == "--plugins") cfg.plugins_dir = next("--plugins");
         else if (arg == "--staging") cfg.staging_dir = next("--staging");
         else if (arg == "--musicbrainz-url") cfg.musicbrainz_url = next("--musicbrainz-url");
+        else if (arg == "--coverart-url") cfg.coverart_url = next("--coverart-url");
         else if (arg == "--token") cfg.token = next("--token");
         else if (arg == "--no-auth") cfg.auth_required = false;
         else if (arg == "--help" || arg == "-h") { printUsage(argv[0]); std::exit(0); }

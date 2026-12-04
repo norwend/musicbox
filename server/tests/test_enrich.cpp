@@ -6,7 +6,7 @@ int main() {
     constexpr std::string_view json = R"({"recordings":[
         {"id":"stub-mbid-1","title":"Alpha","score":100,
          "artist-credit":[{"name":"Test Artist"}],
-         "releases":[{"title":"Test Album","date":"2020-05-01"}]},
+         "releases":[{"id":"rel-mbid-1","title":"Test Album","date":"2020-05-01"}]},
         {"id":"stub-mbid-2","title":"Beta","score":80,
          "artist-credit":[{"name":"Other"}],
          "releases":[]}
@@ -26,6 +26,7 @@ int main() {
     check(candidates.find("Test Album") != std::string::npos, "album");
     check(candidates.find("\"year\":\"2020\"") != std::string::npos, "year");
     check(candidates.find("stub-mbid-2") != std::string::npos, "second candidate");
+    check(candidates.find("rel-mbid-1") != std::string::npos, "release mbid");
 
     const auto empty = Mb::parseMusicBrainzCandidates(R"({"recordings":[]})", 5);
     check(empty == "[]", "empty result");

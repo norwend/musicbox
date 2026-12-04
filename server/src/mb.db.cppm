@@ -16,6 +16,7 @@ struct AlbumRow {
     int year{};
     std::string genre;
     int track_count{};
+    std::string cover_path;  // путь к файлу обложки в data/art (пусто = нет)
 };
 
 struct TrackRow {
@@ -46,7 +47,8 @@ public:
                 artist_id INTEGER NOT NULL REFERENCES artists(id),
                 title TEXT NOT NULL,
                 year INTEGER NOT NULL DEFAULT 0,
-                genre TEXT NOT NULL DEFAULT ''
+                genre TEXT NOT NULL DEFAULT '',
+                cover_path TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS tracks (
                 id INTEGER PRIMARY KEY,
@@ -65,6 +67,12 @@ public:
                 enabled INTEGER NOT NULL DEFAULT 0
             );
         )");
+        // Миграция старых БД: cover_path появился в инкременте 10.
+        try {
+            exec("ALTER TABLE albums ADD COLUMN cover_path TEXT NOT NULL DEFAULT '';");
+        } catch (const std::exception&) {
+            // колонка уже есть — штатно
+        }
     }
 
     ~Db() { sqlite3_close(db_); }
@@ -117,10 +125,10 @@ public:
                                   : sort == "added"  ? "a.id DESC"
                                                      : "a.year DESC, ar.name ASC";
         const std::string sql =
-            "SELECT a.id, a.title, ar.name, a.year, a.genre, COUNT(t.id) "
+            "SELECT a.id, a.title, ar.name, a.year, a.genre, COUNT(t.id), a.cover_path "
             "FROM albums a JOIN artists ar ON ar.id = a.artist_id "
             "LEFT JOIN tracks t ON t.album_id = a.id "
-            "GROUP BY a.id, a.title, ar.name, a.year, a.genre ORDER BY " + order + ";";
+            "GROUP BY a.id, a.title, ar.name, a.year, a.genre, a.cover_path ORDER BY " + order + ";";
         std::vector<AlbumRow> rows;
         Stmt s(db_, sql.c_str());
         while (s.step()) rows.push_back(readAlbum(s));
@@ -130,10 +138,10 @@ public:
     std::optional<AlbumRow> album(std::int64_t id) {
         std::lock_guard lock(mu_);
         Stmt s(db_,
-               "SELECT a.id, a.title, ar.name, a.year, a.genre, COUNT(t.id) "
+               "SELECT a.id, a.title, ar.name, a.year, a.genre, COUNT(t.id), a.cover_path "
                "FROM albums a JOIN artists ar ON ar.id = a.artist_id "
                "LEFT JOIN tracks t ON t.album_id = a.id WHERE a.id = ? "
-               "GROUP BY a.id, a.title, ar.name, a.year, a.genre;");
+               "GROUP BY a.id, a.title, ar.name, a.year, a.genre, a.cover_path;");
         s.bindInt64(1, id);
         if (!s.step()) return std::nullopt;
         return readAlbum(s);
@@ -200,8 +208,7 @@ public:
 
     // PATCH /tracks/{id}/metadata: название трека + год/жанр его альбома.
     void updateTrackMetadata(std::int64_t track_id, const std::optional<std::string>& title,
-                             const std::optional<int>& year, const std::optional<std::string>& genre) {
-        std::lock_guard lock(mu_);
+                             const std::optional<int>& year, const std::optional<std::string>& genre) {        std::lock_guard lock(mu_);
         if (title) {
             Stmt s(db_, "UPDATE tracks SET title = ? WHERE id = ?;");
             s.bindText(1, *title);
@@ -218,6 +225,14 @@ public:
             s.bindInt64(3, track_id);
             s.exec();
         }
+    }
+
+    void setAlbumCover(std::int64_t album_id, const std::string& path) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "UPDATE albums SET cover_path = ? WHERE id = ?;");
+        s.bindText(1, path);
+        s.bindInt64(2, album_id);
+        s.exec();
     }
 
 private:
@@ -286,6 +301,7 @@ private:
         a.year = static_cast<int>(s.colInt64(3));
         a.genre = s.colText(4);
         a.track_count = static_cast<int>(s.colInt64(5));
+        a.cover_path = s.colText(6);
         return a;
     }
 

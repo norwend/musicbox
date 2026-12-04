@@ -71,6 +71,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   потребителей SDK ещё нет). Реализован `PATCH /tracks/{id}/metadata` (название трека,
   год/жанр альбома). E2E: fixtures-аддон качает JSON через `httpGet`; PATCH меняет трек,
   поиск находит новое название, год альбома обновлён.
+- **Обложки из интернета (инкремент 10):** enrich job после MusicBrainz-поиска берёт
+  `release_mbid` первого кандидата, качает `front-500` из Cover Art Archive
+  (`--coverart-url`), сохраняет в `data/art/{album_id}.jpg`, пишет `cover_path` в SQLite и
+  отдаёт `cover_url` (`/api/v1/artwork/{album_id}`); миграция схемы (ALTER TABLE) для старых БД.
+  E2E: stub CAA → обложка скачана, `/artwork/1` отдаёт 200, `cover_url` в альбоме.
+  Далее: тексты LRCLIB, `GET /packs`, персистентность job, WS-события.
 
 ## Зависимости
 

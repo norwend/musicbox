@@ -13,6 +13,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(cfg.data_dir);
         if (cfg.staging_dir.empty()) cfg.staging_dir = cfg.data_dir / "staging";
         std::filesystem::create_directories(cfg.staging_dir);
+        std::filesystem::create_directories(cfg.data_dir / "art");
 
         Mb::Db database(cfg.data_dir / "musicbox.db");
         const Mb::ScanStats stats = Mb::scan(database, cfg.library_roots);

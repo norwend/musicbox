@@ -28,7 +28,8 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 Токен по умолчанию — `musicbox-dev` (`--no-auth` отключает авторизацию для dev).
 `--plugins DIR` — каталог аддонов (`.so`, ABI `mb.plugin`); `--staging DIR` — каталог импорта
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует).
-`--musicbrainz-url` — базовый URL MusicBrainz (default https://musicbrainz.org; для тестов — локальный stub).
+`--musicbrainz-url` — базовый URL MusicBrainz (default https://musicbrainz.org; для тестов — локальный stub);
+`--coverart-url` — базовый URL Cover Art Archive (default https://coverartarchive.org).
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
 
@@ -48,6 +49,7 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | POST | `/api/v1/providers/{id}/search` | вызвать `metadata_search` аддона |
 | POST | `/api/v1/import` | импорт: `{"source","params"}` → job (202) |
 | GET | `/api/v1/jobs/{id}` | статус/результат задачи |
+| GET | `/api/v1/artwork/{album_id}` | обложка альбома (JPEG, после обогащения) |
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.
