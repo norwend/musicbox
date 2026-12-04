@@ -38,6 +38,7 @@ target_sources(mb_modules
       src/mb.net.cppm
       src/mb.federation.cppm
       src/mb.delivery.cppm
+      src/mb.watch.cppm
       src/mb.cue.cppm
       plugins/sdk/mb.plugin.cppm
 )
@@ -47,6 +48,7 @@ target_sources(mb_modules PRIVATE
   src/mb.net_impl.cpp
   src/mb.federation_impl.cpp
   src/mb.delivery_impl.cpp
+  src/mb.watch_impl.cpp
   src/mb.cue_impl.cpp
 )
 target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS} OpenSSL::SSL OpenSSL::Crypto)

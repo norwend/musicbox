@@ -25,6 +25,7 @@ cp server/plugins/examples/urlimport/build/liburlimport_addon.so build/plugins/
 cp server/plugins/examples/telegram/build/libtelegram_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
+rm -rf "tests/fixtures/music/Watch Drop"
 
 echo "== stubs (MusicBrainz, CAA, LRCLIB) и клиентский пак"
 mkdir -p build/mb-stub/ws/2/recording build/mb-stub/release/rel-mbid-1 build/mb-stub/api/search
@@ -111,6 +112,18 @@ case "$PROVIDERS" in
     *'"org.musicbox.example.mock"'*) ;;
     *) echo "FAIL: mock addon not registered"; exit 1 ;;
 esac
+
+echo "== watch-папка (inotify)"
+mkdir -p "tests/fixtures/music/Watch Drop"
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i "sine=frequency=330:duration=2" \
+  -metadata title="Watch Track" -metadata artist="Watch Artist" -metadata album="Watch Album" \
+  "tests/fixtures/music/Watch Drop/05-watch.flac" >/dev/null
+for _ in $(seq 1 60); do
+  WATCHED=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/search?q=Watch%20Track")
+  case "$WATCHED" in *'Watch Track'*) break ;; esac
+  sleep 0.3
+done
+case "$WATCHED" in *'Watch Track'*) ;; *) echo "$WATCHED"; echo "FAIL: watch не проиндексировал новый файл"; exit 1 ;; esac
 
 echo "== ws-шина"
 ./build/server/mb-ws-probe "$PORT" musicbox-dev '"type":"job"' 10 > build/ws-probe.log 2>&1 &
@@ -261,6 +274,26 @@ case "$FOLLOWERS_AFTER" in
     *'"totalItems":0'*) ;;
     *) echo "$FOLLOWERS_AFTER"; echo "FAIL: Undo did not remove follower"; exit 1 ;;
 esac
+
+echo "== federation: аудитории now_playing"
+# аудитории now_playing
+curl -s -o /dev/null -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
+  -d '{"now_playing_audience":"public"}' "http://127.0.0.1:$PORT/api/v1/federation/settings"
+AUD_PUB=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+  -d '{"type":"Listen","object":{"type":"Track","id":"aud-track","name":"Aud"}}' \
+  "http://127.0.0.1:$PORT/api/v1/federation/publish")
+# to должен быть Public
+AUD_ID=$(printf '%s' "$AUD_PUB" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+AUD_OUT=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/federation/activities?direction=out")
+case "$AUD_OUT" in *'https://www.w3.org/ns/activitystreams#Public'*) ;; *) echo "$AUD_OUT"; echo "FAIL: public audience"; exit 1 ;; esac
+curl -s -o /dev/null -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
+  -d '{"now_playing_audience":"off"}' "http://127.0.0.1:$PORT/api/v1/federation/settings"
+AUD_OFF=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+  -d '{"type":"Listen","object":{"type":"Track","id":"aud-off","name":"X"}}' \
+  "http://127.0.0.1:$PORT/api/v1/federation/publish")
+[ "$AUD_OFF" = "409" ] || { echo "FAIL: off audience should be 409, got $AUD_OFF"; exit 1; }
+curl -s -o /dev/null -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
+  -d '{"now_playing_audience":"followers"}' "http://127.0.0.1:$PORT/api/v1/federation/settings"
 
 echo "== last.fm: scrobble + recommendations"
 LASTFM_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \

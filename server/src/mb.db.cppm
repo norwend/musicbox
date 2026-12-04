@@ -125,6 +125,10 @@ public:
                 enabled INTEGER NOT NULL DEFAULT 0,
                 config_json TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL DEFAULT ''
+            );
         )");
         // Миграции старых БД (инкременты 10+).
         const auto tryAlter = [this](const char* sql) {
@@ -461,6 +465,25 @@ public:
     bool isDomainBlocked(const std::string& url) {
         std::lock_guard lock(mu_);
         return isDomainBlockedLocked(url);
+    }
+
+    // ---- настройки (таблица settings) ----
+
+    std::string setting(const std::string& key, const std::string& fallback = {}) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT value FROM settings WHERE key = ?;");
+        s.bindText(1, key);
+        if (!s.step()) return fallback;
+        return s.colText(0);
+    }
+
+    void setSetting(const std::string& key, const std::string& value) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO settings(key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value;");
+        s.bindText(1, key);
+        s.bindText(2, value);
+        s.exec();
     }
 
     // ---- плейлисты ----

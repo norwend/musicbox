@@ -37,6 +37,8 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 `--public-url URL` — публичный URL инстанса (default `https://HOST`).
 Ключи актора (RSA-2048) создаются в `data/federation/` при включённой федерации.
 Внешние `.cue` рядом с аудио обрабатываются при скане: ffmpeg режет их на треки в `data/split`.
+Библиотека индексируется при старте; файлы, добавленные после старта, подхватываются
+inotify-watch (дебаунс 1 с → автоскан) — отключить: `--no-watch`.
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
 
@@ -80,6 +82,8 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET/PATCH | `/api/v1/federation/followers` | список подписчиков и одобрение (allowlist) |
 | GET | `/api/v1/federation/queue` | состояние очереди доставки (диагностика) |
 | GET/POST | `/api/v1/federation/blocked` | блок-лист доменов |
+| GET | `/api/v1/federation/settings` | аудитория «сейчас играет» (`now_playing_audience`) |
+| PATCH | `/api/v1/federation/settings` | аудитория `now_playing_audience`: `public\|followers\|off` |
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.

@@ -98,6 +98,10 @@ Funkwhale ([доки федерации](https://docs.funkwhale.audio/stable/dev
 ## 6. Приватность «сейчас играет» и метаданных
 
 - Аудитория `now_playing`: `public` / `followers` / `off` (дефолт — `followers`), настройка в UI.
+  **Реализовано:** настройка хранится в таблице `settings` и управляется через
+  `GET/PATCH /api/v1/federation/settings` (`now_playing_audience`); у `Listen`:
+  `public` → `to: ["https://www.w3.org/ns/activitystreams#Public"]`, `followers` →
+  `actor/followers`, `off` → 409 при публикации. `Like` от настройки не зависит.
 - Троттлинг: не чаще 1 Listen в N минут на трек (защита от «спама сменой треков»).
 - `Delete(Listen)` поддерживается и распространяется.
 - Метаданные (что в библиотеке) — публичны по умолчанию (`library.visibility` переключается).
@@ -116,9 +120,10 @@ NodeInfo 2.1, RSA-2048 идентичность (`data/federation/`), HTTP Signa
 подписчика), окно `Date` ±60 с, привязка подписи к `actor`, `outbox` (OrderedCollection),
 `POST /api/v1/federation/publish` для `Listen/Like` с доставкой одобренным подписчикам.
 Готовы также: персистентная очередь доставки (воркер, бэкофф, 5 попыток), allowlist-API
-подписчиков, блок-лист доменов, троттлинг `Listen` (1/5 мин). Осталось (сверено аудитом фаз 1–4): RBAC/квоты/GC (§8), плейлисты и их шаринг,
-`Create/Update/Delete` (inbox обрабатывает только Follow/Undo), аудитории now_playing
-и `Delete(Listen)` (§6), подписанный доступ к аудио (§6), fed-клиент в mbcore и экран
+подписчиков, блок-лист доменов, троттлинг `Listen` (1/5 мин), аудитории now_playing
+(`public/followers/off`, `GET/PATCH /api/v1/federation/settings`). Осталось (сверено аудитом фаз 1–4): RBAC/квоты/GC (§8), плейлисты и их шаринг,
+`Create/Update/Delete` (inbox обрабатывает только Follow/Undo), `Delete(Listen)` (§6),
+подписанный доступ к аудио (§6), fed-клиент в mbcore и экран
 «Друзья»; тесты на реальный Funkwhale/Mastodon.
 
 

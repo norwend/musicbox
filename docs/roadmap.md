@@ -34,13 +34,14 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   аддоны: `musicbrainz`, `coverart` (CAA), `lrclib`, `lastfm` (scrobble+recommend),
   `urlimport` (прямые ссылки → staging), `bridge.telegram`. Ядро — generic-конвейеры.
   Отложено: Bandcamp-скрейпер, Telegram MTProto-импорт, bridge.xmpp, AcoustID/fingerprint,
-  авто-применение тегов (merge/needs_enrich), watch-папка (inotify), офлайн-политика.
+  авто-применение тегов (merge/needs_enrich), офлайн-политика.
   **Критерий приёмки фазы 2 («новый аддон в телефоне без обновления») закрыт серверной
   частью:** WS-шина `/ws` (`job`/`providers`/`provider.event`/`listen`); остаётся
   клиентский discovery-UI (подписка iOS на live-события).
 - **Фаза 3** ✅ ядро федерации — WebFinger/Actor/NodeInfo 2.1, RSA-2048, HTTP Signatures,
   inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
-  доставки с бэкоффом, троттлинг Listen; E2E двух инстансов. Не сделано: fed-клиент в `mbcore`,
+  доставки с бэкоффом, троттлинг Listen, аудитории now_playing (`public/followers/off`);
+  E2E двух инстансов. Не сделано: fed-клиент в `mbcore`,
   экран «Друзья», подписанный доступ к аудио (сейчас аудио закрыто токеном).
 - **Плейлисты (сервер, инкремент фазы 2):** таблицы `playlists`/`playlist_items`
   (позиция, FK-каскады), API по контракту OpenAPI: `GET/POST /playlists`
@@ -74,6 +75,21 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ### Журнал инкрементов
 
+- **Watch-папка (inotify) (инкремент, фаза 2):** модуль `mb.watch` — рекурсивный inotify
+  по корням библиотеки: маска `IN_CREATE/IN_MOVED_TO/IN_CLOSE_WRITE/IN_MOVED_FROM/IN_DELETE`
+  (+`IN_DELETE_SELF/IN_MOVE_SELF`), wd→path карта под мьютексом (повторное добавление
+  исключено), новые подкаталоги слушаются автоматически, удалённые — снимаются и не
+  добавляются до появления вновь; `IN_IGNORED` пропускается. Воркер: `poll(fd, 500)`,
+  дебаунс 1 с → `Mb::scan()` (дедуп через `trackExists`); флаг `--no-watch` отключает.
+  E2E: файл, добавленный в библиотеку после старта сервера, индексируется без ручного
+  скана (поиск находит «Watch Track»).
+- **Аудитории now_playing (инкремент, фаза 3):** таблица `settings` (key/value) и
+  `GET/PATCH /api/v1/federation/settings` (`now_playing_audience` =
+  `public|followers|off`, дефолт `followers`; некорректное значение → 400). В `publish`
+  для `Listen`: `off` → 409 «now playing disabled», `public` → `to: [Public]`,
+  `followers` → `actor/followers` (как раньше); `Like` от настройки не зависит.
+  E2E: PATCH public → out-активность с `https://www.w3.org/ns/activitystreams#Public`,
+  PATCH off → 409, возврат к `followers`.
 - **WS-шина событий (инкремент, фаза 2):** модуль `mb.events` — потокобезопасный синглтон
   с подпиской/публикацией JSON-сообщений (`{"type","data"}`); `GET /ws` (WebSocket,
   токен через `?token=`) отдаёт live-события: `job` (create/running/done/failed,

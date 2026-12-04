@@ -16,6 +16,7 @@ struct Config {
     std::vector<std::filesystem::path> library_roots{"library"};
     std::filesystem::path plugins_dir{"plugins"};
     std::filesystem::path packs_dir;  // пусто → data/packs
+    bool watch_disabled{false};       // --no-watch: не следить за библиотекой (inotify)
     // Федерация (фаза 3): включается заданием --instance.
     bool federation_enabled{false};
     std::string instance_host;      // music.alice.example
@@ -44,6 +45,7 @@ void printUsage(const char* argv0) {
         << "  --plugins DIR      каталог аддонов .so (default plugins)\n"
         << "  --staging DIR      каталог импорта (default data/staging)\n"
         << "  --packs DIR        каталог клиентских паков (default data/packs)\n"
+        << "  --no-watch         не запускать inotify-наблюдение библиотеки\n"
         << "  --instance HOST    включить федерацию: @actor@HOST (WebFinger/Actor/NodeInfo)\n"
         << "  --actor NAME       имя локального актора (default me)\n"
         << "  --public-url URL   публичный URL инстанса (default https://HOST)\n"
@@ -67,6 +69,7 @@ Config parseArgs(int argc, char** argv) {
         else if (arg == "--plugins") cfg.plugins_dir = next("--plugins");
         else if (arg == "--staging") cfg.staging_dir = next("--staging");
         else if (arg == "--packs") cfg.packs_dir = next("--packs");
+        else if (arg == "--no-watch") cfg.watch_disabled = true;
         else if (arg == "--instance") { cfg.instance_host = next("--instance"); cfg.federation_enabled = true; }
         else if (arg == "--actor") cfg.actor_name = next("--actor");
         else if (arg == "--public-url") cfg.public_url = next("--public-url");

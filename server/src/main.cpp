@@ -7,6 +7,7 @@ import mb.http;
 import mb.plugins;
 import mb.federation;
 import mb.delivery;
+import mb.watch;
 import mb.jobs;
 
 int main(int argc, char** argv) {
@@ -34,6 +35,10 @@ int main(int argc, char** argv) {
         const Mb::ScanStats stats = Mb::scan(database, cfg.library_roots, cfg.data_dir / "split");
         std::println(std::cerr, "[info] scan: {} files, {} added, {} skipped, {} failed",
                      stats.files, stats.added, stats.skipped, stats.failed);
+        if (!cfg.watch_disabled) {
+            Mb::startWatchWorker(database, cfg.library_roots, cfg.data_dir / "split");
+            std::println(std::cerr, "[info] watch: library roots are being watched");
+        }
         std::println(std::cerr, "[info] data dir: {} (staging: {})", cfg.data_dir.string(),
                      cfg.staging_dir.string());
 

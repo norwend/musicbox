@@ -62,6 +62,32 @@ Route parseTarget(std::string_view target) {
     return r;
 }
 
+// Декодирует form-encoded значение: %XX → байт, '+' → пробел.
+std::string urlDecode(const std::string& value) {
+    const auto hexDigit = [](char h) -> int {
+        if (h >= '0' && h <= '9') return h - '0';
+        if (h >= 'a' && h <= 'f') return h - 'a' + 10;
+        return h - 'A' + 10;
+    };
+    std::string out;
+    out.reserve(value.size());
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const char c = value[i];
+        if (c == '+') {
+            out.push_back(' ');
+        } else if (c == '%' && i + 2 < value.size() &&
+                   std::isxdigit(static_cast<unsigned char>(value[i + 1])) &&
+                   std::isxdigit(static_cast<unsigned char>(value[i + 2]))) {
+            out.push_back(static_cast<char>(hexDigit(value[i + 1]) * 16 +
+                                            hexDigit(value[i + 2])));
+            i += 2;
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
 std::optional<std::string> queryParam(const std::string& query, const std::string& key) {
     std::size_t pos = 0;
     while (pos <= query.size()) {
@@ -69,7 +95,7 @@ std::optional<std::string> queryParam(const std::string& query, const std::strin
         const auto end = amp == std::string::npos ? query.size() : amp;
         const auto eq = query.find('=', pos);
         if (eq != std::string::npos && eq < end && query.compare(pos, eq - pos, key) == 0) {
-            return query.substr(eq + 1, end - eq - 1);
+            return urlDecode(query.substr(eq + 1, end - eq - 1));
         }
         if (amp == std::string::npos) break;
         pos = amp + 1;
@@ -1120,6 +1146,30 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         }
     }
 
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "settings" &&
+        req.method() == http::verb::get) {
+        return sendJson(sock, req, http::status::ok,
+                        makeObject({{"now_playing_audience",
+                                     database.setting("now_playing_audience", "followers")}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "settings" &&
+        req.method() == http::verb::patch) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!body->contains("now_playing_audience") ||
+            !(*body)["now_playing_audience"].is_string()) {
+            return sendError(sock, req, http::status::bad_request,
+                             "now_playing_audience is required");
+        }
+        const std::string audience = (*body)["now_playing_audience"].get<std::string>();
+        if (audience != "public" && audience != "followers" && audience != "off") {
+            return sendError(sock, req, http::status::bad_request,
+                             "now_playing_audience must be public|followers|off");
+        }
+        database.setSetting("now_playing_audience", audience);
+        return sendJson(sock, req, http::status::ok,
+                        makeObject({{"now_playing_audience", audience}}));
+    }
     if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "publish" &&
         req.method() == http::verb::post) {
         const auto body = parseBody(sock, req);
@@ -1132,6 +1182,15 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
             return sendError(sock, req, http::status::conflict, "federation is disabled");
         }
         const std::string actor_url = cfg.public_url + "/federation/actors/" + cfg.actor_name;
+        std::string audience;
+        if (type == "Listen") {
+            // Аудитория «сейчас играет»: public → to: Public, followers → to: followers,
+            // off → публикация запрещена. Like от настройки не зависит.
+            audience = database.setting("now_playing_audience", "followers");
+            if (audience == "off") {
+                return sendError(sock, req, http::status::conflict, "now playing disabled");
+            }
+        }
         const std::string object_key =
             body->contains("object") && (*body)["object"].is_object() &&
                     (*body)["object"].contains("id")
@@ -1154,6 +1213,9 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         activity["type"] = type;
         activity["actor"] = actor_url;
         activity["to"] = json::array({actor_url + "/followers"});
+        if (type == "Listen" && audience == "public") {
+            activity["to"] = json::array({std::string("https://www.w3.org/ns/activitystreams#Public")});
+        }
         activity["object"] = body->contains("object") ? (*body)["object"] : json::object();
         const std::string payload = activity.dump();
         database.saveActivity(id, type, actor_url, payload, "out", object_key);
