@@ -57,8 +57,10 @@ struct PlayerView: View {
     private func start() {
         do {
             let url = try model.client.streamUrl(trackId: track.id)
+            // На iOS константа AVURLAssetHTTPHeaderFieldsKey не экспортируется в Swift —
+            // ключ передаётся строкой (работает в AVFoundation на iOS 7+).
             let options: [String: Any] = [
-                AVURLAssetHTTPHeaderFieldsKey: ["Authorization": "Bearer \(model.token)"]
+                "AVURLAssetHTTPHeaderFieldsKey": ["Authorization": "Bearer \(model.token)"]
             ]
             let asset = AVURLAsset(url: url, options: options)
             let item = AVPlayerItem(asset: asset)

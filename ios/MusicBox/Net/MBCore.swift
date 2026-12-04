@@ -48,7 +48,7 @@ final class CoreClient: @unchecked Sendable {
     }
 
     func streamUrl(trackId: Int64) throws -> URL {
-        guard let handle else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
+        guard handle != nil else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
         var urlPointer: UnsafeMutablePointer<CChar>?
         var errorPointer: UnsafeMutablePointer<CChar>?
         defer {
@@ -71,7 +71,7 @@ final class CoreClient: @unchecked Sendable {
          UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
 
     private func json(_ call: JSONCall) throws -> Data {
-        guard let handle else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
+        guard handle != nil else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
         var jsonPointer: UnsafeMutablePointer<CChar>?
         var errorPointer: UnsafeMutablePointer<CChar>?
         defer {
