@@ -34,8 +34,6 @@ jobs:
         run: nix develop path:$PWD/infra#server -c bash -c 'scripts/e2e-plugins.sh'
 
   ios:
-    # Включается переменной репозитория ENABLE_IOS_CI=true (нужен macOS-раннер).
-    if: vars.ENABLE_IOS_CI == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
