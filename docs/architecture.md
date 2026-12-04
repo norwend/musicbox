@@ -41,13 +41,13 @@ last.fm · bridge-аддоны mb.authz (RBAC, квоты, GC)                  
 
 | Модуль | Ответственность | Ключевые зависимости |
 |---|---|---|
-| `mb.core` | конфиг (TOML), логгер, утилиты, результат-типы (`std::expected`) | toml++, spdlog (опц.) |
+| `mb.core` | конфиг (CLI-флаги), логгер (`std::println`), утилиты | std |
 | `mb.plugins` | реестр аддонов: dlopen, манифесты, конфиги, lifecycle, изоляция | см. [addons.md](addons.md) |
 | `mb.library` | сканирование, теги, cue-разделение, дедуп, индекс, плейлисты | TagLib, ffprobe, [library.md](library.md) |
 | `mb.http` | HTTP-сервер/клиент (Beast+Asio), роутер, middleware (auth/логи/rate-limit), WebSocket | Boost, OpenSSL |
 | `mb.media` | оркестрация ffmpeg: транскод ALAC/AAC, cue, обложки, LRU-кэш производных | ffmpeg (сабпроцесс) |
 | `mb.federation` / аддоны `metadata.*` | WebFinger/Actor/Signatures/inbox/outbox; поиск метаданных, обложки и тексты — через провайдеров | [federation.md](federation.md), [addons.md](addons.md) |
-| `mb.ingest` | конвейер импорта из аддонов: staging → валидация → `mb.library` | [ingestion.md](ingestion.md) |
+| `mb.plugins` + staging | конвейер импорта: аддон пишет в staging → `mb.library` сканирует | [ingestion.md](ingestion.md) |
 | `mb.authz` | principals, роли, действия, квоты, политики хранения, GC | [federation.md §8](federation.md) |
 | `mb.fed` | ActivityPub: акторы, WebFinger, NodeInfo, HTTP Signatures, inbox/outbox, доставка | [federation.md](federation.md) |
 | `mb.events` | шина событий: library.updated, track.enriched, providers.changed, now_playing, friend_activity, import_complete, hub_updated | — |

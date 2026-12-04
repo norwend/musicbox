@@ -35,7 +35,8 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 `--instance HOST` — включить федерацию (`@actor@HOST`), публичные WebFinger/Actor/NodeInfo;
 `--actor NAME` — имя локального актора (default `me`);
 `--public-url URL` — публичный URL инстанса (default `https://HOST`).
-`--lastfm-url`, `--lastfm-api-key`, `--lastfm-api-secret`, `--lastfm-session` — креды для аддона last.fm.
+`--lastfm-url`, `--lastfm-api-key`, `--lastfm-api-secret`, `--lastfm-session` — креды для аддона last.fm;
+`--telegram-url`, `--telegram-token`, `--telegram-chat` — креды для аддона bridge.telegram.
 Ключи актора (RSA-2048) создаются в `data/federation/` при включённой федерации.
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.

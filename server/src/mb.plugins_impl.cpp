@@ -278,6 +278,22 @@ bool Mb::PluginHost::scrobble(const std::string& id, const std::string& event_js
     return true;
 }
 
+void Mb::PluginHost::notifyAll(const std::string& event_json) {
+    std::lock_guard lock(impl_->mu);
+    for (auto& plugin : impl_->plugins) {
+        if (!plugin->info.enabled || !plugin->vtable->ops.notify) continue;
+        char* err = nullptr;
+        const int rc = plugin->vtable->ops.notify(&plugin->ctx, event_json.c_str(), &err);
+        if (rc != 0) {
+            std::cerr << "[bridge] " << plugin->info.id
+                      << " failed: " << (err ? err : "unknown") << '\n';
+            if (err) std::free(err);
+        } else if (err) {
+            std::free(err);
+        }
+    }
+}
+
 std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
     const std::string& id, const std::string& params_json, const std::string& staging_dir) {
     std::lock_guard lock(impl_->mu);

@@ -22,7 +22,30 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ## Статус реализации
 
-- **Фаза 1 (в работе):** сервер-ядро готово — C++23-модули (`mb.core/mb.db/mb.library/mb.http`),
+**Готово и проверено (коммиты, сборка, тесты):**
+- **Фаза 1** ✅ — сервер: модули `mb.core/db/library/http`, скан TagLib, SQLite, REST,
+  Range-стриминг (бит-в-бит, sha256 в E2E), ETag/If-Range, upload; `mbcore` (API/очередь/транспорт)
+  + C-API; SwiftUI-каркас (библиотека/альбом/плеер, буферизация 15 с, обложки AsyncImage).
+  Не сделано из фазы 1: cue-разделение FLAC, транскодинг (ALAC/AAC), WS-события, прогон iOS в CI.
+- **Фаза 2** ✅ по инфраструктуре и аддонам — SDK (ABI v3), реестр (dlopen/enable/persist),
+  задачи (SQLite write-through), staging-импорт, паки, discovery (`/providers`);
+  аддоны: `musicbrainz`, `coverart` (CAA), `lrclib`, `lastfm` (scrobble+recommend),
+  `urlimport` (прямые ссылки → staging), `bridge.telegram`. Ядро — generic-конвейеры.
+  Отложено: Bandcamp-скрейпер, Telegram MTProto-импорт, bridge.xmpp.
+- **Фаза 3** ✅ ядро федерации — WebFinger/Actor/NodeInfo 2.1, RSA-2048, HTTP Signatures,
+  inbox/outbox, Follow/Accept/Undo, Listen/Like, allowlist, блок-лист, персистентная очередь
+  доставки с бэкоффом, троттлинг Listen; E2E двух инстансов. Не сделано: fed-клиент в `mbcore`,
+  экран «Друзья», подписанный доступ к аудио (сейчас аудио закрыто токеном).
+- **Фаза 4** ✅ частично — last.fm-аддон (scrobble с md5-подписью, рекомендации) и
+  `bridge.telegram`; не сделано: экран «Для тебя», bridge.xmpp.
+- **Фазы 5–7** — не начаты: шейдеры/CustomEngine, хабы+DSL+Android, Funkwhale-интероп.
+
+**Остаток по приоритетам:** cue/транскодинг и WS (фаза 1), Bandcamp/Telegram-скрейперы
+(фаза 2), fed-клиент+UI друзей (фаза 3), экраны last.fm (фаза 4), затем фазы 5–7.
+
+### Журнал инкрементов
+
+- **Фаза 1 (инкремент 1):** сервер-ядро готово — C++23-модули (`mb.core/mb.db/mb.library/mb.http`),
   скан библиотеки (TagLib: FLAC/MP3/WAV/…), SQLite-индекс, REST API (альбомы/артисты/поиск/скан),
   Range-стриминг (206 + `Content-Range`), bearer-авторизация, nix dev-shell (`infra/flake.nix`),
   тестовые фикстуры (`scripts/make-fixtures.sh`). См. [server/README.md](../server/README.md).

@@ -14,7 +14,7 @@ module;
 
 export module mb.plugin;
 
-export inline constexpr int mb_plugin_abi = 2;  // v1 ревизован до внешних потребителей
+export inline constexpr int mb_plugin_abi = 3;  // v1 ревизован до внешних потребителей
 
 export struct MbCtxV1 {
     void* user_data;
@@ -45,6 +45,8 @@ export struct MbPluginV1 {
         int (*scrobble)(MbCtxV1* ctx, const char* event_json, char** err);
         /* last.fm (фаза 4): рекомендации -> RecommendationCard[] */
         int (*recommend)(MbCtxV1* ctx, const char* query_json, char** cards_json, char** err);
+        /* bridge: событие шины mb.events (listen/import/...) -> внешняя система */
+        int (*notify)(MbCtxV1* ctx, const char* event_json, char** err);
     } ops;
 };
 

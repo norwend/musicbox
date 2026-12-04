@@ -125,7 +125,8 @@ export {
 | `metadataSearch` | реализовано: `POST /providers/{id}/search` |
 | `metadataFetch` | ABI готов; ядро пока не вызывает (появится с обогащением по MBID) |
 | `importSubmit` + `staging_dir` | реализовано: `POST /import` + staging-пайплайн |
-| `scrobble`, `recommend` | ABI готов; вызовы — фаза 4 (last.fm-аддон) |
+| `scrobble`, `recommend` | реализовано: `/tracks/{id}/scrobble`, `/recommendations` (last.fm-аддон) |
+| `notify` | реализовано: ядро рассылает события bridge-аддонам (Listen → `bridge.telegram`) |
 
 **Язык реализации аддона — свободный.** C-линковка нужна только у точки входа (иначе `dlsym`
 не найдёт символ); *внутри* аддон — обычный C++23 с модулями: `import mb.plugin;` и

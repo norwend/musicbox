@@ -890,6 +890,15 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         const std::string payload = activity.dump();
         database.saveActivity(id, type, actor_url, payload, "out", object_key);
         Mb::enqueueToFollowers(database, payload);
+        if (type == "Listen") {
+            json bridge_event;
+            bridge_event["type"] = "listen";
+            bridge_event["activity"] = activity;
+            bridge_event["credentials"] = makeObject({{"endpoint", cfg.telegram_url},
+                                                      {"token", cfg.telegram_token},
+                                                      {"chat_id", cfg.telegram_chat}});
+            plugins.notifyAll(bridge_event.dump());
+        }
         return sendJson(sock, req, http::status::accepted,
                         makeObject({{"id", id}, {"type", type}}));
     }

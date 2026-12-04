@@ -11,7 +11,7 @@ DATA="build/plugin-data"
 LOG="build/plugin-server.log"
 
 echo "== build addons"
-for addon in mock fixtures musicbrainz coverart lrclib lastfm urlimport; do
+for addon in mock fixtures musicbrainz coverart lrclib lastfm urlimport telegram; do
     make -C "server/plugins/examples/$addon" >/dev/null
 done
 mkdir -p build/plugins
@@ -22,6 +22,7 @@ cp server/plugins/examples/coverart/build/libcoverart_addon.so build/plugins/
 cp server/plugins/examples/lrclib/build/liblrclib_addon.so build/plugins/
 cp server/plugins/examples/lastfm/build/liblastfm_addon.so build/plugins/
 cp server/plugins/examples/urlimport/build/liburlimport_addon.so build/plugins/
+cp server/plugins/examples/telegram/build/libtelegram_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 
@@ -54,6 +55,8 @@ start() {
         --lrclib-url "http://127.0.0.1:$MB_PORT" --packs build/packs \
         --lastfm-url "http://127.0.0.1:$MB_PORT" --lastfm-api-key test-key \
         --lastfm-api-secret test-secret --lastfm-session test-session \
+        --telegram-url "http://127.0.0.1:$MB_PORT" --telegram-token test-token \
+        --telegram-chat test-chat \
         --instance music.example.test > "$LOG" 2>&1 &
     SERVER_PID=$!
     for _ in $(seq 1 100); do
@@ -231,6 +234,21 @@ case "$RECS" in *'"source":"lastfm"'*) ;;
     *) echo "FAIL: recommendations source"; exit 1 ;; esac
 case "$RECS" in *'Similar One'*) ;;
     *) echo "FAIL: recommendation cards"; exit 1 ;; esac
+
+echo "== bridge.telegram: уведомление о Listen"
+BRIDGE_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{"enabled":true}' \
+    "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.bridge.telegram")
+[ "$BRIDGE_ON" = "200" ] || { echo "FAIL: enable bridge (got $BRIDGE_ON)"; exit 1; }
+curl -s -o /dev/null -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"type":"Listen","object":{"type":"Track","id":"bridge-track","name":"Alpha","artist_credit":[{"name":"Test Artist"}]}}' \
+    "http://127.0.0.1:$PORT/api/v1/federation/publish"
+for _ in $(seq 1 50); do
+    grep -q "TELEGRAM sendMessage" build/mb-stub.log 2>/dev/null && break
+    sleep 0.1
+done
+grep -q "TELEGRAM sendMessage chat_id=test-chat" build/mb-stub.log 2>/dev/null \
+    || { echo "FAIL: bridge did not notify telegram"; tail -5 build/mb-stub.log; exit 1; }
 
 echo "== stream integrity (sha256)"
 SRC="tests/fixtures/music/Test Artist/Test Album/01-alpha.flac"

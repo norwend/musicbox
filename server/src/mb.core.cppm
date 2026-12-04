@@ -24,6 +24,10 @@ struct Config {
     std::string lastfm_api_key;
     std::string lastfm_api_secret;
     std::string lastfm_session;
+    // Bridge-уведомления (Telegram Bot API) — передаются аддонам bridge.telegram.
+    std::string telegram_url{"https://api.telegram.org"};
+    std::string telegram_token;
+    std::string telegram_chat;
     // Федерация (фаза 3): включается заданием --instance.
     bool federation_enabled{false};
     std::string instance_host;      // music.alice.example
@@ -59,6 +63,9 @@ void printUsage(const char* argv0) {
         << "  --lastfm-api-key   last.fm API key (для аддона scrobble/recommend)\n"
         << "  --lastfm-api-secret last.fm API secret (подпись scrobble)\n"
         << "  --lastfm-session   last.fm session key (sk)\n"
+        << "  --telegram-url URL endpoint Telegram Bot API (default https://api.telegram.org)\n"
+        << "  --telegram-token   токен бота для bridge.telegram\n"
+        << "  --telegram-chat    chat_id для уведомлений\n"
         << "  --instance HOST    включить федерацию: @actor@HOST (WebFinger/Actor/NodeInfo)\n"
         << "  --actor NAME       имя локального актора (default me)\n"
         << "  --public-url URL   публичный URL инстанса (default https://HOST)\n"
@@ -89,6 +96,9 @@ Config parseArgs(int argc, char** argv) {
         else if (arg == "--lastfm-api-key") cfg.lastfm_api_key = next("--lastfm-api-key");
         else if (arg == "--lastfm-api-secret") cfg.lastfm_api_secret = next("--lastfm-api-secret");
         else if (arg == "--lastfm-session") cfg.lastfm_session = next("--lastfm-session");
+        else if (arg == "--telegram-url") cfg.telegram_url = next("--telegram-url");
+        else if (arg == "--telegram-token") cfg.telegram_token = next("--telegram-token");
+        else if (arg == "--telegram-chat") cfg.telegram_chat = next("--telegram-chat");
         else if (arg == "--instance") { cfg.instance_host = next("--instance"); cfg.federation_enabled = true; }
         else if (arg == "--actor") cfg.actor_name = next("--actor");
         else if (arg == "--public-url") cfg.public_url = next("--public-url");

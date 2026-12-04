@@ -46,6 +46,7 @@ public:
         return {};
     }
     virtual void scrobble(const std::string& event_json) { (void)event_json; }
+    virtual void notify(const std::string& event_json) { (void)event_json; }
     virtual std::string recommend(const std::string& query_json) {
         (void)query_json;
         return {};
@@ -175,6 +176,18 @@ class Bridge {
         catch (...) { return report("unknown error", err); }
     }
 
+    static int notifyCb(MbCtxV1* ctx, const char* event, char** err) {
+        (void)ctx;
+        try {
+            instance().notify(event ? event : "");
+            return 0;
+        } catch (const std::exception& e) {
+            return report(e.what(), err);
+        } catch (...) {
+            return report("unknown error", err);
+        }
+    }
+
     static int recommendCb(MbCtxV1* ctx, const char* query, char** out, char** err) {
         (void)ctx;
         if (!out) return -1;
@@ -191,7 +204,7 @@ class Bridge {
 public:
     static const MbPluginV1* vtable() {
         static const MbPluginV1 v{manifestCb, initCb, configureCb, shutdownCb,
-                                  {searchCb, fetchCb, importCb, scrobbleCb, recommendCb}};
+                                  {searchCb, fetchCb, importCb, scrobbleCb, recommendCb, notifyCb}};
         return &v;
     }
 };

@@ -42,6 +42,9 @@ public:
                                                       const std::string& query_json);
     bool scrobble(const std::string& id, const std::string& event_json, std::string& error);
 
+    // Рассылает событие всем включённым bridge-аддонам (best-effort, ошибки в консоль).
+    void notifyAll(const std::string& event_json);
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

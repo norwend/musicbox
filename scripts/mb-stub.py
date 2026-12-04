@@ -19,8 +19,22 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
 
+    def send_json(self, payload):
+        data = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/bot") and parsed.path.rstrip("/").endswith("/sendMessage"):
+            params = parse_qs(parsed.query)
+            print("TELEGRAM sendMessage chat_id=%s text=%s" % (
+                (params.get("chat_id") or [""])[0], (params.get("text") or [""])[0]), flush=True)
+            self.send_json({"ok": True, "result": {"message_id": 1}})
+            return
         if parsed.path.rstrip("/") == "/2.0":
             self.handle_lastfm(parse_qs(parsed.query))
             return
