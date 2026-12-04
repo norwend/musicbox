@@ -222,5 +222,11 @@ case "$PROVIDERS2" in
     *'"enabled":true'*) ;;
     *) echo "FAIL: enabled state not persisted"; exit 1 ;;
 esac
+PERSISTED_JOB=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/job-1")
+echo "$PERSISTED_JOB"
+case "$PERSISTED_JOB" in
+    *'"status":"done"'*) ;;
+    *) echo "FAIL: completed job not persisted across restart"; exit 1 ;;
+esac
 
 echo "PLUGINS E2E OK"

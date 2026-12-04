@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
         std::println(std::cerr, "[info] plugins: {} loaded from {}", plugins.list().size(),
                      cfg.plugins_dir.string());
 
-        Mb::JobStore jobs;
+        Mb::JobStore jobs(database);
         Mb::runHttpServer(cfg, database, plugins, jobs);
     } catch (const std::exception& e) {
         std::cerr << "fatal: " << e.what() << '\n';

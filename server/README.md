@@ -50,7 +50,7 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | PATCH | `/api/v1/providers/{id}` | включить/выключить аддон (`{"enabled": true}`) |
 | POST | `/api/v1/providers/{id}/search` | вызвать `metadata_search` аддона |
 | POST | `/api/v1/import` | импорт: `{"source","params"}` → job (202) |
-| GET | `/api/v1/jobs/{id}` | статус/результат задачи |
+| GET | `/api/v1/jobs/{id}` | статус/результат задачи (персистентны в SQLite) |
 | GET | `/api/v1/artwork/{album_id}` | обложка альбома (JPEG, после обогащения) |
 | GET | `/api/v1/tracks/{id}/lyrics` | тексты (plain + synced LRC) из LRCLIB |
 | GET | `/api/v1/packs` | клиентские паки (манифесты из `--packs`) |

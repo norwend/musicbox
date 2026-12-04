@@ -31,6 +31,16 @@ struct TrackRow {
     std::string path;
 };
 
+struct JobRow {
+    std::string id;
+    std::string kind;
+    std::string status;
+    int progress{};
+    std::string log;  // строки через '\n'
+    std::string result_json;
+    std::string error;
+};
+
 class Db {
 public:
     explicit Db(const std::filesystem::path& file)
@@ -62,6 +72,15 @@ public:
             );
             CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album_id);
             CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
+            CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                status TEXT NOT NULL,
+                progress INTEGER NOT NULL DEFAULT 0,
+                log_text TEXT NOT NULL DEFAULT '',
+                result_json TEXT NOT NULL DEFAULT '',
+                error TEXT NOT NULL DEFAULT ''
+            );
             CREATE TABLE IF NOT EXISTS plugins (
                 id TEXT PRIMARY KEY,
                 enabled INTEGER NOT NULL DEFAULT 0
@@ -233,6 +252,44 @@ public:
         s.bindText(1, path);
         s.bindInt64(2, album_id);
         s.exec();
+    }
+
+    // Персистентность фоновых задач (write-through из JobStore).
+    void saveJob(const std::string& id, const std::string& kind, const std::string& status,
+                 int progress, const std::string& log, const std::string& result_json,
+                 const std::string& error) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO jobs(id, kind, status, progress, log_text, result_json, error) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, status = excluded.status, "
+                    "progress = excluded.progress, log_text = excluded.log_text, "
+                    "result_json = excluded.result_json, error = excluded.error;");
+        s.bindText(1, id);
+        s.bindText(2, kind);
+        s.bindText(3, status);
+        s.bindInt64(4, progress);
+        s.bindText(5, log);
+        s.bindText(6, result_json);
+        s.bindText(7, error);
+        s.exec();
+    }
+
+    std::vector<JobRow> loadJobs() {
+        std::lock_guard lock(mu_);
+        std::vector<JobRow> rows;
+        Stmt s(db_, "SELECT id, kind, status, progress, log_text, result_json, error FROM jobs ORDER BY id;");
+        while (s.step()) {
+            JobRow row;
+            row.id = s.colText(0);
+            row.kind = s.colText(1);
+            row.status = s.colText(2);
+            row.progress = static_cast<int>(s.colInt64(3));
+            row.log = s.colText(4);
+            row.result_json = s.colText(5);
+            row.error = s.colText(6);
+            rows.push_back(std::move(row));
+        }
+        return rows;
     }
 
 private:
