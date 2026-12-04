@@ -31,7 +31,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   (shuffle/repeat/select/advance), модель библиотеки (избранное), POSIX-транспорт для
   Linux/Android. 11 юнит-тестов (`ctest`) и интеграционный тест против живого сервера
   (реальный HTTP + Range 206). См. [core/README.md](../core/README.md).
-  Дальше по фазе: SwiftUI-каркас поверх `mbcore` (C-API-мост) и сборка `.ipa` в CI.
+- **C-API и iOS-каркас (инкремент 3):** C-API `mbcore.h` (opaque-клиент, JSON-ответы, коды
+  ошибок, `mb_free`) — проверен интеграционным тестом, включая ошибочный токен (rc=3);
+  iOS-каркас: xcodegen-спека ([ios/project.yml](../ios/project.yml)), bridging header,
+  Swift-обёртка C-API, экраны Библиотека/Альбом/Плеер (AVPlayer + Range), Linux-CI
+  ([.github/workflows/ci.yml](../.github/workflows/ci.yml)), macOS-джоба под флагом.
+  Сборка iOS проверяется в CI на macOS-раннере (локально Linux — нет Xcode).
 
 ## Зависимости
 

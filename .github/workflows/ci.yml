@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Build server
+        run: |
+          nix develop path:$PWD/infra#server -c bash -c \
+            'cmake -S server -B build/server -G Ninja && cmake --build build/server'
+      - name: mbcore unit tests
+        run: |
+          nix develop path:$PWD/infra#server -c bash -c \
+            'cmake -S core -B build/core -G Ninja && cmake --build build/core && ctest --test-dir build/core --output-on-failure'
+      - name: Integration tests (real server + mbcore)
+        run: |
+          nix develop path:$PWD/infra#server -c bash -c '
+            scripts/make-fixtures.sh
+            ./build/server/musicbox-server --library tests/fixtures/music --data build/test-data --port 18080 &
+            for i in $(seq 1 100); do curl -sf http://127.0.0.1:18080/api/v1/healthz >/dev/null && break; sleep 0.2; done
+            MBCORE_BASE_URL=http://127.0.0.1:18080 MBCORE_TOKEN=musicbox-dev ./build/core/mbcore-integration
+          '
+
+  ios:
+    # Включается переменной репозитория ENABLE_IOS_CI=true (нужен macOS-раннер).
+    if: vars.ENABLE_IOS_CI == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: brew install xcodegen nlohmann-json cmake ninja
+      - name: Build mbcore for iOS
+        run: |
+          cmake -S core -B build/mbcore-ios -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+          cmake --build build/mbcore-ios --config Release
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+      - name: Build app (simulator)
+        run: |
+          xcodebuild -project ios/MusicBox.xcodeproj -scheme MusicBox \
+            -destination 'platform=iOS Simulator,name=iPhone 17' build

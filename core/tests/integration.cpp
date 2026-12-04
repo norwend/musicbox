@@ -2,6 +2,7 @@
 //   MBCORE_BASE_URL=http://127.0.0.1:18080 MBCORE_TOKEN=musicbox-dev ./mbcore-integration
 
 #include "mbcore/api.hpp"
+#include "mbcore/capi.h"
 #include "mbcore/http_posix.hpp"
 #include "mbcore/library.hpp"
 
@@ -68,6 +69,55 @@ int main() {
         return 1;
     }
     std::cout << "stream range: 206, " << response->body.size() << " bytes, " << *content_range << "\n";
+
+    // ---- C-API (мост для Swift/JNI) ----
+    mbcore_client* client = mbcore_client_create(base, token_value.c_str());
+    if (!client) {
+        std::cerr << "capi: client_create failed\n";
+        return 1;
+    }
+    char* c_json = nullptr;
+    char* c_err = nullptr;
+    int c_rc = mbcore_albums(client, "title", &c_json, &c_err);
+    if (c_rc != MBCORE_OK || !c_json) {
+        std::cerr << "capi: albums failed rc=" << c_rc << " err=" << (c_err ? c_err : "?") << "\n";
+        return 1;
+    }
+    const std::string albums_json(c_json);
+    mb_free(c_json);
+    if (albums_json.find("\"items\"") == std::string::npos) {
+        std::cerr << "capi: albums json has no items\n";
+        return 1;
+    }
+    std::cout << "capi albums: " << albums_json.size() << " bytes JSON\n";
+
+    char* c_url = nullptr;
+    c_rc = mbcore_stream_url(client, detail->tracks.front().id, &c_url, &c_err);
+    if (c_rc != MBCORE_OK || !c_url) {
+        std::cerr << "capi: stream_url failed rc=" << c_rc << "\n";
+        return 1;
+    }
+    const std::string stream_url(c_url);
+    mb_free(c_url);
+    if (stream_url.find("/api/v1/tracks/") == std::string::npos) {
+        std::cerr << "capi: unexpected stream url " << stream_url << "\n";
+        return 1;
+    }
+    std::cout << "capi stream url: " << stream_url << "\n";
+
+    // Ошибочный токен → MBCORE_ERR_HTTP и текст ошибки.
+    mbcore_client* bad = mbcore_client_create(base, "wrong-token");
+    char* bad_json = nullptr;
+    char* bad_err = nullptr;
+    c_rc = mbcore_albums(bad, "year", &bad_json, &bad_err);
+    if (c_rc != MBCORE_ERR_HTTP || !bad_err) {
+        std::cerr << "capi: expected HTTP error for bad token, got rc=" << c_rc << "\n";
+        return 1;
+    }
+    std::cout << "capi bad-token error: rc=" << c_rc << " (" << bad_err << ")\n";
+    mb_free(bad_err);
+    mbcore_client_destroy(bad);
+    mbcore_client_destroy(client);
 
     std::cout << "mbcore-integration: OK\n";
     return 0;

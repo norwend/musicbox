@@ -11,6 +11,7 @@ find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 
 add_library(mbcore STATIC
   src/api.cpp
+  src/capi.cpp
   src/http.cpp
   src/http_posix.cpp
   src/library.cpp

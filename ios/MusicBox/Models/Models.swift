@@ -1,0 +1,61 @@
+import Foundation
+
+// Модели — зеркало JSON API (docs/api/openapi.yaml).
+
+struct Items<T: Decodable>: Decodable {
+    let items: [T]
+}
+
+struct Artist: Decodable, Identifiable, Hashable {
+    let id: Int64
+    let name: String
+}
+
+struct Album: Decodable, Identifiable, Hashable {
+    let id: Int64
+    let title: String
+    let artist: String
+    let year: Int
+    let genre: String
+    let trackCount: Int
+    let coverURL: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, year, genre
+        case trackCount = "track_count"
+        case coverURL = "cover_url"
+    }
+}
+
+struct Track: Decodable, Identifiable, Hashable {
+    let id: Int64
+    let albumID: Int64
+    let title: String
+    let artist: String
+    let album: String
+    let trackNo: Int
+    let duration: Int
+    let format: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, album, duration, format
+        case albumID = "album_id"
+        case trackNo = "track_no"
+    }
+}
+
+struct AlbumDetail: Decodable {
+    let id: Int64
+    let title: String
+    let artist: String
+    let year: Int
+    let trackCount: Int
+    let coverURL: String?
+    let tracks: [Track]
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, year, tracks
+        case trackCount = "track_count"
+        case coverURL = "cover_url"
+    }
+}

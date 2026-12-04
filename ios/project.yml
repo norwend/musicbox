@@ -1,0 +1,45 @@
+name: MusicBox
+options:
+  bundleIdPrefix: app.musicbox
+  deploymentTarget:
+    iOS: "26.0"
+  xcodeVersion: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    GENERATE_INFOPLIST_FILE: NO
+targets:
+  MusicBox:
+    type: application
+    platform: iOS
+    sources:
+      - path: MusicBox
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.musicbox.client
+        PRODUCT_NAME: MusicBox
+        SWIFT_OBJC_BRIDGING_HEADER: MusicBox/Bridge/MbcoreC.h
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/../core/include
+        LIBRARY_SEARCH_PATHS:
+          - $(SRCROOT)/../build/mbcore-ios/$(CONFIGURATION)-$(PLATFORM_NAME)
+        OTHER_LDFLAGS:
+          - -lmbcore
+    info:
+      path: MusicBox/Info.plist
+      properties:
+        CFBundleDisplayName: MusicBox
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+schemes:
+  MusicBox:
+    build:
+      targets:
+        MusicBox: all
+    run:
+      config: Debug
+    archive:
+      config: Release
