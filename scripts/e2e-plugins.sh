@@ -350,6 +350,28 @@ GONE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" \
     "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID")
 [ "$GONE_CODE" = "404" ] || { echo "FAIL: deleted playlist should be 404 ($GONE_CODE)"; exit 1; }
 
+echo "== транскодинг (fmt=alac/aac128)"
+AAC_CODE=$(curl -s -o build/out.aac -w '%{http_code}' -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream?fmt=aac128")
+[ "$AAC_CODE" = "200" ] || { echo "FAIL: aac128 ($AAC_CODE)"; exit 1; }
+[ "$(stat -c %s build/out.aac)" -gt 1000 ] || { echo "FAIL: aac128 too small"; exit 1; }
+[ "$(od -An -tx1 -N1 build/out.aac | tr -d ' ')" = "ff" ] \
+    || { echo "FAIL: aac128 не ADTS (нет sync 0xFF)"; exit 1; }
+ALAC_CODE=$(curl -s -o build/out.m4a -w '%{http_code}' -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream?fmt=alac")
+[ "$ALAC_CODE" = "200" ] || { echo "FAIL: alac ($ALAC_CODE)"; exit 1; }
+[ "$(stat -c %s build/out.m4a)" -gt 1000 ] || { echo "FAIL: alac too small"; exit 1; }
+[ "$(head -c 8 build/out.m4a | tail -c 4)" = "ftyp" ] \
+    || { echo "FAIL: alac не fragmented mp4"; exit 1; }
+BADFMT_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream?fmt=mp3")
+[ "$BADFMT_CODE" = "400" ] || { echo "FAIL: bad fmt should be 400 ($BADFMT_CODE)"; exit 1; }
+ALBUM_DETAIL=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID")
+case "$ALBUM_DETAIL" in
+    *'"playable_formats":["original","alac","aac256","aac128"]'*) ;;
+    *) echo "$ALBUM_DETAIL"; echo "FAIL: playable_formats"; exit 1 ;;
+esac
+
 echo "== providers?capability="
 PROV_CAP=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers?capability=metadata.lookup")
 case "$PROV_CAP" in *'org.musicbox.musicbrainz'*) ;; *) echo "$PROV_CAP"; echo "FAIL: capability filter"; exit 1 ;; esac

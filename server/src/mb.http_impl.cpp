@@ -131,6 +131,16 @@ bool authorized(const Mb::Config& cfg, const http::request<http::string_body>& r
     return std::string(it->value()) == "Bearer " + cfg.token;
 }
 
+std::string shellQuote(const std::string& value) {
+    std::string out = "\"";
+    for (const char c : value) {
+        if (c == '"' || c == '\\') out.push_back('\\');
+        out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
+}
+
 // Разбирает :id из пути; при неудаче шлёт 400 и возвращает nullopt.
 std::optional<std::int64_t> pathId(tcp::socket& sock, const http::request<http::string_body>& req,
                                    const std::string& value) {
@@ -238,7 +248,8 @@ json trackJson(const Mb::TrackRow& t) {
     return makeObject({{"id", t.id}, {"album_id", t.album_id}, {"title", t.title},
                         {"artist", t.artist}, {"album", t.album}, {"track_no", t.track_no},
                         {"duration", t.duration}, {"format", t.format},
-                        {"playable_formats", json::array({"original"})}, {"cover_url", nullptr}});
+                        {"playable_formats", json::array({"original", "alac", "aac256", "aac128"})},
+                        {"cover_url", nullptr}});
 }
 
 std::string contentTypeFor(const std::string& format) {
@@ -279,10 +290,72 @@ bool parseRange(const std::string& header, std::uint64_t total,
     }
 }
 
+void streamTranscoded(tcp::socket& sock, const http::request<http::string_body>& req,
+                       const Mb::TrackRow& track, const std::string& fmt) {
+    std::string codec_args;
+    std::string content_type;
+    if (fmt == "alac") {
+        codec_args = "-c:a alac -f mp4 -movflags +frag_keyframe+empty_moov";
+        content_type = "audio/mp4";
+    } else if (fmt == "aac256") {
+        codec_args = "-c:a aac -b:a 256k -f adts";
+        content_type = "audio/aac";
+    } else if (fmt == "aac128") {
+        codec_args = "-c:a aac -b:a 128k -f adts";
+        content_type = "audio/aac";
+    } else {
+        return sendError(sock, req, http::status::bad_request, "unknown fmt");
+    }
+
+    // ffmpeg пишет в stdout; тело уходит чанками (chunked) — без Content-Length/seek.
+    const std::string command = "ffmpeg -hide_banner -loglevel error -i " +
+                                shellQuote(track.path) + " -map 0:a:0 -map_metadata -1 " +
+                                codec_args + " pipe:1";
+    FILE* pipe = ::popen(command.c_str(), "r");
+    if (!pipe) return sendError(sock, req, http::status::internal_server_error, "ffmpeg failed");
+
+    http::response<http::buffer_body> res{http::status::ok, req.version()};
+    res.set(http::field::content_type, content_type);
+    res.set(http::field::server, "musicbox/" + std::string(Mb::version));
+    res.chunked(true);
+    res.keep_alive(false);
+
+    beast::error_code stream_ec;
+    http::response_serializer<http::buffer_body> sr{res};
+    http::write_header(sock, sr, stream_ec);
+    if (stream_ec) {
+        ::pclose(pipe);
+        return;
+    }
+
+    std::array<char, 64 * 1024> chunk_buffer{};
+    while (true) {
+        const auto got = ::fread(chunk_buffer.data(), 1, chunk_buffer.size(), pipe);
+        if (got == 0) break;
+        res.body().data = chunk_buffer.data();
+        res.body().size = got;
+        res.body().more = true;
+        http::write(sock, sr, stream_ec);
+        if (stream_ec == http::error::need_buffer) {
+            stream_ec = {};
+            continue;
+        }
+        if (stream_ec) break;
+    }
+    if (!stream_ec) {
+        res.body().data = nullptr;
+        res.body().size = 0;
+        res.body().more = false;
+        http::write(sock, sr, stream_ec);  // финализируем chunked-поток
+    }
+    ::pclose(pipe);
+}
+
 void streamTrack(tcp::socket& sock, const http::request<http::string_body>& req,
-                  std::int64_t track_id, Mb::Db& database) {
+                  std::int64_t track_id, Mb::Db& database, const std::string& fmt) {
     auto t = database.track(track_id);
     if (!t) return sendError(sock, req, http::status::not_found, "track not found");
+    if (fmt != "original") return streamTranscoded(sock, req, *t, fmt);
 
     std::error_code ec;
     const auto total = std::filesystem::file_size(t->path, ec);
@@ -655,7 +728,12 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "stream" && req.method() == http::verb::get) {
         const auto id = pathId(sock, req, seg[3]);
         if (!id) return;
-        return streamTrack(sock, req, *id, database);
+        const auto fmt = queryParam(r.query, "fmt").value_or("original");
+        if (fmt != "original" && fmt != "alac" && fmt != "aac256" && fmt != "aac128") {
+            return sendError(sock, req, http::status::bad_request,
+                             "fmt must be original|alac|aac256|aac128");
+        }
+        return streamTrack(sock, req, *id, database, fmt);
     }
 
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "metadata" &&

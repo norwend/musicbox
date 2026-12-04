@@ -49,7 +49,7 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/api/v1/library/albums/{id}` | альбом с треками |
 | GET | `/api/v1/library/artists` | исполнители |
 | GET | `/api/v1/search?q=` | поиск (title/artist/album) |
-| GET | `/api/v1/tracks/{id}/stream` | аудио: Range (206), ETag/If-Range |
+| GET | `/api/v1/tracks/{id}/stream` | аудио: Range (206), ETag/If-Range; `?fmt=alac\|aac256\|aac128` — транскод (chunked, без перемотки) |
 | POST | `/api/v1/library/scan` | пересканировать корни |
 | GET | `/api/v1/providers?capability=` | реестр аддонов |
 | PATCH | `/api/v1/providers/{id}` | включить/выключить аддон (`{"enabled": true}`) |

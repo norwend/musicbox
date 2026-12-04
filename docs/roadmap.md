@@ -26,7 +26,7 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 - **Фаза 1** ✅ — сервер: модули `mb.core/db/library/http`, скан TagLib, SQLite, REST,
   Range-стриминг (бит-в-бит, sha256 в E2E), ETag/If-Range, upload; `mbcore` (API/очередь/транспорт)
   + C-API; SwiftUI-каркас (библиотека/альбом/плеер, буферизация 15 с, обложки AsyncImage).
-  Не сделано из фазы 1: встроенный CUESHEET, транскодинг (ALAC/AAC), WS-события,
+  Не сделано из фазы 1: встроенный CUESHEET, WS-события,
   Now Playing (локскрин/фон) в iOS, офлайн-менеджер в mbcore, UI-переключатель
   сортировки, прогон iOS в CI.
 - **Фаза 2** ✅ по инфраструктуре и аддонам — SDK (ABI v3), реестр (dlopen/enable/persist),
@@ -47,6 +47,12 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `POST/DELETE /playlists/{id}/items` (`track_ids[]`, 204). E2E: создать → добавить 2 трека
   → track_count=2 → rename → убрать трек → удалить → 404. Клиент (mbcore/iOS) и шаринг
   `mb:shared` (фаза 3) — следующими инкрементами.
+- **Транскодинг ALAC/AAC (инкремент, фаза 1):** `?fmt=alac|aac256|aac128` в стриме —
+  ffmpeg-пайп в сокет: ALAC = fragmented MP4 (`-movflags +frag_keyframe+empty_moov`),
+  AAC = ADTS (`-b:a 256k/128k`), ответ chunked без Content-Length (перемотка для
+  транскодов не поддерживается — original по-прежнему с Range/ETag); `playable_formats`
+  в JSON треков = `[original, alac, aac256, aac128]`, неизвестный fmt → 400. E2E: aac128
+  начинается с ADTS-sync 0xFF, alac — с `ftyp`, bad fmt → 400.
 - **Cue-разделение FLAC (инкремент, фаза 1):** модуль `mb.cue` — парсер внешних
   `.cue` (одно-/мультифайловый: FILE-секции, TRACK/TITLE/PERFORMER, INDEX 01; INDEX 00 —
   pregap). Сканер собирает cue-листы, «занимает» описанные файлы (целиком не импортируются),
