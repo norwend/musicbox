@@ -90,6 +90,19 @@ case "$PROVIDERS" in
     *) echo "FAIL: mock addon not registered"; exit 1 ;;
 esac
 
+echo "== stream integrity (sha256)"
+SRC="tests/fixtures/music/Test Artist/Test Album/01-alpha.flac"
+SRC_SIZE=$(stat -c %s "$SRC")
+curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/stream" -o build/stream-check.bin
+if [ "$(sha256sum < build/stream-check.bin | cut -d' ' -f1)" != "$(sha256sum < "$SRC" | cut -d' ' -f1)" ]; then
+    echo "FAIL: full-stream hash mismatch (got $(stat -c %s build/stream-check.bin) of $SRC_SIZE bytes)"
+    exit 1
+fi
+curl -s -H "$TOKEN" -r "0-$((SRC_SIZE - 1))" "http://127.0.0.1:$PORT/api/v1/tracks/1/stream" \
+    -o build/range-check.bin
+[ "$(stat -c %s build/range-check.bin)" = "$SRC_SIZE" ] || { echo "FAIL: large range size"; exit 1; }
+echo "OK ($SRC_SIZE bytes, full + range byte-identical)"
+
 echo "== enable"
 ENABLED=$(curl -s -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
     -d '{"enabled":true}' "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.example.mock")

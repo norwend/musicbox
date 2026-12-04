@@ -230,8 +230,10 @@ void streamTrack(tcp::socket& sock, const http::request<http::string_body>& req,
     res.content_length(end - start + 1);
     res.keep_alive(false);
 
+    beast::error_code stream_ec;
     http::response_serializer<http::buffer_body> sr{res};
-    http::write_header(sock, sr);
+    http::write_header(sock, sr, stream_ec);
+    if (stream_ec) return;
 
     std::array<char, 64 * 1024> chunk_buffer{};
     std::uint64_t remaining = end - start + 1;
@@ -244,7 +246,13 @@ void streamTrack(tcp::socket& sock, const http::request<http::string_body>& req,
         res.body().size = got;
         res.body().more = remaining > got;
         remaining -= got;
-        http::write(sock, sr);
+        // Beast: need_buffer — это штатный сигнал «дай следующий кусок тела».
+        http::write(sock, sr, stream_ec);
+        if (stream_ec == http::error::need_buffer) {
+            stream_ec = {};
+            continue;
+        }
+        if (stream_ec) return;
     }
 }
 
