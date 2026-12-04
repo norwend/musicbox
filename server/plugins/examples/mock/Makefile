@@ -8,6 +8,10 @@ CXX ?= g++
 CXXFLAGS ?= -std=c++23 -fmodules -O2 -Wall -Wextra
 BUILD := build
 
+.DEFAULT_GOAL := all
+
+all: $(BUILD)/libmock_addon.so $(BUILD)/mb_host_demo
+
 # Каталог C++-заголовков GCC (локаленезависимо) и исходник модуля std:
 STDCXX_DIR := $(shell LC_ALL=C echo | $(CXX) -x c++ -E -v - 2>&1 | sed -n 's|^ \(.*include/c++/[0-9.]*\)/$$|\1|p' | head -1)
 STD_CC := $(STDCXX_DIR)/bits/std.cc
