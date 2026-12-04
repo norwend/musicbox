@@ -17,6 +17,7 @@ import std;
 import mb.core;
 import mb.db;
 import mb.library;
+import mb.plugins;
 
 namespace {
 
@@ -209,8 +210,20 @@ void stream_track(tcp::socket& sock, const http::request<http::string_body>& req
     }
 }
 
+json provider_json(const mb::plugin_info& p) {
+    json caps = json::array();
+    for (const auto& cap : p.capabilities) caps.push_back(cap);
+    return make_object({{"id", p.id},
+                        {"name", p.name},
+                        {"version", p.version},
+                        {"capabilities", caps},
+                        {"enabled", p.enabled},
+                        {"status", p.status}});
+}
+
 void route_request(tcp::socket& sock, const http::request<http::string_body>& req,
-                   const route& r, const mb::config& cfg, mb::db& database) {
+                   const route& r, const mb::config& cfg, mb::db& database,
+                   mb::plugin_host& plugins) {
     const auto& seg = r.segments;
     if (seg.size() < 3 || seg[0] != "api" || seg[1] != "v1") {
         return send_error(sock, req, http::status::not_found, "unknown endpoint");
@@ -275,17 +288,55 @@ void route_request(tcp::socket& sock, const http::request<http::string_body>& re
         return stream_track(sock, req, id, database);
     }
 
+    if (seg.size() == 3 && seg[2] == "providers" && req.method() == http::verb::get) {
+        std::string capability;
+        if (const auto cap = query_param(r.query, "capability")) capability = *cap;
+        json items = json::array();
+        for (const auto& p : plugins.list(capability)) items.push_back(provider_json(p));
+        return send_json(sock, req, http::status::ok, make_object({{"items", items}}));
+    }
+    if (seg.size() == 4 && seg[2] == "providers" && req.method() == http::verb::patch) {
+        json body;
+        try { body = json::parse(req.body()); }
+        catch (const std::exception&) { return send_error(sock, req, http::status::bad_request, "bad json body"); }
+        if (!body.contains("enabled") || !body["enabled"].is_boolean()) {
+            return send_error(sock, req, http::status::bad_request, "enabled (bool) is required");
+        }
+        if (!plugins.set_enabled(seg[3], body["enabled"].get<bool>())) {
+            return send_error(sock, req, http::status::not_found, "provider not found");
+        }
+        const auto info = plugins.get(seg[3]);
+        if (!info) return send_error(sock, req, http::status::not_found, "provider not found");
+        return send_json(sock, req, http::status::ok, provider_json(*info));
+    }
+    if (seg.size() == 5 && seg[2] == "providers" && seg[4] == "search" &&
+        req.method() == http::verb::post) {
+        json body;
+        try { body = json::parse(req.body()); }
+        catch (const std::exception&) { return send_error(sock, req, http::status::bad_request, "bad json body"); }
+        const std::string query = body.value("query", "");
+        if (query.empty()) return send_error(sock, req, http::status::bad_request, "query is required");
+        auto result = plugins.metadata_search(seg[3], make_object({{"query", query}}).dump());
+        if (!result) return send_error(sock, req, http::status::bad_gateway, result.error());
+        try {
+            return send_json(sock, req, http::status::ok, json::parse(*result));
+        } catch (const std::exception&) {
+            return send_json(sock, req, http::status::ok, make_object({{"raw", *result}}));
+        }
+    }
+
     send_error(sock, req, http::status::not_found, "unknown endpoint");
 }
 
-void handle_connection(tcp::socket sock, const mb::config& cfg, mb::db& database) {
+void handle_connection(tcp::socket sock, const mb::config& cfg, mb::db& database,
+                       mb::plugin_host& plugins) {
     beast::error_code ec;
     beast::flat_buffer buffer;
     http::request<http::string_body> req;
     http::read(sock, buffer, req, ec);
     if (ec) return;
     try {
-        route_request(sock, req, parse_target(req.target()), cfg, database);
+        route_request(sock, req, parse_target(req.target()), cfg, database, plugins);
     } catch (const std::exception& e) {
         send_error(sock, req, http::status::internal_server_error, e.what());
     }
@@ -294,7 +345,7 @@ void handle_connection(tcp::socket sock, const mb::config& cfg, mb::db& database
 
 }  // namespace
 
-void mb::run_http_server(const mb::config& cfg, mb::db& database) {
+void mb::run_http_server(const mb::config& cfg, mb::db& database, mb::plugin_host& plugins) {
     asio::io_context io;
     tcp::acceptor acceptor{io, tcp::endpoint{asio::ip::make_address(cfg.host), cfg.port}};
     mb::log_info("listening on " + cfg.host + ":" + std::to_string(cfg.port));
@@ -306,8 +357,8 @@ void mb::run_http_server(const mb::config& cfg, mb::db& database) {
             mb::log_error("accept: " + ec.message());
             continue;
         }
-        std::thread([sock = std::move(socket), cfg, &database]() mutable {
-            handle_connection(std::move(sock), cfg, database);
+        std::thread([sock = std::move(socket), cfg, &database, &plugins]() mutable {
+            handle_connection(std::move(sock), cfg, database, plugins);
         }).detach();
     }
 }

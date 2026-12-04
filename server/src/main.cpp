@@ -4,6 +4,7 @@ import mb.core;
 import mb.db;
 import mb.library;
 import mb.http;
+import mb.plugins;
 
 int main(int argc, char** argv) {
     try {
@@ -16,7 +17,12 @@ int main(int argc, char** argv) {
                      stats.files, stats.added, stats.skipped, stats.failed);
         std::println(std::cerr, "[info] data dir: {}", cfg.data_dir.string());
 
-        mb::run_http_server(cfg, database);
+        mb::plugin_host plugins(database, cfg.plugins_dir);
+        plugins.load_all();
+        std::println(std::cerr, "[info] plugins: {} loaded from {}", plugins.list().size(),
+                     cfg.plugins_dir.string());
+
+        mb::run_http_server(cfg, database, plugins);
     } catch (const std::exception& e) {
         std::cerr << "fatal: " << e.what() << '\n';
         return 1;

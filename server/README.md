@@ -20,10 +20,13 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 ./build/server/musicbox-server \
   --library tests/fixtures/music \
   --data build/test-data \
+  --plugins build/plugins \
   --port 18080
 ```
 
 Токен по умолчанию — `musicbox-dev` (`--no-auth` отключает авторизацию для dev).
+`--plugins DIR` — каталог аддонов (`.so`, ABI `mb.plugin`); пустой/несуществующий каталог
+допустим.
 
 ## API (фаза 1)
 
@@ -36,6 +39,9 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/api/v1/search?q=` | поиск (title/artist/album) |
 | GET | `/api/v1/tracks/{id}/stream` | аудио; обязателен `Range` (206) |
 | POST | `/api/v1/library/scan` | пересканировать корни |
+| GET | `/api/v1/providers?capability=` | реестр аддонов |
+| PATCH | `/api/v1/providers/{id}` | включить/выключить аддон (`{"enabled": true}`) |
+| POST | `/api/v1/providers/{id}/search` | вызвать `metadata_search` аддона |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.
 

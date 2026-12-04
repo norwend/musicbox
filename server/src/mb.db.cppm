@@ -60,6 +60,10 @@ public:
             );
             CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album_id);
             CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
+            CREATE TABLE IF NOT EXISTS plugins (
+                id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 0
+            );
         )");
     }
 
@@ -175,6 +179,23 @@ public:
         stmt s(db_, "SELECT id, name FROM artists ORDER BY name;");
         while (s.step()) out.emplace_back(s.col_int64(0), s.col_text(1));
         return out;
+    }
+
+    std::optional<bool> plugin_enabled(const std::string& id) {
+        std::lock_guard lock(mu_);
+        stmt s(db_, "SELECT enabled FROM plugins WHERE id = ?;");
+        s.bind_text(1, id);
+        if (!s.step()) return std::nullopt;
+        return s.col_int64(0) != 0;
+    }
+
+    void set_plugin_enabled(const std::string& id, bool enabled) {
+        std::lock_guard lock(mu_);
+        stmt s(db_, "INSERT INTO plugins(id, enabled) VALUES (?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled;");
+        s.bind_text(1, id);
+        s.bind_int64(2, enabled ? 1 : 0);
+        s.exec();
     }
 
 private:

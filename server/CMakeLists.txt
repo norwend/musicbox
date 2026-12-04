@@ -24,13 +24,21 @@ find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 add_library(mb_modules OBJECT)
 target_sources(mb_modules
   PUBLIC
-    FILE_SET CXX_MODULES FILES
+    FILE_SET CXX_MODULES
+    BASE_DIRS src plugins/sdk
+    FILES
       src/mb.core.cppm
       src/mb.db.cppm
       src/mb.library.cppm
       src/mb.http.cppm
+      src/mb.plugins.cppm
+      plugins/sdk/mb.plugin.cppm
 )
-target_sources(mb_modules PRIVATE src/mb.http_impl.cpp)
+target_sources(mb_modules PRIVATE
+  src/mb.http_impl.cpp
+  src/mb.plugins_impl.cpp
+)
+target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS})
 target_include_directories(mb_modules PUBLIC
   "${BOOST_INCLUDE_DIR}"
   "${NLOHMANN_INCLUDE_DIR}"

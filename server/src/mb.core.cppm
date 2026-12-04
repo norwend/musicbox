@@ -13,6 +13,7 @@ struct config {
     std::string token = "musicbox-dev";
     std::filesystem::path data_dir = "data";
     std::vector<std::filesystem::path> library_roots{"library"};
+    std::filesystem::path plugins_dir{"plugins"};
     bool auth_required = true;
 };
 
@@ -31,6 +32,7 @@ void print_usage(const char* argv0) {
         << "  --port PORT        порт (default 8080)\n"
         << "  --data DIR         каталог данных (default data)\n"
         << "  --library DIR      корень библиотеки, можно повторять (default library)\n"
+        << "  --plugins DIR      каталог аддонов .so (default plugins)\n"
         << "  --token TOKEN      bearer-токен (default musicbox-dev)\n"
         << "  --no-auth          отключить авторизацию (только для dev)\n";
 }
@@ -48,6 +50,7 @@ config parse_args(int argc, char** argv) {
         else if (arg == "--port") cfg.port = static_cast<std::uint16_t>(std::stoi(next("--port")));
         else if (arg == "--data") cfg.data_dir = next("--data");
         else if (arg == "--library") custom_roots.emplace_back(next("--library"));
+        else if (arg == "--plugins") cfg.plugins_dir = next("--plugins");
         else if (arg == "--token") cfg.token = next("--token");
         else if (arg == "--no-auth") cfg.auth_required = false;
         else if (arg == "--help" || arg == "-h") { print_usage(argv[0]); std::exit(0); }

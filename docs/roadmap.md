@@ -37,6 +37,11 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   Swift-обёртка C-API, экраны Библиотека/Альбом/Плеер (AVPlayer + Range), Linux-CI
   ([.github/workflows/ci.yml](../.github/workflows/ci.yml)), macOS-джоба под флагом.
   Сборка iOS проверяется в CI на macOS-раннере (локально Linux — нет Xcode).
+- **Фаза 2 — старт (инкремент 4):** реестр аддонов `mb.plugins` — dlopen `plugins/*.so`,
+  разбор манифестов, enable/disable с персистом в SQLite, `GET /providers`, `PATCH /providers/{id}`,
+  `POST /providers/{id}/search` (сквозной вызов ABI). E2E: [scripts/e2e-plugins.sh](../scripts/e2e-plugins.sh)
+  на mock-аддоне из SDK. Дальше: `POST /import` через аддон-источник, метаданные
+  (MusicBrainz/AcoustID/CAA/LRCLIB) как аддоны, `GET /packs`.
 
 ## Зависимости
 

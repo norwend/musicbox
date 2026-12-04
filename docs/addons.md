@@ -215,13 +215,21 @@ XMPP: лёгкий встроенный клиент или Prosody-компон
 
 ```
 GET /api/v1/providers?capability=import
-→ [{id, name, capabilities, formSchema, config, enabled, status}]
+→ {"items": [{id, name, version, capabilities, enabled, status}]}
 
-POST /api/v1/import {source, params}          ← params соответствуют formSchema
+PATCH /api/v1/providers/{id}  {"enabled": true}   ← персистится в БД, init/shutdown аддона
+POST  /api/v1/providers/{id}/search  {"query": "..."} ← проксирование в metadata_search аддона
+POST  /api/v1/import {source, params}          ← params соответствуют formSchema
 GET  /api/v1/packs                            ← манифесты клиентских паков (после авторизации)
 POST /api/v1/packs/{id}/activate
 WS: providers.changed, pack.updated
 ```
+
+**Реализовано (инкремент 4):** реестр `mb.plugins` — dlopen `plugins/*.so`, разбор манифеста,
+`GET /providers` (фильтр `capability`), `PATCH /providers/{id}` (enable/disable с персистом в
+SQLite и вызовом `init`/`shutdown`), `POST /providers/{id}/search` — сквозной вызов ABI
+(проверено E2E-скриптом [scripts/e2e-plugins.sh](../scripts/e2e-plugins.sh) на mock-аддоне).
+Импорт/паки/WS-события — следующие инкременты фазы 2.
 
 Экран «Добавить музыку» в iOS строится динамически: для каждого `import.source` — форма из
 `formSchema` (поле «Ссылка Bandcamp», выбор чата Telegram…); результаты — `SearchResults`/
