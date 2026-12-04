@@ -5,6 +5,7 @@ import mb.db;
 import mb.library;
 import mb.http;
 import mb.plugins;
+import mb.federation;
 import mb.jobs;
 
 int main(int argc, char** argv) {
@@ -17,6 +18,10 @@ int main(int argc, char** argv) {
         if (cfg.packs_dir.empty()) cfg.packs_dir = cfg.data_dir / "packs";
         if (cfg.federation_enabled && cfg.public_url.empty() && !cfg.instance_host.empty()) {
             cfg.public_url = "https://" + cfg.instance_host;
+        }
+        if (cfg.federation_enabled) {
+            const auto identity = Mb::loadOrCreateIdentity(cfg.data_dir / "federation");
+            cfg.federation_public_key_pem = identity.public_pem;
         }
         std::filesystem::create_directories(cfg.packs_dir);
 

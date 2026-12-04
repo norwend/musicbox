@@ -16,8 +16,43 @@ struct FederationConfig {
     std::string instance_host;      // host[:port], напр. music.alice.example
     std::string actor_name{"me"};   // локальный актор (владелец)
     std::string public_url;         // https://music.alice.example
+    std::string public_key_pem;     // PEM публичного ключа актора (для actorDocument)
     bool enabled{false};
 };
+
+struct FederationIdentity {
+    std::string private_pem;
+    std::string public_pem;
+};
+
+// RSA-2048: загружает key.pem/pub.pem из каталога или создаёт их (private — 0600).
+FederationIdentity loadOrCreateIdentity(const std::filesystem::path& dir);
+
+std::string sha256Base64(const std::string& data);
+
+struct SignedHeaders {
+    std::string date;
+    std::string digest;
+    std::string signature;
+};
+
+// draft-cavage HTTP Signatures: (request-target) host date digest, rsa-sha256.
+SignedHeaders signRequest(const FederationIdentity& identity, const std::string& key_id,
+                          const std::string& method, const std::string& target,
+                          const std::string& host, const std::string& body);
+
+std::optional<std::string> signatureKeyId(const std::string& signature_header);
+
+struct SignatureCheck {
+    bool valid{false};
+    std::string reason;
+    std::string key_id;
+};
+
+SignatureCheck verifyRequest(const std::string& public_pem, const std::string& signature_header,
+                             const std::string& digest_header, const std::string& method,
+                             const std::string& target, const std::string& host,
+                             const std::string& date, const std::string& body);
 
 // JSON или пустая строка (неизвестный resource/актор).
 std::string webfinger(const FederationConfig& cfg, const std::string& resource);

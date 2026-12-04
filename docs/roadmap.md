@@ -82,6 +82,15 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `GET /packs` — манифесты паков из `--packs` (для iOS: шейдер-паки/темы).
   Юнит-тест разбора LRCLIB + E2E через stub (синхронные строки и список паков).
   Далее: персистентность job, WS-события, last.fm-аддон, федерация (фаза 3).
+- **Фаза 3, HTTP Signatures и inbox (инкремент 15):** RSA-2048 идентичность актора
+  (`data/federation/key.pem|pub.pem`, генерируется при `--instance`), `publicKeyPem` в actor
+  документе; подпись/проверка draft-cavage (`(request-target) host date digest`, rsa-sha256,
+  Digest = SHA-256), `Signature`/`Date`/`Digest` заголовки; inbox (`POST /federation/inbox`,
+  `POST /federation/actors/{name}/inbox`): без подписи — 401, внешний актор фетчится для ключа,
+  активности идемпотентно в SQLite, `Follow` → подписчик (одобрение вручную — allowlist);
+  `GET /federation/actors/{name}/followers`. Юнит-тест round-trip/тамперинга + E2E
+  (unsigned 401 → signed Follow 202 → followers). Далее: outbox/доставка, Accept/Undo,
+  Listen/Like, Date-окно ±60с и блок-лист.
 - **Фаза 3, фундамент федерации (инкремент 14):** модуль `mb.federation` — WebFinger
   (`acct:actor@instance` → актор), ActivityPub Actor (`Person` с `inbox/outbox/followers/
   following/sharedInbox`), NodeInfo 2.1 (discovery + документ со статистикой). Публичные

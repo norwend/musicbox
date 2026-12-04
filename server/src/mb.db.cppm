@@ -72,6 +72,18 @@ public:
             );
             CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album_id);
             CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
+            CREATE TABLE IF NOT EXISTS activities (
+                id TEXT PRIMARY KEY,
+                type TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS followers (
+                actor TEXT PRIMARY KEY,
+                approved INTEGER NOT NULL DEFAULT 0,
+                created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY,
                 kind TEXT NOT NULL,
@@ -272,6 +284,39 @@ public:
         s.bindText(6, result_json);
         s.bindText(7, error);
         s.exec();
+    }
+
+    bool hasActivity(const std::string& id) {
+        std::lock_guard lock(mu_);
+        return queryId("SELECT 1 FROM activities WHERE id = ?;", id).has_value();
+    }
+
+    void saveActivity(const std::string& id, const std::string& type, const std::string& actor,
+                      const std::string& payload) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT OR IGNORE INTO activities(id, type, actor, payload) VALUES (?, ?, ?, ?);");
+        s.bindText(1, id);
+        s.bindText(2, type);
+        s.bindText(3, actor);
+        s.bindText(4, payload);
+        s.exec();
+    }
+
+    void addFollower(const std::string& actor, bool approved) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO followers(actor, approved) VALUES (?, ?) "
+                    "ON CONFLICT(actor) DO UPDATE SET approved = excluded.approved;");
+        s.bindText(1, actor);
+        s.bindInt64(2, approved ? 1 : 0);
+        s.exec();
+    }
+
+    std::vector<std::string> followers() {
+        std::lock_guard lock(mu_);
+        std::vector<std::string> out;
+        Stmt s(db_, "SELECT actor FROM followers ORDER BY actor;");
+        while (s.step()) out.push_back(s.colText(0));
+        return out;
     }
 
     std::vector<JobRow> loadJobs() {

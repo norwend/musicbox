@@ -68,3 +68,10 @@ add_test(NAME mb-enrich-tests COMMAND mb-enrich-tests)
 add_executable(mb-lyrics-tests tests/test_lyrics.cpp)
 target_link_libraries(mb-lyrics-tests PRIVATE mb_modules)
 add_test(NAME mb-lyrics-tests COMMAND mb-lyrics-tests)
+
+add_executable(mb-signature-tests tests/test_signature.cpp)
+target_link_libraries(mb-signature-tests PRIVATE mb_modules OpenSSL::Crypto)
+add_test(NAME mb-signature-tests COMMAND mb-signature-tests)
+
+add_executable(mb-sign-helper tests/sign_helper.cpp)
+target_link_libraries(mb-sign-helper PRIVATE mb_modules OpenSSL::Crypto)

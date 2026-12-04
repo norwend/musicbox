@@ -112,6 +112,34 @@ case "$NID" in *'"software":{"name":"musicbox"'*) ;;
 UNKNOWN_ACTOR=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/federation/actors/bob")
 [ "$UNKNOWN_ACTOR" = "404" ] || { echo "FAIL: unknown actor should be 404, got $UNKNOWN_ACTOR"; exit 1; }
 
+case "$ACTOR_DOC" in
+    *'BEGIN PUBLIC KEY'*) ;;
+    *) echo "FAIL: actor document has no publicKeyPem"; exit 1 ;;
+esac
+
+echo "== federation: HTTP Signatures + inbox"
+BODY='{"id":"https://remote.example/follows/1","type":"Follow","actor":"https://remote.example/users/bob","object":"https://music.example.test/federation/actors/me"}'
+UNSIGNED_INBOX=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/activity+json' --data-binary "$BODY" \
+    "http://127.0.0.1:$PORT/federation/inbox")
+[ "$UNSIGNED_INBOX" = "401" ] || { echo "FAIL: unsigned inbox should be 401, got $UNSIGNED_INBOX"; exit 1; }
+SIGNED=$(printf '%s' "$BODY" | ./build/server/mb-sign-helper \
+    "build/plugin-data/federation" "https://music.example.test/federation/actors/me#main-key" \
+    "POST" "/federation/inbox" "music.example.test")
+DATE_H=$(printf '%s\n' "$SIGNED" | sed -n 's/^Date: //p')
+DIGEST_H=$(printf '%s\n' "$SIGNED" | sed -n 's/^Digest: //p')
+SIG_H=$(printf '%s\n' "$SIGNED" | sed -n 's/^Signature: //p')
+SIGNED_INBOX=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/activity+json' -H "Host: music.example.test" \
+    -H "Date: $DATE_H" -H "Digest: $DIGEST_H" -H "Signature: $SIG_H" \
+    --data-binary "$BODY" "http://127.0.0.1:$PORT/federation/inbox")
+[ "$SIGNED_INBOX" = "202" ] || { echo "FAIL: signed Follow should be 202, got $SIGNED_INBOX"; exit 1; }
+FOLLOWERS=$(curl -s "http://127.0.0.1:$PORT/federation/actors/me/followers")
+case "$FOLLOWERS" in
+    *'https://remote.example/users/bob'*) ;;
+    *) echo "$FOLLOWERS"; echo "FAIL: follower not stored"; exit 1 ;;
+esac
+
 echo "== stream integrity (sha256)"
 SRC="tests/fixtures/music/Test Artist/Test Album/01-alpha.flac"
 SRC_SIZE=$(stat -c %s "$SRC")

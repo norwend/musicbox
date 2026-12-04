@@ -35,6 +35,7 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 `--instance HOST` — включить федерацию (`@actor@HOST`), публичные WebFinger/Actor/NodeInfo;
 `--actor NAME` — имя локального актора (default `me`);
 `--public-url URL` — публичный URL инстанса (default `https://HOST`).
+Ключи актора (RSA-2048) создаются в `data/federation/` при включённой федерации.
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует). Пустой/несуществующий каталог
 допустим.
 
@@ -62,6 +63,9 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/.well-known/nodeinfo` | NodeInfo discovery 2.1 |
 | GET | `/nodeinfo/2.1` | NodeInfo документ (софт/версия/статистика) |
 | GET | `/federation/actors/{name}` | ActivityPub Actor (`application/activity+json`) |
+| GET | `/federation/actors/{name}/followers` | коллекция подписчиков |
+| POST | `/federation/inbox` | inbox инстанса (HTTP Signature обязательна) |
+| POST | `/federation/actors/{name}/inbox` | персональный inbox актора |
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.

@@ -22,6 +22,7 @@ import mb.jobs;
 import mb.enrich;
 import mb.lyrics;
 import mb.federation;
+import mb.net;
 
 namespace {
 
@@ -386,6 +387,73 @@ json jobJson(const Mb::Job& job) {
     return value;
 }
 
+void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body>& req,
+                        const Mb::Config& cfg, Mb::Db& database) {
+    const auto sig_header = req.find("Signature");
+    const auto digest_header = req.find("Digest");
+    const auto date_header = req.find(http::field::date);
+    const auto host_header = req.find(http::field::host);
+    if (sig_header == req.end() || digest_header == req.end() || date_header == req.end() ||
+        host_header == req.end()) {
+        return sendError(sock, req, http::status::unauthorized,
+                         "http signature required (Signature/Digest/Date/Host)");
+    }
+    const std::string signature = std::string(sig_header->value());
+    const auto key_id = Mb::signatureKeyId(signature);
+    if (!key_id) return sendError(sock, req, http::status::unauthorized, "signature keyId missing");
+
+    std::string public_pem;
+    if (key_id->rfind(cfg.public_url + "/federation/actors/", 0) == 0) {
+        public_pem = cfg.federation_public_key_pem;  // наш актор: локальный ключ
+    } else {
+        // Внешний актор: фетчим его документ и берём publicKey.publicKeyPem.
+        const auto hash = key_id->find('#');
+        const std::string actor_url = hash == std::string::npos ? *key_id : key_id->substr(0, hash);
+        try {
+            const auto response =
+                Mb::httpGet(actor_url, {{"Accept", "application/activity+json"}});
+            if (response.status != 200) {
+                return sendError(sock, req, http::status::unauthorized, "cannot fetch actor key");
+            }
+            const auto document = json::parse(response.body);
+            if (!document.contains("publicKey") ||
+                !document["publicKey"].contains("publicKeyPem")) {
+                return sendError(sock, req, http::status::unauthorized, "actor has no publicKey");
+            }
+            public_pem = document["publicKey"]["publicKeyPem"].get<std::string>();
+        } catch (const std::exception& e) {
+            return sendError(sock, req, http::status::unauthorized,
+                             std::string("actor fetch failed: ") + e.what());
+        }
+    }
+
+    const auto check = Mb::verifyRequest(public_pem, signature, std::string(digest_header->value()),
+                                         std::string(req.method_string()), std::string(req.target()),
+                                         std::string(host_header->value()),
+                                         std::string(date_header->value()), req.body());
+    if (!check.valid) return sendError(sock, req, http::status::unauthorized, check.reason);
+
+    json activity;
+    try {
+        activity = json::parse(req.body());
+    } catch (const std::exception&) {
+        return sendError(sock, req, http::status::bad_request, "body is not JSON");
+    }
+    const std::string id = activity.value("id", "");
+    const std::string type = activity.value("type", "");
+    const std::string actor = activity.value("actor", "");
+    if (id.empty() || type.empty() || actor.empty()) {
+        return sendError(sock, req, http::status::bad_request, "activity needs id/type/actor");
+    }
+    if (database.hasActivity(id)) {
+        return sendJson(sock, req, http::status::ok, makeObject({{"status", "duplicate"}}));
+    }
+    database.saveActivity(id, type, actor, req.body());
+    if (type == "Follow") database.addFollower(actor, false);  // allowlist: одобрение вручную
+    return sendJson(sock, req, http::status::accepted,
+                    makeObject({{"status", "accepted"}, {"type", type}}));
+}
+
 void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req,
                    const Route& r, const Mb::Config& cfg, Mb::Db& database,
                    Mb::PluginHost& plugins, Mb::JobStore& jobs) {
@@ -393,7 +461,7 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
 
     // ---- Публичные эндпоинты федерации (без Bearer) ----
     const Mb::FederationConfig federation{cfg.instance_host, cfg.actor_name, cfg.public_url,
-                                          cfg.federation_enabled};
+                                          cfg.federation_public_key_pem, cfg.federation_enabled};
     if (cfg.federation_enabled) {
         if (seg.size() == 2 && seg[0] == ".well-known" && seg[1] == "webfinger" &&
             req.method() == http::verb::get) {
@@ -410,6 +478,34 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
             }
             return sendTypedJson(sock, req, http::status::ok, "application/activity+json",
                                  Mb::actorDocument(federation));
+        }
+        if (seg.size() == 2 && seg[0] == "federation" && seg[1] == "inbox" &&
+            req.method() == http::verb::post) {
+            return handleInboxRequest(sock, req, cfg, database);
+        }
+        if (seg.size() == 4 && seg[0] == "federation" && seg[1] == "actors" && seg[3] == "inbox" &&
+            req.method() == http::verb::post) {
+            if (seg[2] != cfg.actor_name) {
+                return sendError(sock, req, http::status::not_found, "unknown actor");
+            }
+            return handleInboxRequest(sock, req, cfg, database);
+        }
+        if (seg.size() == 4 && seg[0] == "federation" && seg[1] == "actors" && seg[3] == "followers" &&
+            req.method() == http::verb::get) {
+            if (seg[2] != cfg.actor_name) {
+                return sendError(sock, req, http::status::not_found, "unknown actor");
+            }
+            json items = json::array();
+            for (const auto& follower : database.followers()) items.push_back(follower);
+            json document;
+            document["@context"] = "https://www.w3.org/ns/activitystreams";
+            document["id"] = federation.public_url + "/federation/actors/" + cfg.actor_name +
+                             "/followers";
+            document["type"] = "OrderedCollection";
+            document["totalItems"] = items.size();
+            document["orderedItems"] = items;
+            return sendTypedJson(sock, req, http::status::ok, "application/activity+json",
+                                 document.dump());
         }
         if (seg.size() == 2 && seg[0] == ".well-known" && seg[1] == "nodeinfo" &&
             req.method() == http::verb::get) {
