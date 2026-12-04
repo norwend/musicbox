@@ -131,6 +131,14 @@ case "$MB_CONFIG" in
     *) echo "FAIL: provider config not readable via GET"; exit 1 ;;
 esac
 
+# Идентификаторы не хардкодим: порядок сканирования на разных ФС разный
+# (в CI первый трек может быть не 01-alpha).
+ALBUM_ID=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums" \
+    | python3 -c 'import json,sys; print(next(a["id"] for a in json.load(sys.stdin)["items"] if a["title"] == "Test Album"))')
+ALPHA_ID=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID" \
+    | python3 -c 'import json,sys; print(next(t["id"] for t in json.load(sys.stdin)["tracks"] if t["track_no"] == 1))')
+echo "resolved: album=$ALBUM_ID alpha=$ALPHA_ID"
+
 echo "== federation: webfinger/actor/nodeinfo"
 WF=$(curl -s "http://127.0.0.1:$PORT/.well-known/webfinger?resource=acct:me@music.example.test")
 echo "$WF"
@@ -240,13 +248,13 @@ LASTFM_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
 [ "$LASTFM_ON" = "200" ] || { echo "FAIL: enable lastfm (got $LASTFM_ON)"; exit 1; }
 SCROBBLE=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
     -d '{"event":"complete","position":4,"duration":4}' \
-    "http://127.0.0.1:$PORT/api/v1/tracks/1/scrobble")
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/scrobble")
 echo "$SCROBBLE"
 case "$SCROBBLE" in *'"scrobbled":true'*) ;;
     *) echo "FAIL: scrobble not accepted"; exit 1 ;; esac
 case "$SCROBBLE" in *'org.musicbox.lastfm'*) ;;
     *) echo "FAIL: scrobble provider missing"; exit 1 ;; esac
-RECS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/recommendations?track_id=1&limit=3")
+RECS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/recommendations?track_id=$ALPHA_ID&limit=3")
 echo "$RECS"
 case "$RECS" in *'"source":"lastfm"'*) ;;
     *) echo "FAIL: recommendations source"; exit 1 ;; esac
@@ -271,21 +279,21 @@ grep -q "TELEGRAM sendMessage chat_id=test-chat" build/mb-stub.log 2>/dev/null \
 echo "== stream integrity (sha256)"
 SRC="tests/fixtures/music/Test Artist/Test Album/01-alpha.flac"
 SRC_SIZE=$(stat -c %s "$SRC")
-curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/stream" -o build/stream-check.bin
+curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream" -o build/stream-check.bin
 if [ "$(sha256sum < build/stream-check.bin | cut -d' ' -f1)" != "$(sha256sum < "$SRC" | cut -d' ' -f1)" ]; then
     echo "FAIL: full-stream hash mismatch (got $(stat -c %s build/stream-check.bin) of $SRC_SIZE bytes)"
     exit 1
 fi
-curl -s -H "$TOKEN" -r "0-$((SRC_SIZE - 1))" "http://127.0.0.1:$PORT/api/v1/tracks/1/stream" \
+curl -s -H "$TOKEN" -r "0-$((SRC_SIZE - 1))" "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream" \
     -o build/range-check.bin
 [ "$(stat -c %s build/range-check.bin)" = "$SRC_SIZE" ] || { echo "FAIL: large range size"; exit 1; }
 echo "OK ($SRC_SIZE bytes, full + range byte-identical)"
 
-ETAG=$(curl -s -D - -o /dev/null -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/stream" \
+ETAG=$(curl -s -D - -o /dev/null -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream" \
     | tr -d '\r' | awk -F': ' 'tolower($1)=="etag"{print $2}')
 [ -n "$ETAG" ] || { echo "FAIL: ETag header missing"; exit 1; }
 IF_RANGE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" -H 'If-Range: "stale"' \
-    -r 0-99 "http://127.0.0.1:$PORT/api/v1/tracks/1/stream")
+    -r 0-99 "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream")
 [ "$IF_RANGE_CODE" = "200" ] || { echo "FAIL: If-Range mismatch should be 200, got $IF_RANGE_CODE"; exit 1; }
 
 echo "== providers?capability="
@@ -338,7 +346,7 @@ case "$FSTATE" in
     *'"imported":1'*) ;;
     *) echo "FAIL: staging import did not add a track"; exit 1 ;;
 esac
-ALBUM=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/1")
+ALBUM=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID")
 case "$ALBUM" in
     *'"track_count":3'*) ;;
     *) echo "$ALBUM"; echo "FAIL: album should now have 3 tracks (staging import)"; exit 1 ;;
@@ -380,7 +388,7 @@ case "$URLSTATE" in *'"imported":1'*) ;;
     || { echo "FAIL: downloaded file differs from source"; exit 1; }
 
 echo "== metadata enrich (MusicBrainz stub)"
-EJOB=$(curl -s -X POST -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/enrich")
+EJOB=$(curl -s -X POST -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/enrich")
 echo "$EJOB"
 EJOB_ID=$(printf '%s' "$EJOB" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 [ -n "$EJOB_ID" ] || { echo "FAIL: no enrich job id"; exit 1; }
@@ -390,19 +398,19 @@ case "$ESTATE" in
     *) echo "FAIL: enrich candidates missing stub recording"; exit 1 ;;
 esac
 case "$ESTATE" in
-    *'"cover_url":"/api/v1/artwork/1"'*) ;;
+    *'"cover_url":"/api/v1/artwork/$ALBUM_ID"'*) ;;
     *) echo "FAIL: cover not attached to enrich result"; exit 1 ;;
 esac
-COVER_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/artwork/1")
-[ "$COVER_CODE" = "200" ] || { echo "FAIL: /artwork/1 status $COVER_CODE"; exit 1; }
-ALBUM_COVER=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/1")
+COVER_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/artwork/$ALBUM_ID")
+[ "$COVER_CODE" = "200" ] || { echo "FAIL: /artwork/$ALBUM_ID status $COVER_CODE"; exit 1; }
+ALBUM_COVER=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID")
 case "$ALBUM_COVER" in
-    *'"cover_url":"/api/v1/artwork/1"'*) ;;
+    *'"cover_url":"/api/v1/artwork/$ALBUM_ID"'*) ;;
     *) echo "$ALBUM_COVER"; echo "FAIL: album cover_url"; exit 1 ;;
 esac
 
 echo "== lyrics (LRCLIB stub)"
-LYRICS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/lyrics")
+LYRICS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/lyrics")
 echo "$LYRICS"
 case "$LYRICS" in
     *'[00:01.00]first line'*) ;;
@@ -434,7 +442,7 @@ esac
 echo "== patch track metadata"
 PATCHED=$(curl -s -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
     -d '{"title":"Alpha Edited","year":1999,"genre":"rock"}' \
-    "http://127.0.0.1:$PORT/api/v1/tracks/1/metadata")
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/metadata")
 echo "$PATCHED"
 case "$PATCHED" in
     *'"title":"Alpha Edited"'*) ;;
@@ -445,7 +453,7 @@ case "$SEARCH2" in
     *'"Alpha Edited"'*) ;;
     *) echo "FAIL: patched title not searchable"; exit 1 ;;
 esac
-ALBUM2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/1")
+ALBUM2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID")
 case "$ALBUM2" in
     *'"year":1999'*) ;;
     *) echo "FAIL: patched album year"; exit 1 ;;
