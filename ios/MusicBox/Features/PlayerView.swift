@@ -61,7 +61,10 @@ struct PlayerView: View {
                 AVURLAssetHTTPHeaderFieldsKey: ["Authorization": "Bearer \(model.token)"]
             ]
             let asset = AVURLAsset(url: url, options: options)
-            let avPlayer = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            let item = AVPlayerItem(asset: asset)
+            item.preferredForwardBufferDuration = 15  // ~15 с впереди — сглаживает недобор сети
+            let avPlayer = AVPlayer(playerItem: item)
+            avPlayer.automaticallyWaitsToMinimizeStalling = true
             player = avPlayer
             avPlayer.play()
             isPlaying = true

@@ -7,7 +7,7 @@ struct LibraryView: View {
         NavigationStack {
             List(model.albums) { album in
                 NavigationLink(value: album) {
-                    AlbumRow(album: album)
+                    AlbumRow(album: album, coverURL: model.artworkURL(for: album.coverUrl))
                 }
             }
             .navigationTitle("Библиотека")
@@ -37,16 +37,22 @@ struct LibraryView: View {
 
 private struct AlbumRow: View {
     let album: Album
+    let coverURL: URL?
 
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(.quaternary)
-                .frame(width: 48, height: 48)
-                .overlay {
-                    Image(systemName: "opticaldisc")
-                        .foregroundStyle(.secondary)
-                }
+            AsyncImage(url: coverURL) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(.quaternary)
+                    .overlay {
+                        Image(systemName: "opticaldisc")
+                            .foregroundStyle(.secondary)
+                    }
+            }
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
                 Text(album.title).font(.headline)
                 Text("\(album.artist) · \(album.year)")

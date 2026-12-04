@@ -103,6 +103,13 @@ curl -s -H "$TOKEN" -r "0-$((SRC_SIZE - 1))" "http://127.0.0.1:$PORT/api/v1/trac
 [ "$(stat -c %s build/range-check.bin)" = "$SRC_SIZE" ] || { echo "FAIL: large range size"; exit 1; }
 echo "OK ($SRC_SIZE bytes, full + range byte-identical)"
 
+ETAG=$(curl -s -D - -o /dev/null -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/stream" \
+    | tr -d '\r' | awk -F': ' 'tolower($1)=="etag"{print $2}')
+[ -n "$ETAG" ] || { echo "FAIL: ETag header missing"; exit 1; }
+IF_RANGE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" -H 'If-Range: "stale"' \
+    -r 0-99 "http://127.0.0.1:$PORT/api/v1/tracks/1/stream")
+[ "$IF_RANGE_CODE" = "200" ] || { echo "FAIL: If-Range mismatch should be 200, got $IF_RANGE_CODE"; exit 1; }
+
 echo "== enable"
 ENABLED=$(curl -s -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
     -d '{"enabled":true}' "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.example.mock")
@@ -153,6 +160,23 @@ case "$ALBUM" in
     *'"track_count":3'*) ;;
     *) echo "$ALBUM"; echo "FAIL: album should now have 3 tracks (staging import)"; exit 1 ;;
 esac
+
+echo "== upload via multipart"
+UPLOAD_SRC="tests/fixtures/music/Test Artist/Test Album/02-beta.flac"
+UPLOAD=$(curl -s -X POST -H "$TOKEN" -F "files=@${UPLOAD_SRC}" \
+    "http://127.0.0.1:$PORT/api/v1/upload")
+echo "$UPLOAD"
+UPLOAD_ID=$(printf '%s' "$UPLOAD" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+[ -n "$UPLOAD_ID" ] || { echo "FAIL: no upload job id"; exit 1; }
+UPLOAD_STATE=$(poll_job "$UPLOAD_ID" "upload") || exit 1
+case "$UPLOAD_STATE" in
+    *'"imported":1'*) ;;
+    *) echo "FAIL: upload did not import a track"; exit 1 ;;
+esac
+STAGED_FILE=$(ls "build/plugin-data/staging/${UPLOAD_ID}"-0-* 2>/dev/null | head -1)
+[ -n "$STAGED_FILE" ] || { echo "FAIL: staged upload missing"; exit 1; }
+[ "$(sha256sum < "$STAGED_FILE" | cut -d' ' -f1)" = "$(sha256sum < "$UPLOAD_SRC" | cut -d' ' -f1)" ] \
+    || { echo "FAIL: uploaded bytes differ from source"; exit 1; }
 
 echo "== metadata enrich (MusicBrainz stub)"
 EJOB=$(curl -s -X POST -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/1/enrich")

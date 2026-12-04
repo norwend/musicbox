@@ -44,7 +44,7 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/api/v1/library/albums/{id}` | альбом с треками |
 | GET | `/api/v1/library/artists` | исполнители |
 | GET | `/api/v1/search?q=` | поиск (title/artist/album) |
-| GET | `/api/v1/tracks/{id}/stream` | аудио; обязателен `Range` (206) |
+| GET | `/api/v1/tracks/{id}/stream` | аудио: Range (206), ETag/If-Range |
 | POST | `/api/v1/library/scan` | пересканировать корни |
 | GET | `/api/v1/providers?capability=` | реестр аддонов |
 | PATCH | `/api/v1/providers/{id}` | включить/выключить аддон (`{"enabled": true}`) |
@@ -54,6 +54,7 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/api/v1/artwork/{album_id}` | обложка альбома (JPEG, после обогащения) |
 | GET | `/api/v1/tracks/{id}/lyrics` | тексты (plain + synced LRC) из LRCLIB |
 | GET | `/api/v1/packs` | клиентские паки (манифесты из `--packs`) |
+| POST | `/api/v1/upload` | загрузка файлов (multipart, до 512 МБ) → job: staging + скан |
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.

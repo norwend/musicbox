@@ -9,6 +9,19 @@ struct AlbumView: View {
 
     var body: some View {
         List {
+            if let coverURL = model.artworkURL(for: detail?.coverUrl) {
+                Section {
+                    AsyncImage(url: coverURL) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
+                        ProgressView()
+                    }
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+            }
             if let detail {
                 Section {
                     ForEach(detail.tracks) { track in

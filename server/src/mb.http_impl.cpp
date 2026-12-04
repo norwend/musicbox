@@ -133,6 +133,79 @@ std::optional<json> parseBody(tcp::socket& sock, const http::request<http::strin
     }
 }
 
+// ---- multipart/form-data (загрузка файлов через POST /upload) ----
+
+std::optional<std::string> boundaryOf(const std::string& content_type) {
+    const std::string key = "boundary=";
+    const auto pos = content_type.find(key);
+    if (pos == std::string::npos) return std::nullopt;
+    std::string boundary = content_type.substr(pos + key.size());
+    if (!boundary.empty() && boundary.front() == '"') boundary.erase(boundary.begin());
+    if (!boundary.empty() && boundary.back() == '"') boundary.pop_back();
+    if (boundary.empty()) return std::nullopt;
+    return boundary;
+}
+
+// Имя файла из браузера/клиента: только basename и безопасные символы.
+std::string safeFilename(std::string name) {
+    if (const auto slash = name.find_last_of("/\\"); slash != std::string::npos) {
+        name = name.substr(slash + 1);
+    }
+    std::string out;
+    for (const char c : name) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                        (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
+        out.push_back(ok ? c : '_');
+    }
+    if (out.empty()) out = "upload.bin";
+    return out;
+}
+
+struct UploadPart {
+    std::string filename;
+    std::string data;
+};
+
+std::vector<UploadPart> parseMultipart(const std::string& body, const std::string& boundary) {
+    std::vector<UploadPart> parts;
+    const std::string delimiter = "--" + boundary;
+    std::size_t pos = 0;
+    while (true) {
+        const auto delim_pos = body.find(delimiter, pos);
+        if (delim_pos == std::string::npos) break;
+        std::size_t part_start = delim_pos + delimiter.size();
+        const bool final_part = part_start + 1 < body.size() && body[part_start] == '-' &&
+                                body[part_start + 1] == '-';
+        if (final_part) break;
+        if (part_start + 1 < body.size() && body[part_start] == '\r' && body[part_start + 1] == '\n') {
+            part_start += 2;
+        }
+        const auto headers_end = body.find("\r\n\r\n", part_start);
+        if (headers_end == std::string::npos) break;
+        const std::string headers = body.substr(part_start, headers_end - part_start);
+        std::string filename;
+        if (const auto cd = headers.find("Content-Disposition:"); cd != std::string::npos) {
+            const auto line_end = headers.find("\r\n", cd);
+            const std::string line = headers.substr(
+                cd, line_end == std::string::npos ? std::string::npos : line_end - cd);
+            if (const auto fpos = line.find("filename=\""); fpos != std::string::npos) {
+                const auto start = fpos + std::string("filename=\"").size();
+                if (const auto end = line.find('"', start); end != std::string::npos) {
+                    filename = line.substr(start, end - start);
+                }
+            }
+        }
+        const auto data_start = headers_end + 4;
+        const auto next_delim = body.find(delimiter, data_start);
+        if (next_delim == std::string::npos) break;
+        std::size_t data_end = next_delim;
+        if (data_end >= 2 && body.compare(data_end - 2, 2, "\r\n") == 0) data_end -= 2;
+        if (!filename.empty()) parts.push_back({filename, body.substr(data_start, data_end - data_start)});
+        pos = next_delim;
+    }
+    return parts;
+}
+
 json albumJson(const Mb::AlbumRow& a) {
     const json cover = a.cover_path.empty()
                            ? json(nullptr)
@@ -196,23 +269,37 @@ void streamTrack(tcp::socket& sock, const http::request<http::string_body>& req,
     const auto total = std::filesystem::file_size(t->path, ec);
     if (ec) return sendError(sock, req, http::status::not_found, "file missing");
 
+    // ETag = размер + mtime: дешёвый признак «файл не менялся» для If-Range и кэшей.
+    std::uint64_t mtime_ticks = 0;
+    if (const auto mtime = std::filesystem::last_write_time(t->path, ec); !ec) {
+        mtime_ticks = static_cast<std::uint64_t>(mtime.time_since_epoch().count());
+    }
+    const std::string etag = "\"" + std::to_string(total) + "-" + std::to_string(mtime_ticks) + "\"";
+
     std::uint64_t start = 0;
     std::uint64_t end = total - 1;
     bool partial = false;
-    if (const auto it = req.find(http::field::range); it != req.end()) {
-        if (!parseRange(std::string(it->value()), total, start, end)) {
-            http::response<http::string_body> res{http::status::range_not_satisfiable, req.version()};
-            res.set(http::field::content_range, "bytes */" + std::to_string(total));
-            res.set(http::field::content_type, "application/json");
-            res.body() = makeObject({{"type", "about:blank"},
-                                      {"title", "Range Not Satisfiable"},
-                                      {"status", 416}}).dump();
-            res.prepare_payload();
-            res.keep_alive(false);
-            http::write(sock, res);
-            return;
+    // If-Range: если клиент прислал чужой ETag — отдаём файл целиком (без 206).
+    bool range_allowed = true;
+    if (const auto it = req.find(http::field::if_range); it != req.end()) {
+        range_allowed = std::string(it->value()) == etag;
+    }
+    if (range_allowed) {
+        if (const auto it = req.find(http::field::range); it != req.end()) {
+            if (!parseRange(std::string(it->value()), total, start, end)) {
+                http::response<http::string_body> res{http::status::range_not_satisfiable, req.version()};
+                res.set(http::field::content_range, "bytes */" + std::to_string(total));
+                res.set(http::field::content_type, "application/json");
+                res.body() = makeObject({{"type", "about:blank"},
+                                          {"title", "Range Not Satisfiable"},
+                                          {"status", 416}}).dump();
+                res.prepare_payload();
+                res.keep_alive(false);
+                http::write(sock, res);
+                return;
+            }
+            partial = true;
         }
-        partial = true;
     }
 
     std::ifstream file(t->path, std::ios::binary);
@@ -223,6 +310,7 @@ void streamTrack(tcp::socket& sock, const http::request<http::string_body>& req,
                                           req.version()};
     res.set(http::field::content_type, contentTypeFor(t->format));
     res.set(http::field::accept_ranges, "bytes");
+    res.set(http::field::etag, etag);
     if (partial) {
         res.set(http::field::content_range, "bytes " + std::to_string(start) + "-" +
                                                 std::to_string(end) + "/" + std::to_string(total));
@@ -514,6 +602,44 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
     }
 
+    if (seg.size() == 3 && seg[2] == "upload" && req.method() == http::verb::post) {
+        const auto ctype = req.find(http::field::content_type);
+        if (ctype == req.end()) {
+            return sendError(sock, req, http::status::bad_request, "multipart/form-data required");
+        }
+        const auto boundary = boundaryOf(std::string(ctype->value()));
+        if (!boundary) return sendError(sock, req, http::status::bad_request, "boundary missing");
+        auto parts = parseMultipart(req.body(), *boundary);
+        if (parts.empty()) return sendError(sock, req, http::status::bad_request, "no files in upload");
+        const std::string job_id = jobs.create("upload");
+        std::thread([job_id, parts = std::move(parts), &jobs, &database,
+                     staging = cfg.staging_dir]() {
+            jobs.markRunning(job_id);
+            std::error_code fs_ec;
+            std::filesystem::create_directories(staging, fs_ec);
+            int saved = 0;
+            std::uint64_t saved_bytes = 0;
+            for (std::size_t i = 0; i < parts.size(); ++i) {
+                const auto dest = std::filesystem::path(staging) /
+                                  (job_id + "-" + std::to_string(i) + "-" + safeFilename(parts[i].filename));
+                std::ofstream out(dest, std::ios::binary);
+                out.write(parts[i].data.data(), static_cast<std::streamsize>(parts[i].data.size()));
+                if (out) {
+                    ++saved;
+                    saved_bytes += parts[i].data.size();
+                }
+            }
+            const auto stats = Mb::scan(database, {staging});
+            jobs.appendLog(job_id, "saved " + std::to_string(saved) + " file(s), imported " +
+                                       std::to_string(stats.added));
+            jobs.finish(job_id, makeObject({{"saved", saved},
+                                            {"saved_bytes", saved_bytes},
+                                            {"imported", stats.added}}).dump());
+        }).detach();
+        return sendJson(sock, req, http::status::accepted,
+                        makeObject({{"id", job_id}, {"status", "queued"}}));
+    }
+
     if (seg.size() == 3 && seg[2] == "import" && req.method() == http::verb::post) {
         const auto body = parseBody(sock, req);
         if (!body) return;
@@ -570,9 +696,11 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
                        Mb::PluginHost& plugins, Mb::JobStore& jobs) {
     beast::error_code ec;
     beast::flat_buffer buffer;
-    http::request<http::string_body> req;
-    http::read(sock, buffer, req, ec);
+    http::request_parser<http::string_body> parser;
+    parser.body_limit(512 * 1024 * 1024);  // POST /upload: до 512 МБ на запрос
+    http::read(sock, buffer, parser, ec);
     if (ec) return;
+    const auto req = parser.release();
     try {
         routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins, jobs);
     } catch (const std::exception& e) {

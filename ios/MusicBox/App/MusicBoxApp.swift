@@ -19,6 +19,7 @@ struct MusicBoxApp: App {
 final class AppModel {
     let client: CoreClient
     let token: String
+    let baseURL: URL?
 
     var albums: [Album] = []
     var isLoading = false
@@ -27,6 +28,13 @@ final class AppModel {
     init(baseURL: String, token: String) {
         self.client = CoreClient(baseURL: baseURL, token: token)
         self.token = token
+        self.baseURL = URL(string: baseURL)
+    }
+
+    /// Обложки/артворк приходят относительным путём (/api/v1/artwork/1) — резолвим от baseURL.
+    func artworkURL(for path: String?) -> URL? {
+        guard let path, let baseURL else { return nil }
+        return URL(string: path, relativeTo: baseURL)
     }
 
     func loadAlbums() async {
