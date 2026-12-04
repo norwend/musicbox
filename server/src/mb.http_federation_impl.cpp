@@ -254,6 +254,81 @@ void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body
 
 }  // namespace
 
+// Подписанный доступ к аудио (federation.md §6). Аналогичен верификации во
+// входящем inbox (handleInboxRequest), но для GET без тела: актор подписанта
+// должен быть одобренным подписчиком. Возвращает true при успехе, на каждом
+// отказе заполняет reason и возвращает false.
+bool signedApprovedFollower(const http::request<http::string_body>& req, const Mb::Config& cfg,
+                            Mb::Db& db, std::string& reason) {
+    const auto sig_header = req.find("Signature");
+    const auto digest_header = req.find("Digest");
+    const auto date_header = req.find(http::field::date);
+    const auto host_header = req.find(http::field::host);
+    if (sig_header == req.end() || digest_header == req.end() || date_header == req.end() ||
+        host_header == req.end()) {
+        reason = "http signature required (Signature/Digest/Date/Host)";
+        return false;
+    }
+    const std::string signature = std::string(sig_header->value());
+    const auto key_id = Mb::signatureKeyId(signature);
+    if (!key_id) {
+        reason = "signature keyId missing";
+        return false;
+    }
+
+    if (!Mb::isDateFresh(std::string(date_header->value()))) {
+        reason = "stale or malformed Date";
+        return false;
+    }
+
+    // Резолв ключа по keyId: локальный актор → ключ из конфига, внешний →
+    // фетч actor-документа (как в handleInboxRequest).
+    std::string public_pem;
+    if (key_id->rfind(cfg.public_url + "/federation/actors/", 0) == 0) {
+        public_pem = cfg.federation_public_key_pem;
+    } else {
+        const auto hash = key_id->find('#');
+        const std::string actor_url = hash == std::string::npos ? *key_id : key_id->substr(0, hash);
+        try {
+            const auto response =
+                Mb::httpGet(actor_url, {{"Accept", "application/activity+json"}});
+            if (response.status != 200) {
+                reason = "cannot fetch actor key";
+                return false;
+            }
+            const auto document = json::parse(response.body);
+            if (!document.contains("publicKey") ||
+                !document["publicKey"].contains("publicKeyPem")) {
+                reason = "actor has no publicKey";
+                return false;
+            }
+            public_pem = document["publicKey"]["publicKeyPem"].get<std::string>();
+        } catch (const std::exception& e) {
+            reason = std::string("actor fetch failed: ") + e.what();
+            return false;
+        }
+    }
+
+    // GET-стрим: тело пустое, подписанные заголовки (request-target) host date digest.
+    const auto check = Mb::verifyRequest(public_pem, signature, std::string(digest_header->value()),
+                                         "GET", std::string(req.target()),
+                                         std::string(host_header->value()),
+                                         std::string(date_header->value()), req.body());
+    if (!check.valid) {
+        reason = check.reason;
+        return false;
+    }
+
+    // Актор подписанта: keyId без «#...» → actor URL.
+    const auto hash = key_id->find('#');
+    const std::string actor = hash == std::string::npos ? *key_id : key_id->substr(0, hash);
+    if (!db.isApprovedFollower(actor)) {
+        reason = "not an approved follower";
+        return false;
+    }
+    return true;
+}
+
 bool routeFederationPublic(Ctx& ctx) {
     if (!ctx.cfg.federation_enabled) return false;
 

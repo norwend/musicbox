@@ -544,6 +544,16 @@ public:
         return out;
     }
 
+    // Одобренный подписчик? (federation.md §6: подписанный доступ к аудио только
+    // для акторов с одобренным Follow.) true, если строка есть и approved = 1.
+    bool isApprovedFollower(const std::string& actor) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT approved FROM followers WHERE actor = ?;");
+        s.bindText(1, actor);
+        if (!s.step()) return false;
+        return s.colInt64(0) != 0;
+    }
+
     std::vector<std::pair<std::string, std::string>> approvedFollowerInboxes() {
         std::lock_guard lock(mu_);
         std::vector<std::pair<std::string, std::string>> out;

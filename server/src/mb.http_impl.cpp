@@ -116,7 +116,18 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     }
 
     const bool health = seg.size() == 3 && seg[2] == "healthz";
-    if (!health && !authorized(cfg, req)) {
+
+    // Подписанный доступ к аудио (federation.md §6): стрим одобренного подписчика
+    // может пройти мимо Bearer-gate, если подпись валидна и актор одобрен.
+    // Проверяем ДО gate, чтобы подписанный GET не требовал токен владельца.
+    bool stream_signed = false;
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "stream" &&
+        req.method() == http::verb::get) {
+        std::string reason;
+        stream_signed = signedApprovedFollower(req, cfg, database, reason);
+    }
+
+    if (!health && !authorized(cfg, req) && !stream_signed) {
         return sendError(sock, req, http::status::unauthorized, "bearer token required");
     }
 

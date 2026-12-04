@@ -43,9 +43,9 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   allowlist, блок-лист, персистентная очередь
   доставки с бэкоффом, троттлинг Listen, аудитории now_playing (`public/followers/off`),
   provenance/квоты/GC («своё — никогда»);
-  E2E двух инстансов (включая Create/Update/Delete). Не сделано: полный RBAC с ролями
+  E2E двух инстансов (включая Create/Update/Delete и подписанный стрим). Не сделано: полный RBAC с ролями
   (friend/trusted), fed-клиент в `mbcore`,
-  экран «Друзья», подписанный доступ к аудио (сейчас аудио закрыто токеном).
+  экран «Друзья».
 - **Плейлисты (сервер, инкремент фазы 2):** таблицы `playlists`/`playlist_items`
   (позиция, FK-каскады), API по контракту OpenAPI: `GET/POST /playlists`
   (name/description/visibility), `GET/PATCH/DELETE /playlists/{id}`,
@@ -78,6 +78,15 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ### Журнал инкрементов
 
+- **Подписанный доступ к аудио (инкремент, фаза 3):** `Db::isApprovedFollower(actor)` —
+  `SELECT approved FROM followers WHERE actor = ?` (true только при `approved = 1`);
+  помощник `httpd::signedApprovedFollower` в federation-TU: требует заголовки
+  `Signature`/`Digest`/`Date`/`Host`, проверяет свежесть `Date`, резолвит ключ по keyId
+  (локальный актор → ключ из конфига, внешний → фетч actor-документа), `verifyRequest`
+  (GET, пустое тело), актор из keyId (без `#...`) должен быть одобренным подписчиком.
+  В `routeRequest` стрим `/api/v1/tracks/{id}/stream` принимает подписанный запрос
+  одобренного подписчика до Bearer-gate (Bearer владельца — как раньше). E2E двух
+  инстансов: unsigned стрим → 401, подписанный GET одобренного подписчика → 206.
 - **Create/Update/Delete (Track) во входящем inbox (инкремент, фаза 3):** колонка
   `tracks.external_id` (CREATE TABLE + ALTER-миграция; `TrackRow`/`readTrack`/SELECT/`insertTrack`),
   методы `trackByExternalId(provenance, external_id)`, `updateFederatedTrack`,

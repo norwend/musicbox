@@ -55,6 +55,12 @@ void sendBytes(tcp::socket& sock, const http::request<http::string_body>& req,
 
 bool authorized(const Mb::Config& cfg, const http::request<http::string_body>& req);
 
+// Подписанный доступ к аудио (federation.md §6): true, если запрос подписан
+// актором с одобренным Follow (followers.approved = 1). reason заполняется
+// внятным текстом отказа. Определение — в mb.http_federation_impl.cpp.
+bool signedApprovedFollower(const http::request<http::string_body>& req, const Mb::Config& cfg,
+                            Mb::Db& db, std::string& reason);
+
 std::string shellQuote(const std::string& value);
 
 // Разбирает :id из пути; при неудаче шлёт 400 и возвращает nullopt.

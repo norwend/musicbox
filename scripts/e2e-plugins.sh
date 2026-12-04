@@ -645,6 +645,32 @@ case "$PEER_B_FOLLOWERS" in
 curl -s -o /dev/null -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
     -d "{\"actor\":\"$PEER_A_ACTOR\",\"approved\":true}" \
     "http://127.0.0.1:$PEER_B_PORT/api/v1/federation/followers"
+
+echo "== two-instance federation: подписанный доступ к аудио"
+# Локальный трек B (у обоих пиров одинаковая библиотека фикстур).
+B_ALPHA_ID=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PEER_B_PORT/api/v1/search?q=Alpha" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["id"])')
+STREAM_A_KEY="http://127.0.0.1:$PEER_A_PORT/federation/actors/me#main-key"
+STREAM_B_HOST="127.0.0.1:$PEER_B_PORT"
+# Без Bearer и без подписи аудио закрыто по умолчанию → 401.
+UNSIGNED_STREAM=$(curl -s -o /dev/null -w '%{http_code}' -r 0-99 \
+    "http://127.0.0.1:$PEER_B_PORT/api/v1/tracks/$B_ALPHA_ID/stream")
+[ "$UNSIGNED_STREAM" = "401" ] || { echo "FAIL: unsigned stream should be 401, got $UNSIGNED_STREAM"; exit 1; }
+echo "unsigned stream (no Bearer, no signature): $UNSIGNED_STREAM"
+# Подписанный GET одобренного подписчика A → 206.
+SIGNED_GET=$(printf '' | ./build/server/mb-sign-helper \
+    "build/peer-a/federation" "$STREAM_A_KEY" "GET" \
+    "/api/v1/tracks/$B_ALPHA_ID/stream" "$STREAM_B_HOST")
+G_DATE=$(printf '%s\n' "$SIGNED_GET" | sed -n 's/^Date: //p')
+G_DIGEST=$(printf '%s\n' "$SIGNED_GET" | sed -n 's/^Digest: //p')
+G_SIG=$(printf '%s\n' "$SIGNED_GET" | sed -n 's/^Signature: //p')
+SIGNED_STREAM=$(curl -s -o /dev/null -w '%{http_code}' \
+    -H "Host: $STREAM_B_HOST" -H "Date: $G_DATE" -H "Digest: $G_DIGEST" \
+    -H "Signature: $G_SIG" -r 0-99 \
+    "http://127.0.0.1:$PEER_B_PORT/api/v1/tracks/$B_ALPHA_ID/stream")
+[ "$SIGNED_STREAM" = "206" ] || { echo "FAIL: signed stream should be 206, got $SIGNED_STREAM"; exit 1; }
+echo "signed stream (approved follower A): $SIGNED_STREAM"
+
 PEER_PUBLISHED=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
     -d '{"type":"Listen","object":{"type":"Track","id":"peer-track","name":"Peer"}}' \
     "http://127.0.0.1:$PEER_B_PORT/api/v1/federation/publish")
