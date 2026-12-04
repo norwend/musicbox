@@ -1,7 +1,8 @@
 /* mb.http.cppm — интерфейс HTTP-модуля (REST API и Range-стриминг).
  *
- * Реализация — в mb.http_impl.cpp (implementation unit), чтобы boost-типы
- * не пересекали границу модуля.
+ * Публичный контракт — только Mb::runHttpServer; реализации групп маршрутов и
+ * общие помощники живут в партиции mb.http:shared и implementation units, чтобы
+ * boost-типы не пересекали границу модуля.
  */
 export module mb.http;
 

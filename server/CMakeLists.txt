@@ -33,6 +33,7 @@ target_sources(mb_modules
       src/mb.db.cppm
       src/mb.library.cppm
       src/mb.http.cppm
+      src/mb.http.shared.cppm
       src/mb.plugins.cppm
       src/mb.jobs.cppm
       src/mb.net.cppm
@@ -44,6 +45,10 @@ target_sources(mb_modules
 )
 target_sources(mb_modules PRIVATE
   src/mb.http_impl.cpp
+  src/mb.http_shared_impl.cpp
+  src/mb.http_core_impl.cpp
+  src/mb.http_media_impl.cpp
+  src/mb.http_federation_impl.cpp
   src/mb.plugins_impl.cpp
   src/mb.net_impl.cpp
   src/mb.federation_impl.cpp
