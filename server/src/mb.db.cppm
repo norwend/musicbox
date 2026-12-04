@@ -1,9 +1,9 @@
-/* mb.Db.cppm — SQLite: схема, вставки с параметрами, выборки для API. */
+/* mb.db.cppm — SQLite: схема, вставки с параметрами, выборки для API. */
 module;
 
 #include <sqlite3.h>
 
-export module mb.Db;
+export module mb.db;
 
 export import std;
 

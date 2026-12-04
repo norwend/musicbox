@@ -1,4 +1,4 @@
-/* mock_addon.cpp — пример аддона на C++23, поверх эргономичного mb.kit.
+/* MockAddon.cpp — пример аддона на C++23, поверх эргономичного mb.kit.
  *
  * Весь boilerplate ABI (vtable, extern "C", исключения, владение памятью)
  * за модулем mb.kit: автор пишет только класс. Единственное, что остаётся
@@ -8,7 +8,7 @@ import mb.kit;
 
 namespace {
 
-class mock_addon : public Mb::Addon {
+class MockAddon : public Mb::Addon {
 public:
     std::string id() const override { return "org.musicbox.example.mock"; }
 
@@ -67,5 +67,5 @@ private:
 
 extern "C" __attribute__((visibility("default")))
 const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<mock_addon>::vtable();
+    return Mb::Bridge<MockAddon>::vtable();
 }

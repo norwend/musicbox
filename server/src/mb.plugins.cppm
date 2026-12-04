@@ -6,7 +6,7 @@
 export module mb.plugins;
 
 export import std;
-import mb.Db;
+import mb.db;
 
 export namespace Mb {
 
@@ -33,6 +33,8 @@ public:
     bool setEnabled(const std::string& id, bool enabled);
     std::expected<std::string, std::string> metadataSearch(const std::string& id,
                                                             const std::string& query_json);
+    std::expected<std::string, std::string> importSubmit(const std::string& id,
+                                                         const std::string& params_json);
 
 private:
     struct Impl;

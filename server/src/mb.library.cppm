@@ -8,7 +8,7 @@ module;
 export module mb.library;
 
 export import std;
-import mb.Db;
+import mb.db;
 
 export namespace Mb {
 

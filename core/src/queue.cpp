@@ -10,7 +10,7 @@ void Queue::clear() {
     current_.reset();
 }
 
-void Queue::set_tracks(std::vector<Track> tracks) {
+void Queue::setTracks(std::vector<Track> tracks) {
     tracks_ = std::move(tracks);
     current_.reset();
     rebuildOrder();

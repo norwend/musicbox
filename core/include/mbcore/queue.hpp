@@ -15,7 +15,7 @@ enum class RepeatMode { off, all, one };
 class Queue {
 public:
     void clear();
-    void set_tracks(std::vector<Track> tracks);
+    void setTracks(std::vector<Track> tracks);
     void append(Track track);
     void insert(std::size_t index, Track track);
     void remove(std::size_t index);

@@ -66,6 +66,29 @@ case "$SEARCH" in
     *) echo "FAIL: addon search"; exit 1 ;;
 esac
 
+echo "== import job"
+JOB=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"source":"org.musicbox.example.mock","params":{"url":"https://example.invalid/album"}}' \
+    "http://127.0.0.1:$PORT/api/v1/import")
+echo "$JOB"
+JOB_ID=$(printf '%s' "$JOB" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+[ -n "$JOB_ID" ] || { echo "FAIL: no job id"; exit 1; }
+
+STATE=""
+for _ in $(seq 1 100); do
+    STATE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/jobs/$JOB_ID")
+    case "$STATE" in
+        *'"status":"done"'*) break ;;
+        *'"status":"failed"'*) echo "$STATE"; echo "FAIL: job failed"; exit 1 ;;
+    esac
+    sleep 0.1
+done
+echo "$STATE"
+case "$STATE" in
+    *'mock-album-1'*) ;;
+    *) echo "FAIL: job result"; exit 1 ;;
+esac
+
 echo "== persistence after restart"
 stop
 start

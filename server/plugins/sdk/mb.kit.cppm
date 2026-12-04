@@ -63,30 +63,31 @@ class Bridge {
         return -3;
     }
 
-    static const char* manifest_c() {
+    static const char* manifestCb() {
         static std::string s;
         try { s = instance().manifest(); } catch (...) { s = "{}"; }
         return s.c_str();
     }
 
-    static int init_c(MbCtxV1* ctx) {
+    static int initCb(MbCtxV1* ctx) {
         try { instance().init(ctx); return 0; }
         catch (const std::exception& e) { return report(e.what()); }
         catch (...) { return report("unknown error"); }
     }
 
-    static int configure_c(MbCtxV1* ctx, const char* json) {
+    static int configureCb(MbCtxV1* ctx, const char* json) {
+        (void)ctx;
         try { instance().configure(json ? json : ""); return 0; }
         catch (const std::exception& e) { return report(e.what()); }
         catch (...) { return report("unknown error"); }
     }
 
-    static void shutdown_c(MbCtxV1* ctx) {
+    static void shutdownCb(MbCtxV1* ctx) {
         (void)ctx;
         try { instance().shutdown(); } catch (...) {}
     }
 
-    static int search_c(MbCtxV1* ctx, const char* query, char** out) {
+    static int searchCb(MbCtxV1* ctx, const char* query, char** out) {
         (void)ctx;
         if (!out) return -1;
         *out = nullptr;
@@ -99,7 +100,7 @@ class Bridge {
         catch (...) { return report("unknown error"); }
     }
 
-    static int import_c(MbCtxV1* ctx, const char* params, char** out) {
+    static int importCb(MbCtxV1* ctx, const char* params, char** out) {
         (void)ctx;
         if (!out) return -1;
         *out = nullptr;
@@ -114,8 +115,8 @@ class Bridge {
 
 public:
     static const MbPluginV1* vtable() {
-        static const MbPluginV1 v{manifest_c, init_c, configure_c, shutdown_c,
-                                    {search_c, import_c}};
+        static const MbPluginV1 v{manifestCb, initCb, configureCb, shutdownCb,
+                                    {searchCb, importCb}};
         return &v;
     }
 };

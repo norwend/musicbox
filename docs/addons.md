@@ -229,7 +229,11 @@ WS: providers.changed, pack.updated
 `GET /providers` (фильтр `capability`), `PATCH /providers/{id}` (enable/disable с персистом в
 SQLite и вызовом `init`/`shutdown`), `POST /providers/{id}/search` — сквозной вызов ABI
 (проверено E2E-скриптом [scripts/e2e-plugins.sh](../scripts/e2e-plugins.sh) на mock-аддоне).
-Импорт/паки/WS-события — следующие инкременты фазы 2.
+
+**Реализовано (инкремент 6):** `POST /import {source, params}` — создаёт задачу в очереди
+(`mb.jobs`), асинхронно вызывает `importSubmit` аддона; `GET /jobs/{id}` и `GET /jobs` —
+статус/результат (progress, log, result). Персистентность задач и WS-события — следующие
+инкременты; скачивание файлов в staging и `GET /packs` — дальше.
 
 Экран «Добавить музыку» в iOS строится динамически: для каждого `import.source` — форма из
 `formSchema` (поле «Ссылка Bandcamp», выбор чата Telegram…); результаты — `SearchResults`/

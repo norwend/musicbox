@@ -48,6 +48,11 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   Обновлены сервер, SDK аддонов, `mbcore`, C-API, Swift-мост и документация
   ([architecture.md §9](architecture.md)); после чистых пересборок зелёные unit-тесты,
   интеграция и E2E аддонов.
+- **Импорт через аддоны (инкремент 6):** очередь задач `mb.jobs` (in-memory), `POST /import`
+  (202 + job), асинхронный вызов `importSubmit` аддона, `GET /jobs/{id}` и `GET /jobs`
+  с progress/log/result. E2E: mock-аддон → job `done` с карточками. Дальше: staging-каталог и
+  скачивание в аддонах, персистентность задач, WS-события `providers.changed`/`job.updated`,
+  метаданные-аддоны (MusicBrainz/AcoustID/CAA/LRCLIB), `GET /packs`.
 
 ## Зависимости
 

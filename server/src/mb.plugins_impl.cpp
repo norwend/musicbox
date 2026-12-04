@@ -8,7 +8,7 @@ module mb.plugins;
 
 import std;
 import mb.plugin;
-import mb.Db;
+import mb.db;
 
 struct Mb::PluginHost::Impl {
     struct Loaded {
@@ -26,6 +26,7 @@ struct Mb::PluginHost::Impl {
     Mb::Db& database;
     std::filesystem::path dir;
     std::vector<std::unique_ptr<Loaded>> plugins;
+    mutable std::mutex mu;  // вызовы приходят из потоков HTTP
 
     Impl(Mb::Db& database, std::filesystem::path dir) : database(database), dir(std::move(dir)) {}
 
@@ -131,6 +132,7 @@ void Mb::PluginHost::loadAll() {
 }
 
 std::vector<Mb::PluginInfo> Mb::PluginHost::list(const std::string& capability) const {
+    std::lock_guard lock(impl_->mu);
     std::vector<Mb::PluginInfo> out;
     for (const auto& p : impl_->plugins) {
         if (!capability.empty()) {
@@ -144,6 +146,7 @@ std::vector<Mb::PluginInfo> Mb::PluginHost::list(const std::string& capability) 
 }
 
 std::optional<Mb::PluginInfo> Mb::PluginHost::get(const std::string& id) const {
+    std::lock_guard lock(impl_->mu);
     for (const auto& p : impl_->plugins) {
         if (p->info.id == id) return p->info;
     }
@@ -151,6 +154,7 @@ std::optional<Mb::PluginInfo> Mb::PluginHost::get(const std::string& id) const {
 }
 
 bool Mb::PluginHost::setEnabled(const std::string& id, bool enabled) {
+    std::lock_guard lock(impl_->mu);
     Impl::Loaded* p = impl_->find(id);
     if (!p) return false;
     if (enabled && !p->initialized) {
@@ -168,6 +172,7 @@ bool Mb::PluginHost::setEnabled(const std::string& id, bool enabled) {
 
 std::expected<std::string, std::string> Mb::PluginHost::metadataSearch(
     const std::string& id, const std::string& query_json) {
+    std::lock_guard lock(impl_->mu);
     Impl::Loaded* p = impl_->find(id);
     if (!p) return std::unexpected("provider not found: " + id);
     if (!p->info.enabled) return std::unexpected("provider disabled: " + id);
@@ -175,6 +180,25 @@ std::expected<std::string, std::string> Mb::PluginHost::metadataSearch(
 
     char* out = nullptr;
     const int rc = p->vtable->ops.metadataSearch(&p->ctx, query_json.c_str(), &out);
+    if (rc != 0 || !out) {
+        if (out) std::free(out);
+        return std::unexpected("provider error (rc=" + std::to_string(rc) + ")");
+    }
+    std::string result(out);
+    std::free(out);
+    return result;
+}
+
+std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
+    const std::string& id, const std::string& params_json) {
+    std::lock_guard lock(impl_->mu);
+    Impl::Loaded* p = impl_->find(id);
+    if (!p) return std::unexpected("provider not found: " + id);
+    if (!p->info.enabled) return std::unexpected("provider disabled: " + id);
+    if (!p->vtable->ops.importSubmit) return std::unexpected("provider has no importSubmit");
+
+    char* out = nullptr;
+    const int rc = p->vtable->ops.importSubmit(&p->ctx, params_json.c_str(), &out);
     if (rc != 0 || !out) {
         if (out) std::free(out);
         return std::unexpected("provider error (rc=" + std::to_string(rc) + ")");

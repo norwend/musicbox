@@ -32,6 +32,7 @@ target_sources(mb_modules
       src/mb.library.cppm
       src/mb.http.cppm
       src/mb.plugins.cppm
+      src/mb.jobs.cppm
       plugins/sdk/mb.plugin.cppm
 )
 target_sources(mb_modules PRIVATE

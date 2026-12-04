@@ -7,9 +7,10 @@ export module mb.http;
 
 export import std;
 import mb.core;
-import mb.Db;
+import mb.db;
 import mb.plugins;
+import mb.jobs;
 
 export namespace Mb {
-void runHttpServer(const Config& cfg, Db& database, PluginHost& plugins);
+void runHttpServer(const Config& cfg, Db& database, PluginHost& plugins, JobStore& jobs);
 }

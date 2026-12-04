@@ -15,9 +15,10 @@ module mb.http;
 
 import std;
 import mb.core;
-import mb.Db;
+import mb.db;
 import mb.library;
 import mb.plugins;
+import mb.jobs;
 
 namespace {
 
@@ -33,13 +34,13 @@ json makeObject(std::initializer_list<std::pair<const char*, json>> fields) {
     return j;
 }
 
-struct route {
+struct Route {
     std::vector<std::string> segments;
     std::string query;
 };
 
-route parseTarget(std::string_view target) {
-    route r;
+Route parseTarget(std::string_view target) {
+    Route r;
     std::string_view path = target;
     if (const auto qpos = target.find('?'); qpos != std::string_view::npos) {
         r.query = std::string(target.substr(qpos + 1));
@@ -221,9 +222,28 @@ json providerJson(const Mb::PluginInfo& p) {
                         {"status", p.status}});
 }
 
+json jobJson(const Mb::Job& job) {
+    json log = json::array();
+    for (const auto& line : job.log) log.push_back(line);
+    json value = makeObject({{"id", job.id},
+                             {"kind", job.kind},
+                             {"status", job.status},
+                             {"progress", job.progress},
+                             {"log", log}});
+    if (!job.result_json.empty()) {
+        try {
+            value["result"] = json::parse(job.result_json);
+        } catch (const std::exception&) {
+            value["result"] = job.result_json;
+        }
+    }
+    if (!job.error.empty()) value["error"] = job.error;
+    return value;
+}
+
 void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req,
-                   const route& r, const Mb::Config& cfg, Mb::Db& database,
-                   Mb::PluginHost& plugins) {
+                   const Route& r, const Mb::Config& cfg, Mb::Db& database,
+                   Mb::PluginHost& plugins, Mb::JobStore& jobs) {
     const auto& seg = r.segments;
     if (seg.size() < 3 || seg[0] != "api" || seg[1] != "v1") {
         return sendError(sock, req, http::status::not_found, "unknown endpoint");
@@ -325,18 +345,53 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         }
     }
 
+    if (seg.size() == 3 && seg[2] == "import" && req.method() == http::verb::post) {
+        json body;
+        try { body = json::parse(req.body()); }
+        catch (const std::exception&) { return sendError(sock, req, http::status::bad_request, "bad json body"); }
+        const std::string source = body.value("source", "");
+        if (source.empty()) return sendError(sock, req, http::status::bad_request, "source is required");
+        const auto info = plugins.get(source);
+        if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
+        if (!info->enabled) return sendError(sock, req, http::status::conflict, "provider disabled");
+        const std::string params = body.contains("params") ? body["params"].dump() : "{}";
+        const std::string job_id = jobs.create("import:" + source);
+        std::thread([job_id, source, params, &plugins, &jobs]() {
+            jobs.markRunning(job_id);
+            if (auto result = plugins.importSubmit(source, params)) {
+                jobs.finish(job_id, *result);
+            } else {
+                jobs.fail(job_id, result.error());
+            }
+        }).detach();
+        return sendJson(sock, req, http::status::accepted,
+                        makeObject({{"id", job_id}, {"status", "queued"}}));
+    }
+
+    if (seg.size() == 4 && seg[2] == "jobs" && req.method() == http::verb::get) {
+        const auto job = jobs.get(seg[3]);
+        if (!job) return sendError(sock, req, http::status::not_found, "job not found");
+        return sendJson(sock, req, http::status::ok, jobJson(*job));
+    }
+
+    if (seg.size() == 3 && seg[2] == "jobs" && req.method() == http::verb::get) {
+        json items = json::array();
+        for (const auto& job : jobs.list()) items.push_back(jobJson(job));
+        return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
+    }
+
     sendError(sock, req, http::status::not_found, "unknown endpoint");
 }
 
 void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
-                       Mb::PluginHost& plugins) {
+                       Mb::PluginHost& plugins, Mb::JobStore& jobs) {
     beast::error_code ec;
     beast::flat_buffer buffer;
     http::request<http::string_body> req;
     http::read(sock, buffer, req, ec);
     if (ec) return;
     try {
-        routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins);
+        routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins, jobs);
     } catch (const std::exception& e) {
         sendError(sock, req, http::status::internal_server_error, e.what());
     }
@@ -345,7 +400,8 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
 
 }  // namespace
 
-void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& plugins) {
+void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& plugins,
+                       Mb::JobStore& jobs) {
     asio::io_context io;
     tcp::acceptor acceptor{io, tcp::endpoint{asio::ip::make_address(cfg.host), cfg.port}};
     Mb::logInfo("listening on " + cfg.host + ":" + std::to_string(cfg.port));
@@ -357,8 +413,8 @@ void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& 
             Mb::logError("accept: " + ec.message());
             continue;
         }
-        std::thread([sock = std::move(socket), cfg, &database, &plugins]() mutable {
-            handleConnection(std::move(sock), cfg, database, plugins);
+        std::thread([sock = std::move(socket), cfg, &database, &plugins, &jobs]() mutable {
+            handleConnection(std::move(sock), cfg, database, plugins, jobs);
         }).detach();
     }
 }

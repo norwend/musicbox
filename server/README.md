@@ -42,6 +42,9 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 | GET | `/api/v1/providers?capability=` | реестр аддонов |
 | PATCH | `/api/v1/providers/{id}` | включить/выключить аддон (`{"enabled": true}`) |
 | POST | `/api/v1/providers/{id}/search` | вызвать `metadata_search` аддона |
+| POST | `/api/v1/import` | импорт: `{"source","params"}` → job (202) |
+| GET | `/api/v1/jobs/{id}` | статус/результат задачи |
+| GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.
 

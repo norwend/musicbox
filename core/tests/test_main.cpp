@@ -42,7 +42,7 @@ MBCore::HttpResponse jsonResponse(std::string body, int status = 200) {
 
 void testQueueBasic() {
     MBCore::Queue q;
-    q.set_tracks({makeTrack(1, "A"), makeTrack(2, "B"), makeTrack(3, "C")});
+    q.setTracks({makeTrack(1, "A"), makeTrack(2, "B"), makeTrack(3, "C")});
 
     auto first = q.next();
     CHECK(first && first->id == 1);
@@ -64,7 +64,7 @@ void testQueueBasic() {
 
 void testQueueRepeatAll() {
     MBCore::Queue q;
-    q.set_tracks({makeTrack(1, "A"), makeTrack(2, "B")});
+    q.setTracks({makeTrack(1, "A"), makeTrack(2, "B")});
     q.setRepeat(MBCore::RepeatMode::all);
     CHECK(q.next() && q.next());
     CHECK(q.currentIndex() == 1);
@@ -74,7 +74,7 @@ void testQueueRepeatAll() {
 
 void testQueueRepeatOne() {
     MBCore::Queue q;
-    q.set_tracks({makeTrack(1, "A"), makeTrack(2, "B")});
+    q.setTracks({makeTrack(1, "A"), makeTrack(2, "B")});
     CHECK(q.select(0));
     q.setRepeat(MBCore::RepeatMode::one);
     auto same = q.advanceAfterFinish();
@@ -89,7 +89,7 @@ void testQueueShuffleDeterministic() {
     auto collect = [&] {
         MBCore::Queue q;
         q.setShuffle(true, 12345);
-        q.set_tracks(tracks);
+        q.setTracks(tracks);
         std::vector<std::int64_t> order;
         q.setRepeat(MBCore::RepeatMode::all);
         for (int i = 0; i < 20; ++i) {
@@ -108,7 +108,7 @@ void testQueueShuffleDeterministic() {
 
 void testQueueRemove() {
     MBCore::Queue q;
-    q.set_tracks({makeTrack(1, "A"), makeTrack(2, "B"), makeTrack(3, "C")});
+    q.setTracks({makeTrack(1, "A"), makeTrack(2, "B"), makeTrack(3, "C")});
     CHECK(q.select(1));
     q.remove(0);
     CHECK(q.currentIndex() == 0);
