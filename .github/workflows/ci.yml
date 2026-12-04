@@ -50,10 +50,10 @@ jobs:
           fi
       - name: Build mbcore for iOS (device + simulator)
         run: |
-          cmake -S core -B build/mbcore-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 -DNLOHMANN_INCLUDE_DIR="$(brew --prefix nlohmann-json)/include"
-          cmake --build build/mbcore-ios --config Release
+          cmake -S core -B build/mbcore-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DNLOHMANN_INCLUDE_DIR="$(brew --prefix nlohmann-json)/include"
+          cmake --build build/mbcore-ios --config Release --target mbcore
           cmake -S core -B build/mbcore-ios-sim -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 -DCMAKE_OSX_SYSROOT=iphonesimulator -DNLOHMANN_INCLUDE_DIR="$(brew --prefix nlohmann-json)/include"
-          cmake --build build/mbcore-ios-sim --config Release
+          cmake --build build/mbcore-ios-sim --config Release --target mbcore
       - name: Generate Xcode project
         run: xcodegen generate --spec ios/project.yml --project ios
       - name: Build app (simulator)
