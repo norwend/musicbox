@@ -30,7 +30,7 @@
 - [dsl.md](docs/dsl.md) — DSL для UI (фаза 6)
 - [api/openapi.yaml](docs/api/openapi.yaml) — контракт REST API
 - [roadmap.md](docs/roadmap.md) — фазы 0–7 с критериями приёмки
-- [decisions/](docs/decisions/) — записи архитектурных решений (ADR 0000–0010)
+- [decisions/](docs/decisions/) — записи архитектурных решений (ADR 0000–0011)
 
 ## Быстрый старт (spike сервера)
 

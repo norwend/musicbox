@@ -26,6 +26,8 @@
    музыку» строится из `formSchema`; результаты — контракты; импорт — общий конвейер `mb.ingest`.
 6. Dogfooding: первые аддоны (MB/AcoustID/CAA/LRCLIB, Bandcamp, Telegram, last.fm) пишутся
    поверх SDK.
+7. Язык реализации аддона свободный: внутри — C++23 с модулями (`import mb.plugin;` — фасад
+   SDK), граница — `extern "C"` (нет стабильного C++/модульного ABI через dlopen).
 
 ## Последствия
 

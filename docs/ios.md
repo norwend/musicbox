@@ -17,7 +17,7 @@ Swift-пакеты — только представления/биндинги,
 | `ProvidersFeature` | «Добавить музыку» (контент-контракты), настройки аддонов |
 | `FriendsFeature` | Друзья, активность, плейлисты друзей (фаза 3) |
 | `RecommendFeature` | «Для тебя» (last.fm), «Похожее» (фаза 4) |
-| `VisualizerFeature` | шейдерные эффекты, шейдер-паки (фаза 5) |
+| `VisualizerFeature` | шейдерные эффекты (GLES-слой, рендерер в `mbcore`), шейдер-паки (фаза 5) |
 | `SettingsFeature` | сервер, приватность, квоты, паки, выключатель Funkwhale-интеропа (фаза 7) |
 
 ## 2. Аудио-стек
@@ -70,4 +70,4 @@ Low Power Mode (статичный фон), тёмная/светлая темы
 
 Swift Testing (модели-биндинги, моки на уровне C API через URLProtocol-аналоги), snapshot-тесты
 экранов (в CI), аудит доступности (Accessibility Inspector в прогонах), perf-тест шейдеров
-(60 fps, металл-тайминги) — см. [ui-and-shaders.md](ui-and-shaders.md) §5.
+(60 fps, GLES-тайминги) — см. [ui-and-shaders.md](ui-and-shaders.md) §5.
