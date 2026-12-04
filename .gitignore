@@ -1,0 +1,37 @@
+# Build artifacts
+build/
+build-*/
+out/
+*.o
+*.obj
+*.gcm
+*.pcm
+*.mod
+*.test
+
+# Local nix caches used when the sandbox redirects XDG dirs into the workspace
+.nixcache/
+.nixstate/
+.nixconfig/
+
+# Server runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Xcode / Swift
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.dSYM/
+.swiftpm/
+.build/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+gcm.cache/

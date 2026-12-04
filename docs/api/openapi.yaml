@@ -1,0 +1,836 @@
+openapi: 3.1.0
+info:
+  title: MusicBox API
+  version: 1.0.0
+  description: |
+    REST API персонального музыкального сервера MusicBox.
+    Фаза 1 — всё, кроме помеченных `x-phase: 3` (федерация).
+    Авторизация: `Authorization: Bearer <token>` (кроме federation-эндпоинтов — HTTP Signatures).
+    Ошибки: RFC 7807 `application/problem+json`. Пагинация: курсорная (`cursor`, `limit`, `next_cursor`).
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: music.example.com
+tags:
+  - name: auth
+  - name: library
+  - name: tracks
+  - name: playlists
+  - name: ingestion
+  - name: providers
+  - name: federation
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Вход по паролю владельца (фаза 1 — один пользователь)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+      responses:
+        "200":
+          description: Токен доступа
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /library/albums:
+    get:
+      tags: [library]
+      summary: Список альбомов с сортировкой и фильтрами
+      parameters:
+        - { $ref: "#/components/parameters/sortAlbums" }
+        - { $ref: "#/components/parameters/year" }
+        - { $ref: "#/components/parameters/genre" }
+        - { $ref: "#/components/parameters/cursor" }
+        - { $ref: "#/components/parameters/limit" }
+      responses:
+        "200":
+          description: Страница альбомов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Album" }
+                  next_cursor: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /library/albums/{id}:
+    get:
+      tags: [library]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Альбом с треками
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Album"
+                  - type: object
+                    properties:
+                      tracks:
+                        type: array
+                        items: { $ref: "#/components/schemas/Track" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /library/artists:
+    get:
+      tags: [library]
+      summary: Список исполнителей
+      parameters:
+        - name: sort
+          in: query
+          schema: { type: string, enum: [name, album_count], default: name }
+        - { $ref: "#/components/parameters/cursor" }
+        - { $ref: "#/components/parameters/limit" }
+      responses:
+        "200":
+          description: Страница исполнителей
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Artist" }
+                  next_cursor: { type: [string, "null"] }
+
+  /library/artists/{id}:
+    get:
+      tags: [library]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Исполнитель с альбомами и появлениями
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Artist"
+                  - type: object
+                    properties:
+                      albums:
+                        type: array
+                        items: { $ref: "#/components/schemas/Album" }
+                      appears_on:
+                        type: array
+                        items: { $ref: "#/components/schemas/Album" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /library/tracks:
+    get:
+      tags: [library]
+      summary: Треки по фильтрам (recent/favorites/needs_enrich)
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, enum: [recent, favorites, needs_enrich, missing] }
+        - { $ref: "#/components/parameters/cursor" }
+        - { $ref: "#/components/parameters/limit" }
+      responses:
+        "200":
+          description: Страница треков
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Track" }
+                  next_cursor: { type: [string, "null"] }
+
+  /library/years:
+    get:
+      tags: [library]
+      summary: "Фасеты: годы и жанры библиотеки"
+      responses:
+        "200":
+          description: Распределение по годам/жанрам
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  years:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        year: { type: integer }
+                        album_count: { type: integer }
+                  genres:
+                    type: array
+                    items: { type: string }
+
+  /search:
+    get:
+      tags: [library]
+      summary: Полнотекстовый поиск (FTS5)
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+        - { $ref: "#/components/parameters/cursor" }
+        - { $ref: "#/components/parameters/limit" }
+      responses:
+        "200":
+          description: Результаты поиска
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  albums:  { type: array, items: { $ref: "#/components/schemas/Album" } }
+                  artists: { type: array, items: { $ref: "#/components/schemas/Artist" } }
+                  tracks:  { type: array, items: { $ref: "#/components/schemas/Track" } }
+
+  /tracks/{id}:
+    get:
+      tags: [tracks]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Трек
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Track" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /tracks/{id}/stream:
+    get:
+      tags: [tracks]
+      summary: |
+        Стрим аудио. Обязательна поддержка Range (206, If-Range).
+        fmt=original доступен для MP3/AAC/ALAC; alac/aac256/aac128 — транскод для любых форматов.
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - name: fmt
+          in: query
+          schema: { type: string, enum: [original, alac, aac256, aac128], default: original }
+      responses:
+        "200":
+          description: Полный файл/поток
+          headers:
+            Content-Length: { schema: { type: integer } }
+            Content-Type: { schema: { type: string } }
+            Accept-Ranges: { schema: { type: string, example: bytes } }
+          content:
+            audio/*: { schema: { type: string, format: binary } }
+        "206":
+          description: Частичный контент (Range)
+          headers:
+            Content-Range: { schema: { type: string, example: "bytes 0-1023/52428800" } }
+            Accept-Ranges: { schema: { type: string, example: bytes } }
+          content:
+            audio/*: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /tracks/{id}/lyrics:
+    get:
+      tags: [tracks]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Тексты (обычные и/или синхронизированные LRC)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plain: { type: [string, "null"] }
+                  synced: { type: [string, "null"] }
+                  source: { type: string, example: lrclib }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /tracks/{id}/scrobble:
+    post:
+      tags: [tracks]
+      summary: Событие воспроизведения (для last.fm/bridge/Listen)
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event]
+              properties:
+                event: { type: string, enum: [start, play, pause, complete] }
+                position: { type: number, description: "секунды" }
+                duration: { type: number }
+                source: { type: string, enum: [local, remote], default: local }
+      responses:
+        "202": { description: Принято (обработка асинхронная) }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /tracks/{id}/metadata:
+    patch:
+      tags: [tracks]
+      summary: Ручная правка метаданных (source=manual)
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                artists: { type: array, items: { type: string } }
+                album: { type: string }
+                year: { type: integer }
+                genre: { type: [string, "null"] }
+                mbids:
+                  type: object
+                  properties:
+                    recording: { type: string }
+                    release: { type: string }
+                    artist: { type: string }
+                artwork_url: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Обновлённый трек
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Track" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /tracks/{id}/enrich:
+    post:
+      tags: [tracks]
+      summary: Запустить обогащение метаданных (конвейер аддонов)
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force: { type: boolean, default: false }
+      responses:
+        "202":
+          description: Задача поставлена
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+
+  /artwork/{id}:
+    get:
+      tags: [library]
+      summary: Обложка
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - name: size
+          in: query
+          schema: { type: integer, enum: [128, 256, 512, 1200], default: 512 }
+      responses:
+        "200":
+          description: JPEG
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /playlists:
+    get:
+      tags: [playlists]
+      responses:
+        "200":
+          description: Плейлисты пользователя
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Playlist" }
+    post:
+      tags: [playlists]
+      summary: Создать плейлист
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                visibility: { type: string, enum: [private, friends, public], default: private }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playlist" }
+
+  /playlists/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      tags: [playlists]
+      responses:
+        "200":
+          description: Плейлист с треками
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Playlist"
+                  - type: object
+                    properties:
+                      tracks:
+                        type: array
+                        items: { $ref: "#/components/schemas/Track" }
+        "404": { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [playlists]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+                visibility: { type: string, enum: [private, friends, public] }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playlist" }
+    delete:
+      tags: [playlists]
+      responses:
+        "204": { description: Удалён }
+
+  /playlists/{id}/items:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      tags: [playlists]
+      summary: Добавить треки
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [track_ids]
+              properties:
+                track_ids: { type: array, items: { type: string } }
+                position: { type: integer }
+      responses:
+        "204": { description: Добавлено }
+    delete:
+      tags: [playlists]
+      summary: Убрать треки
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [track_ids]
+              properties:
+                track_ids: { type: array, items: { type: string } }
+      responses:
+        "204": { description: Убрано }
+
+  /upload:
+    post:
+      tags: [ingestion]
+      summary: Загрузка файлов на сервер (multipart)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items: { type: string, format: binary }
+                album_hint: { type: string }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+
+  /import:
+    post:
+      tags: [ingestion]
+      summary: Импорт из источника-аддона
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source, params]
+              properties:
+                source: { type: string, example: bandcamp }
+                params: { type: object, additionalProperties: true }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404":
+          description: Неизвестный/выключенный источник
+          $ref: "#/components/responses/Problem"
+
+  /jobs/{id}:
+    get:
+      tags: [ingestion]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Статус задачи
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /library/scan:
+    post:
+      tags: [ingestion]
+      summary: Пересканировать корни библиотеки
+      responses:
+        "202":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+
+  /library/organize:
+    post:
+      tags: [ingestion]
+      summary: |
+        Опциональная «организация»: копии/hardlink в data/organized/.
+        Оригиналы не перемещаются никогда.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode: { type: string, enum: [hardlink, copy], default: hardlink }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+
+  /providers:
+    get:
+      tags: [providers]
+      summary: Аддоны сервера (discovery для клиента)
+      parameters:
+        - name: capability
+          in: query
+          schema: { type: string, example: import.source }
+      responses:
+        "200":
+          description: Активные аддоны с формами и конфигами
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Provider" }
+
+  /providers/{id}:
+    patch:
+      tags: [providers]
+      summary: Включить/выключить/настроить аддон
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                config: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+
+  /packs:
+    get:
+      tags: [providers]
+      summary: Клиентские паки (после авторизации)
+      responses:
+        "200":
+          description: Манифесты паков
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Pack" }
+
+  /packs/{id}/activate:
+    post:
+      tags: [providers]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Пак активирован (манифест + URL ресурсов)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pack" }
+
+  /ws:
+    get:
+      tags: [providers]
+      summary: |
+        WebSocket-шина событий: library.updated, track.enriched, providers.changed,
+        pack.updated, import_complete; (фаза 3) friend.now_playing, friend_activity.
+      responses:
+        "101":
+          description: Переключение протокола (обмен JSON-сообщениями)
+
+  /.well-known/webfinger:
+    x-phase: 3
+    get:
+      tags: [federation]
+      summary: WebFinger (RFC 7033)
+      parameters:
+        - name: resource
+          in: query
+          required: true
+          schema: { type: string, example: "acct:alice@music.example.com" }
+      responses:
+        "200":
+          description: JSON Resource Descriptor
+          content:
+            application/jrd+json: {}
+
+  /.well-known/nodeinfo:
+    x-phase: 3
+    get:
+      tags: [federation]
+      responses:
+        "200":
+          description: Ссылка на NodeInfo 2.1
+          content:
+            application/json: {}
+
+  /federation/actors/{name}:
+    x-phase: 3
+    get:
+      tags: [federation]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: ActivityPub Actor (JSON-LD)
+          content:
+            application/activity+json: {}
+
+  /federation/actors/{name}/inbox:
+    x-phase: 3
+    post:
+      tags: [federation]
+      summary: Приём активностей (HTTP Signatures обязательны)
+      responses:
+        "202": { description: Принято }
+
+  /federation/actors/{name}/outbox:
+    x-phase: 3
+    get:
+      tags: [federation]
+      responses:
+        "200":
+          description: OrderedCollection активностей
+          content:
+            application/activity+json: {}
+
+components:
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    sortAlbums:
+      name: sort
+      in: query
+      schema:
+        type: string
+        enum: [year, artist, title, added]
+        default: year
+    year:
+      name: year
+      in: query
+      schema: { type: integer }
+    genre:
+      name: genre
+      in: query
+      schema: { type: string }
+    cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+
+  responses:
+    Problem:
+      description: Ошибка RFC 7807
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, example: "about:blank" }
+        title: { type: string, example: "Not Found" }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+
+    Artist:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        mbid: { type: [string, "null"] }
+        album_count: { type: integer }
+        image_url: { type: [string, "null"] }
+
+    Album:
+      type: object
+      required: [id, title, artist]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        artist: { type: string }
+        year: { type: [integer, "null"] }
+        genre: { type: [string, "null"] }
+        track_count: { type: integer }
+        cover_url: { type: [string, "null"] }
+        mbid: { type: [string, "null"] }
+        remote_origin: { type: [string, "null"], description: "URL сервера-источника (федерация)" }
+
+    Track:
+      type: object
+      required: [id, title, artist, duration]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        artist: { type: string }
+        album: { type: [string, "null"] }
+        album_id: { type: [string, "null"] }
+        duration: { type: number }
+        track_no: { type: [integer, "null"] }
+        disc_no: { type: [integer, "null"] }
+        year: { type: [integer, "null"] }
+        genre: { type: [string, "null"] }
+        format: { type: string, example: flac }
+        playable_formats: { type: array, items: { type: string }, example: [alac, aac256, aac128] }
+        artwork_id: { type: [string, "null"] }
+        mbid: { type: [string, "null"] }
+        favorite: { type: boolean }
+        needs_enrich: { type: boolean }
+        import_warnings: { type: array, items: { type: string } }
+        provenance: { type: string, enum: [owner, friend, remote], description: "кто загрузил (для GC)" }
+
+    Playlist:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        visibility: { type: string, enum: [private, friends, public] }
+        track_count: { type: integer }
+        cover_url: { type: [string, "null"] }
+        shared: { type: boolean, description: "опубликован в федерации (mb:shared)" }
+
+    Job:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string }
+        kind: { type: string, example: import.bandcamp }
+        status: { type: string, enum: [queued, downloading, processing, done, failed] }
+        progress: { type: number, minimum: 0, maximum: 1 }
+        log:
+          type: array
+          items:
+            type: object
+            properties:
+              ts: { type: string, format: date-time }
+              level: { type: string, enum: [info, warn, error] }
+              message: { type: string }
+        result: { type: object, additionalProperties: true }
+
+    Provider:
+      type: object
+      required: [id, name, capabilities]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        capabilities: { type: array, items: { type: string } }
+        formSchema: { type: object, additionalProperties: true }
+        configSchema: { type: object, additionalProperties: true }
+        config: { type: object, additionalProperties: true }
+        enabled: { type: boolean }
+        status: { type: string, enum: [active, crashed, disabled] }
+
+    Pack:
+      type: object
+      required: [id, name, kind, version]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [shaders, theme] }
+        version: { type: string }
+        manifest_url: { type: string }
+        active: { type: boolean }
