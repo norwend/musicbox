@@ -31,7 +31,7 @@ MusicBox — персональный музыкальный стриминг: �
 Bandcamp ─┐             mb.plugins (реестр, dlopen, C-ABI)                 ┌ UI: Библиотека, Плеер, «Добавить музыку»
 Telegram(импорт) ─┼──►  mb.library: скан→TagLib/ffprobe→cue→дедуп          │    (контент-контракты), Друзья, «Для тебя»
 upload/watch ─┘         mb.http/API: REST + stream(Range) + WS             ├ mbcore: модели, сеть, очередь, синк, офлайн,
-MB/AcoustID/CAA/LRCLIB  mb.enrich (очередь задач)                          │    избранное/плейлисты, fed-клиент, скробблинг
+MB/AcoustID/CAA/LRCLIB  аддоны metadata.* (ядро — только конвейер)                          │    избранное/плейлисты, fed-клиент, скробблинг
 last.fm · bridge-аддоны mb.authz (RBAC, квоты, GC)                         └ мост C API/ObjC++; аудио-движки нативные
 (Telegram-уведомл.,     mb.media: ffmpeg (cue, ALAC/AAC, обложки)          (AVPlayer → CustomEngine) за SPI из mbcore
  XMPP XEP-0118)         mb.fed: ActivityPub (inbox/outbox) ────────────► серверы друзей / федиверс / Funkwhale
@@ -46,7 +46,7 @@ last.fm · bridge-аддоны mb.authz (RBAC, квоты, GC)                  
 | `mb.library` | сканирование, теги, cue-разделение, дедуп, индекс, плейлисты | TagLib, ffprobe, [library.md](library.md) |
 | `mb.http` | HTTP-сервер/клиент (Beast+Asio), роутер, middleware (auth/логи/rate-limit), WebSocket | Boost, OpenSSL |
 | `mb.media` | оркестрация ffmpeg: транскод ALAC/AAC, cue, обложки, LRU-кэш производных | ffmpeg (сабпроцесс) |
-| `mb.enrich` | очередь задач `jobs`, воркеры, дроссели, ретраи; конвейер обогащения | [metadata.md](metadata.md) |
+| `mb.federation` / аддоны `metadata.*` | WebFinger/Actor/Signatures/inbox/outbox; поиск метаданных, обложки и тексты — через провайдеров | [federation.md](federation.md), [addons.md](addons.md) |
 | `mb.ingest` | конвейер импорта из аддонов: staging → валидация → `mb.library` | [ingestion.md](ingestion.md) |
 | `mb.authz` | principals, роли, действия, квоты, политики хранения, GC | [federation.md §8](federation.md) |
 | `mb.fed` | ActivityPub: акторы, WebFinger, NodeInfo, HTTP Signatures, inbox/outbox, доставка | [federation.md](federation.md) |

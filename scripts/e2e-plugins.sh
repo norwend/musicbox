@@ -11,11 +11,15 @@ DATA="build/plugin-data"
 LOG="build/plugin-server.log"
 
 echo "== build addons"
-make -C server/plugins/examples/mock >/dev/null
-make -C server/plugins/examples/fixtures >/dev/null
+for addon in mock fixtures musicbrainz coverart lrclib; do
+    make -C "server/plugins/examples/$addon" >/dev/null
+done
 mkdir -p build/plugins
 cp server/plugins/examples/mock/build/libmock_addon.so build/plugins/
 cp server/plugins/examples/fixtures/build/libfixtures_addon.so build/plugins/
+cp server/plugins/examples/musicbrainz/build/libmusicbrainz_addon.so build/plugins/
+cp server/plugins/examples/coverart/build/libcoverart_addon.so build/plugins/
+cp server/plugins/examples/lrclib/build/liblrclib_addon.so build/plugins/
 
 [ -d tests/fixtures/music ] || scripts/make-fixtures.sh >/dev/null
 
@@ -36,6 +40,8 @@ python3 -m http.server "$MB_PORT" --directory build/mb-stub > build/mb-stub.log 
 STUB_PID=$!
 
 SERVER_PID=""
+PEER_A_PID=""
+PEER_B_PID=""
 start() {
     ./build/server/musicbox-server --library tests/fixtures/music --data "$DATA" \
         --plugins build/plugins --port "$PORT" \
@@ -61,6 +67,13 @@ stop() {
         wait "$STUB_PID" 2>/dev/null || true
         STUB_PID=""
     fi
+    for pid in "$PEER_A_PID" "$PEER_B_PID"; do
+        [ -n "$pid" ] || continue
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    done
+    PEER_A_PID=""
+    PEER_B_PID=""
 }
 trap stop EXIT
 
@@ -352,6 +365,62 @@ case "$ALBUM2" in
     *'"year":1999'*) ;;
     *) echo "FAIL: patched album year"; exit 1 ;;
 esac
+
+echo "== two-instance federation (real delivery)"
+PEER_A_PORT=18094
+PEER_B_PORT=18095
+rm -rf build/peer-a build/peer-b
+./build/server/musicbox-server --library tests/fixtures/music --data build/peer-a \
+    --port "$PEER_A_PORT" --plugins build/plugins \
+    --instance 127.0.0.1 --public-url "http://127.0.0.1:$PEER_A_PORT" > build/peer-a.log 2>&1 &
+PEER_A_PID=$!
+./build/server/musicbox-server --library tests/fixtures/music --data build/peer-b \
+    --port "$PEER_B_PORT" --plugins build/plugins \
+    --instance 127.0.0.1 --public-url "http://127.0.0.1:$PEER_B_PORT" > build/peer-b.log 2>&1 &
+PEER_B_PID=$!
+wait_http() {
+    for _ in $(seq 1 100); do
+        curl -sf "$1" >/dev/null 2>&1 && return 0
+        sleep 0.2
+    done
+    return 1
+}
+wait_http "http://127.0.0.1:$PEER_A_PORT/api/v1/healthz" || { echo "FAIL: peer A did not start"; exit 1; }
+wait_http "http://127.0.0.1:$PEER_B_PORT/api/v1/healthz" || { echo "FAIL: peer B did not start"; exit 1; }
+PEER_A_ACTOR="http://127.0.0.1:$PEER_A_PORT/federation/actors/me"
+PEER_B_ACTOR="http://127.0.0.1:$PEER_B_PORT/federation/actors/me"
+PEER_FOLLOW=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d "{\"actor\":\"$PEER_B_ACTOR\"}" \
+    "http://127.0.0.1:$PEER_A_PORT/api/v1/federation/follow")
+[ "$PEER_FOLLOW" = "202" ] || { echo "FAIL: follow peer (got $PEER_FOLLOW)"; exit 1; }
+for _ in $(seq 1 100); do
+    PEER_B_FOLLOWERS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PEER_B_PORT/api/v1/federation/followers")
+    case "$PEER_B_FOLLOWERS" in *"$PEER_A_ACTOR"*) break ;; esac
+    sleep 0.2
+done
+case "$PEER_B_FOLLOWERS" in
+    *"$PEER_A_ACTOR"*) ;;
+    *) echo "$PEER_B_FOLLOWERS"; echo "FAIL: peer follow not received"; exit 1 ;; esac
+curl -s -o /dev/null -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"actor\":\"$PEER_A_ACTOR\",\"approved\":true}" \
+    "http://127.0.0.1:$PEER_B_PORT/api/v1/federation/followers"
+PEER_PUBLISHED=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"type":"Listen","object":{"type":"Track","id":"peer-track","name":"Peer"}}' \
+    "http://127.0.0.1:$PEER_B_PORT/api/v1/federation/publish")
+echo "$PEER_PUBLISHED"
+for _ in $(seq 1 150); do
+    PEER_A_IN=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PEER_A_PORT/api/v1/federation/activities?direction=in")
+    case "$PEER_A_IN" in *'"type":"Listen"'*) break ;; esac
+    sleep 0.2
+done
+case "$PEER_A_IN" in
+    *'"type":"Listen"'*) ;;
+    *) echo "$PEER_A_IN"; echo "FAIL: Listen not delivered between instances"; exit 1 ;; esac
+kill "$PEER_A_PID" "$PEER_B_PID" 2>/dev/null || true
+wait "$PEER_A_PID" "$PEER_B_PID" 2>/dev/null || true
+PEER_A_PID=""
+PEER_B_PID=""
+echo "OK (Follow/Accept/Listen прошли между двумя инстансами)"
 
 echo "== persistence after restart"
 stop

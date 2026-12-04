@@ -19,8 +19,6 @@ import mb.db;
 import mb.library;
 import mb.plugins;
 import mb.jobs;
-import mb.enrich;
-import mb.lyrics;
 import mb.federation;
 import mb.delivery;
 import mb.net;
@@ -652,86 +650,6 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         return streamTrack(sock, req, *id, database);
     }
 
-    if (seg.size() == 4 && seg[2] == "artwork" && req.method() == http::verb::get) {
-        const auto id = pathId(sock, req, seg[3]);
-        if (!id) return;
-        const auto album = database.album(*id);
-        if (!album || album->cover_path.empty()) {
-            return sendError(sock, req, http::status::not_found, "artwork not found");
-        }
-        std::ifstream file(album->cover_path, std::ios::binary);
-        if (!file) return sendError(sock, req, http::status::not_found, "artwork file missing");
-        const std::string bytes((std::istreambuf_iterator<char>(file)),
-                                std::istreambuf_iterator<char>());
-        return sendBytes(sock, req, "image/jpeg", bytes);
-    }
-
-    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "lyrics" && req.method() == http::verb::get) {
-        const auto id = pathId(sock, req, seg[3]);
-        if (!id) return;
-        const auto track = database.track(*id);
-        if (!track) return sendError(sock, req, http::status::not_found, "track not found");
-        try {
-            const auto lyrics = Mb::fetchLyrics(cfg.lrclib_url, track->artist, track->title,
-                                                track->album);
-            if (!lyrics) return sendError(sock, req, http::status::not_found, "lyrics not found");
-            return sendJson(sock, req, http::status::ok,
-                            makeObject({{"plain", lyrics->plain.empty() ? json(nullptr)
-                                                                       : json(lyrics->plain)},
-                                        {"synced", lyrics->synced.empty() ? json(nullptr)
-                                                                          : json(lyrics->synced)},
-                                        {"source", lyrics->source}}));
-        } catch (const std::exception& e) {
-            return sendError(sock, req, http::status::bad_gateway, e.what());
-        }
-    }
-
-    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "enrich" &&
-        req.method() == http::verb::post) {
-        const auto id = pathId(sock, req, seg[3]);
-        if (!id) return;
-        const auto track = database.track(*id);
-        if (!track) return sendError(sock, req, http::status::not_found, "track not found");
-        const std::string job_id = jobs.create("enrich:track:" + std::to_string(*id));
-        std::thread([job_id, song = *track, &jobs, &database, base = cfg.musicbrainz_url,
-                     cover_base = cfg.coverart_url, art_dir = cfg.data_dir / "art"]() {
-            jobs.markRunning(job_id);
-            try {
-                const json candidates = json::parse(Mb::searchCandidates(base, song.title, song.artist));
-                json result = makeObject(
-                    {{"track", makeObject({{"id", song.id},
-                                           {"title", song.title},
-                                           {"artist", song.artist},
-                                           {"album", song.album}})},
-                     {"candidates", candidates}});
-                // Обложка: первый кандидат с release MBID → Cover Art Archive.
-                if (candidates.is_array() && !candidates.empty() &&
-                    candidates[0].contains("release_mbid") &&
-                    !candidates[0]["release_mbid"].get<std::string>().empty()) {
-                    try {
-                        const std::string bytes =
-                            Mb::fetchCover(cover_base, candidates[0]["release_mbid"].get<std::string>());
-                        std::filesystem::create_directories(art_dir);
-                        const auto cover_path = art_dir / (std::to_string(song.album_id) + ".jpg");
-                        std::ofstream out(cover_path, std::ios::binary);
-                        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-                        out.close();
-                        database.setAlbumCover(song.album_id, cover_path.string());
-                        result["cover_url"] = "/api/v1/artwork/" + std::to_string(song.album_id);
-                        jobs.appendLog(job_id, "cover saved (" + std::to_string(bytes.size()) + " bytes)");
-                    } catch (const std::exception& e) {
-                        jobs.appendLog(job_id, std::string("cover skipped: ") + e.what());
-                    }
-                }
-                jobs.finish(job_id, result.dump());
-            } catch (const std::exception& e) {
-                jobs.fail(job_id, std::string("enrich failed: ") + e.what());
-            }
-        }).detach();
-        return sendJson(sock, req, http::status::accepted,
-                        makeObject({{"id", job_id}, {"status", "queued"}}));
-    }
-
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "metadata" &&
         req.method() == http::verb::patch) {
         const auto id = pathId(sock, req, seg[3]);
@@ -759,11 +677,146 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         return sendJson(sock, req, http::status::ok, trackJson(*updated));
     }
 
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "enrich" &&
+        req.method() == http::verb::post) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto track = database.track(*id);
+        if (!track) return sendError(sock, req, http::status::not_found, "track not found");
+        const std::string job_id = jobs.create("enrich:track:" + std::to_string(*id));
+        std::thread([job_id, song = *track, &jobs, &database, &plugins,
+                     base = cfg.musicbrainz_url, cover_base = cfg.coverart_url,
+                     art_dir = cfg.data_dir / "art"]() {
+            jobs.markRunning(job_id);
+            try {
+                json merged = json::array();
+                for (const auto& provider : plugins.list("metadata.lookup")) {
+                    if (!provider.enabled) continue;
+                    const auto result = plugins.metadataSearch(
+                        provider.id,
+                        makeObject({{"query", song.title + " " + song.artist},
+                                    {"endpoint", base}}).dump());
+                    if (!result) {
+                        jobs.appendLog(job_id, "provider " + provider.id + ": " + result.error());
+                        continue;
+                    }
+                    try {
+                        const json document = json::parse(*result);
+                        if (document.contains("candidates") && document["candidates"].is_array()) {
+                            for (const auto& candidate : document["candidates"]) {
+                                merged.push_back(candidate);
+                            }
+                        }
+                    } catch (const std::exception&) {
+                        jobs.appendLog(job_id, "provider " + provider.id + ": bad JSON");
+                    }
+                }
+                if (merged.empty()) throw std::runtime_error("no candidates from metadata providers");
+
+                json result = makeObject(
+                    {{"track", makeObject({{"id", song.id},
+                                           {"title", song.title},
+                                           {"artist", song.artist},
+                                           {"album", song.album}})},
+                     {"candidates", merged}});
+
+                if (merged[0].contains("release_mbid") &&
+                    merged[0]["release_mbid"].is_string() &&
+                    !merged[0]["release_mbid"].get<std::string>().empty()) {
+                    const std::string release_mbid = merged[0]["release_mbid"].get<std::string>();
+                    for (const auto& provider : plugins.list("metadata.artwork")) {
+                        if (!provider.enabled) continue;
+                        const auto cover = plugins.metadataFetch(
+                            provider.id,
+                            makeObject({{"kind", "cover"},
+                                        {"release_mbid", release_mbid},
+                                        {"endpoint", cover_base}}).dump());
+                        if (!cover) continue;
+                        try {
+                            const json document = json::parse(*cover);
+                            if (!document.contains("cover_url") ||
+                                !document["cover_url"].is_string()) {
+                                continue;
+                            }
+                            const auto response =
+                                Mb::httpGet(document["cover_url"].get<std::string>());
+                            if (response.status != 200) continue;
+                            std::filesystem::create_directories(art_dir);
+                            const auto cover_path = art_dir / (std::to_string(song.album_id) + ".jpg");
+                            std::ofstream out(cover_path, std::ios::binary);
+                            out.write(response.body.data(),
+                                      static_cast<std::streamsize>(response.body.size()));
+                            out.close();
+                            database.setAlbumCover(song.album_id, cover_path.string());
+                            result["cover_url"] =
+                                "/api/v1/artwork/" + std::to_string(song.album_id);
+                            jobs.appendLog(job_id, "cover via " + provider.id + " (" +
+                                                       std::to_string(response.body.size()) +
+                                                       " bytes)");
+                            break;
+                        } catch (const std::exception&) {
+                            // мусор от провайдера — пробуем следующий
+                        }
+                    }
+                }
+                jobs.finish(job_id, result.dump());
+            } catch (const std::exception& e) {
+                jobs.fail(job_id, std::string("enrich failed: ") + e.what());
+            }
+        }).detach();
+        return sendJson(sock, req, http::status::accepted,
+                        makeObject({{"id", job_id}, {"status", "queued"}}));
+    }
+
+    if (seg.size() == 4 && seg[2] == "artwork" && req.method() == http::verb::get) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto album = database.album(*id);
+        if (!album || album->cover_path.empty()) {
+            return sendError(sock, req, http::status::not_found, "artwork not found");
+        }
+        std::ifstream file(album->cover_path, std::ios::binary);
+        if (!file) return sendError(sock, req, http::status::not_found, "artwork file missing");
+        const std::string bytes((std::istreambuf_iterator<char>(file)),
+                                std::istreambuf_iterator<char>());
+        return sendBytes(sock, req, "image/jpeg", bytes);
+    }
+
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "lyrics" && req.method() == http::verb::get) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return;
+        const auto track = database.track(*id);
+        if (!track) return sendError(sock, req, http::status::not_found, "track not found");
+        std::optional<json> lyrics;
+        for (const auto& provider : plugins.list("metadata.lyrics")) {
+            if (!provider.enabled) continue;
+            const auto result = plugins.metadataFetch(
+                provider.id,
+                makeObject({{"kind", "lyrics"},
+                            {"artist", track->artist},
+                            {"title", track->title},
+                            {"album", track->album},
+                            {"endpoint", cfg.lrclib_url}}).dump());
+            if (!result) continue;
+            try {
+                lyrics = json::parse(*result);
+                break;
+            } catch (const std::exception&) {
+                // мусор от провайдера — пробуем следующий
+            }
+        }
+        if (!lyrics) {
+            return sendError(sock, req, http::status::not_found, "no lyrics provider answer");
+        }
+        return sendJson(sock, req, http::status::ok,
+                        makeObject({{"plain", (*lyrics).value("plain", json(nullptr))},
+                                    {"synced", (*lyrics).value("synced", json(nullptr))},
+                                    {"source", (*lyrics).value("source", "provider")}}));
+    }
+
     if (seg.size() == 3 && seg[2] == "providers" && req.method() == http::verb::get) {
-        std::string capability;
-        if (const auto cap = queryParam(r.query, "capability")) capability = *cap;
         json items = json::array();
-        for (const auto& p : plugins.list(capability)) items.push_back(providerJson(p));
+        for (const auto& p : plugins.list("")) items.push_back(providerJson(p));
         return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
     }
     if (seg.size() == 4 && seg[2] == "providers" && req.method() == http::verb::patch) {
@@ -778,6 +831,126 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         const auto info = plugins.get(seg[3]);
         if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
         return sendJson(sock, req, http::status::ok, providerJson(*info));
+    }
+    if (seg.size() == 5 && seg[2] == "providers" && seg[4] == "search" &&
+        req.method() == http::verb::post) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        const std::string query = body->value("query", "");
+        if (query.empty()) {
+            return sendError(sock, req, http::status::bad_request, "query is required");
+        }
+        const auto info = plugins.get(seg[3]);
+        if (!info) return sendError(sock, req, http::status::not_found, "provider not found");
+        if (!info->enabled) return sendError(sock, req, http::status::conflict, "provider disabled");
+        const auto result = plugins.metadataSearch(seg[3], makeObject({{"query", query}}).dump());
+        if (!result) return sendError(sock, req, http::status::bad_gateway, result.error());
+        try {
+            return sendJson(sock, req, http::status::ok, json::parse(*result));
+        } catch (const std::exception&) {
+            return sendJson(sock, req, http::status::ok, makeObject({{"raw", *result}}));
+        }
+    }
+
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "publish" &&
+        req.method() == http::verb::post) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        const std::string type = body->value("type", "");
+        if (type != "Listen" && type != "Like") {
+            return sendError(sock, req, http::status::bad_request, "type must be Listen or Like");
+        }
+        if (!cfg.federation_enabled) {
+            return sendError(sock, req, http::status::conflict, "federation is disabled");
+        }
+        const std::string actor_url = cfg.public_url + "/federation/actors/" + cfg.actor_name;
+        const std::string object_key =
+            body->contains("object") && (*body)["object"].is_object() &&
+                    (*body)["object"].contains("id")
+                ? (*body)["object"]["id"].get<std::string>()
+                : ((*body)["object"].is_string() ? (*body)["object"].get<std::string>() : "");
+        if (type == "Listen" && !object_key.empty()) {
+            const auto last = database.lastListenAt(object_key);
+            const auto now_epoch = static_cast<std::int64_t>(std::time(nullptr));
+            if (last > 0 && now_epoch - last < 300) {
+                return sendError(sock, req, http::status::too_many_requests,
+                                 "listen throttled (1 per 5 min per track)");
+            }
+        }
+        const std::string id = cfg.public_url + "/federation/activities/" +
+                               std::to_string(
+                                   std::chrono::system_clock::now().time_since_epoch().count());
+        json activity;
+        activity["@context"] = "https://www.w3.org/ns/activitystreams";
+        activity["id"] = id;
+        activity["type"] = type;
+        activity["actor"] = actor_url;
+        activity["to"] = json::array({actor_url + "/followers"});
+        activity["object"] = body->contains("object") ? (*body)["object"] : json::object();
+        const std::string payload = activity.dump();
+        database.saveActivity(id, type, actor_url, payload, "out", object_key);
+        Mb::enqueueToFollowers(database, payload);
+        return sendJson(sock, req, http::status::accepted,
+                        makeObject({{"id", id}, {"type", type}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "follow" &&
+        req.method() == http::verb::post) {
+        const auto body = parseBody(sock, req);
+        if (!body) return;
+        if (!body->contains("actor") || !(*body)["actor"].is_string()) {
+            return sendError(sock, req, http::status::bad_request, "actor is required");
+        }
+        if (!cfg.federation_enabled) {
+            return sendError(sock, req, http::status::conflict, "federation is disabled");
+        }
+        const std::string remote_actor = (*body)["actor"].get<std::string>();
+        std::string remote_inbox;
+        try {
+            const auto response =
+                Mb::httpGet(remote_actor, {{"Accept", "application/activity+json"}});
+            if (response.status != 200) {
+                return sendError(sock, req, http::status::bad_gateway, "cannot fetch remote actor");
+            }
+            const auto document = json::parse(response.body);
+            if (!document.contains("inbox") || !document["inbox"].is_string()) {
+                return sendError(sock, req, http::status::bad_gateway, "remote actor has no inbox");
+            }
+            remote_inbox = document["inbox"].get<std::string>();
+        } catch (const std::exception& e) {
+            return sendError(sock, req, http::status::bad_gateway,
+                             std::string("actor fetch failed: ") + e.what());
+        }
+        const std::string actor_url = cfg.public_url + "/federation/actors/" + cfg.actor_name;
+        const std::string id = cfg.public_url + "/federation/activities/follow-" +
+                               std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
+        json activity;
+        activity["@context"] = "https://www.w3.org/ns/activitystreams";
+        activity["id"] = id;
+        activity["type"] = "Follow";
+        activity["actor"] = actor_url;
+        activity["object"] = remote_actor;
+        const std::string payload = activity.dump();
+        database.saveActivity(id, "Follow", actor_url, payload, "out", remote_actor);
+        database.enqueueDelivery(remote_inbox, payload);
+        return sendJson(sock, req, http::status::accepted,
+                        makeObject({{"id", id}, {"type", "Follow"}}));
+    }
+    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "activities" &&
+        req.method() == http::verb::get) {
+        const auto direction = queryParam(r.query, "direction");
+        const std::string dir = direction.value_or("in");
+        if (dir != "in" && dir != "out") {
+            return sendError(sock, req, http::status::bad_request, "direction must be in or out");
+        }
+        json items = json::array();
+        for (const auto& payload : database.activityPayloads(dir)) {
+            try {
+                items.push_back(json::parse(payload));
+            } catch (const std::exception&) {
+                // битую нагрузку пропускаем
+            }
+        }
+        return sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
     }
     if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "followers" &&
         req.method() == http::verb::get) {
@@ -795,7 +968,8 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         if (!body) return;
         if (!body->contains("actor") || !(*body)["actor"].is_string() ||
             !body->contains("approved") || !(*body)["approved"].is_boolean()) {
-            return sendError(sock, req, http::status::bad_request, "actor and approved are required");
+            return sendError(sock, req, http::status::bad_request,
+                             "actor and approved are required");
         }
         database.setFollowerApproved((*body)["actor"].get<std::string>(),
                                      (*body)["approved"].get<bool>());
@@ -822,62 +996,6 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         }
         database.blockDomain((*body)["domain"].get<std::string>());
         return sendJson(sock, req, http::status::accepted, makeObject({{"status", "blocked"}}));
-    }
-
-    if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "publish" &&
-        req.method() == http::verb::post) {
-        const auto body = parseBody(sock, req);
-        if (!body) return;
-        const std::string type = body->value("type", "");
-        if (type != "Listen" && type != "Like") {
-            return sendError(sock, req, http::status::bad_request, "type must be Listen or Like");
-        }
-        if (!cfg.federation_enabled) {
-            return sendError(sock, req, http::status::conflict, "federation is disabled");
-        }
-        const std::string actor_url =
-            cfg.public_url + "/federation/actors/" + cfg.actor_name;
-        const std::string object_key =
-            body->contains("object") && (*body)["object"].is_object() &&
-                    (*body)["object"].contains("id")
-                ? (*body)["object"]["id"].get<std::string>()
-                : ((*body)["object"].is_string() ? (*body)["object"].get<std::string>() : "");
-        if (type == "Listen" && !object_key.empty()) {
-            const auto last = database.lastListenAt(object_key);
-            const auto now_epoch = static_cast<std::int64_t>(std::time(nullptr));
-            if (last > 0 && now_epoch - last < 300) {
-                return sendError(sock, req, http::status::too_many_requests,
-                                 "listen throttled (1 per 5 min per track)");
-            }
-        }
-        const std::string id = cfg.public_url + "/federation/activities/" +
-                               std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
-        json activity;
-        activity["@context"] = "https://www.w3.org/ns/activitystreams";
-        activity["id"] = id;
-        activity["type"] = type;
-        activity["actor"] = actor_url;
-        activity["to"] = json::array({actor_url + "/followers"});
-        activity["object"] = body->contains("object") ? (*body)["object"] : json::object();
-        const std::string payload = activity.dump();
-        database.saveActivity(id, type, actor_url, payload, "out", object_key);
-        Mb::enqueueToFollowers(database, payload);
-        return sendJson(sock, req, http::status::accepted, makeObject({{"id", id}, {"type", type}}));
-    }
-
-    if (seg.size() == 5 && seg[2] == "providers" && seg[4] == "search" &&
-        req.method() == http::verb::post) {
-        const auto body = parseBody(sock, req);
-        if (!body) return;
-        const std::string query = body->value("query", "");
-        if (query.empty()) return sendError(sock, req, http::status::bad_request, "query is required");
-        auto result = plugins.metadataSearch(seg[3], makeObject({{"query", query}}).dump());
-        if (!result) return sendError(sock, req, http::status::bad_gateway, result.error());
-        try {
-            return sendJson(sock, req, http::status::ok, json::parse(*result));
-        } catch (const std::exception&) {
-            return sendJson(sock, req, http::status::ok, makeObject({{"raw", *result}}));
-        }
     }
 
     if (seg.size() == 3 && seg[2] == "packs" && req.method() == http::verb::get) {

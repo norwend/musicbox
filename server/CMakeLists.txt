@@ -35,8 +35,6 @@ target_sources(mb_modules
       src/mb.plugins.cppm
       src/mb.jobs.cppm
       src/mb.net.cppm
-      src/mb.enrich.cppm
-      src/mb.lyrics.cppm
       src/mb.federation.cppm
       src/mb.delivery.cppm
       plugins/sdk/mb.plugin.cppm
@@ -45,8 +43,6 @@ target_sources(mb_modules PRIVATE
   src/mb.http_impl.cpp
   src/mb.plugins_impl.cpp
   src/mb.net_impl.cpp
-  src/mb.enrich_impl.cpp
-  src/mb.lyrics_impl.cpp
   src/mb.federation_impl.cpp
   src/mb.delivery_impl.cpp
 )
@@ -64,12 +60,6 @@ add_executable(musicbox-server src/main.cpp)
 target_link_libraries(musicbox-server PRIVATE mb_modules)
 
 enable_testing()
-add_executable(mb-enrich-tests tests/test_enrich.cpp)
-target_link_libraries(mb-enrich-tests PRIVATE mb_modules)
-add_test(NAME mb-enrich-tests COMMAND mb-enrich-tests)
-add_executable(mb-lyrics-tests tests/test_lyrics.cpp)
-target_link_libraries(mb-lyrics-tests PRIVATE mb_modules)
-add_test(NAME mb-lyrics-tests COMMAND mb-lyrics-tests)
 
 add_executable(mb-signature-tests tests/test_signature.cpp)
 target_link_libraries(mb-signature-tests PRIVATE mb_modules OpenSSL::Crypto)

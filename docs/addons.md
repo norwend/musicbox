@@ -59,6 +59,15 @@
 Поля: `permissions` ∈ {network, fs-ro, fs-rw, exec}; `runtime` ∈ {`shared` (`.so`, dlopen),
 `process` (отдельный процесс, v2)}; `configSchema` — JSON Schema для экрана настроек.
 
+## 3a. Готовые аддоны в репозитории
+
+| Аддон | Capability | Файл |
+|---|---|---|
+| `org.musicbox.musicbrainz` | `metadata.lookup` | server/plugins/examples/musicbrainz |
+| `org.musicbox.coverart` | `metadata.artwork` (URL CAA) | server/plugins/examples/coverart |
+| `org.musicbox.lrclib` | `metadata.lyrics` | server/plugins/examples/lrclib |
+| `org.musicbox.example.mock` / `fixtures` | демо-аддоны для E2E | server/plugins/examples |
+
 ## 4. ABI v1 — модуль SDK + `extern "C"` точка входа
 
 SDK — **обычный именованный модуль** `mb.plugin` (без C-заголовка, без фасада, без макросов —

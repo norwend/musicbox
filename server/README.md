@@ -28,9 +28,9 @@ scripts/make-fixtures.sh                     # тестовые файлы (ffmp
 Токен по умолчанию — `musicbox-dev` (`--no-auth` отключает авторизацию для dev).
 `--plugins DIR` — каталог аддонов (`.so`, ABI `mb.plugin`); `--staging DIR` — каталог импорта
 (по умолчанию `data/staging`; аддоны кладут туда файлы, сервер их индексирует).
-`--musicbrainz-url` — базовый URL MusicBrainz (default https://musicbrainz.org; для тестов — локальный stub);
-`--coverart-url` — базовый URL Cover Art Archive (default https://coverartarchive.org);
-`--lrclib-url` — базовый URL LRCLIB (default https://lrclib.net);
+`--musicbrainz-url` — endpoint для аддонов `metadata.lookup` (default https://musicbrainz.org; для тестов — stub);
+`--coverart-url` — endpoint для аддонов `metadata.artwork` (default https://coverartarchive.org);
+`--lrclib-url` — endpoint для аддонов `metadata.lyrics` (default https://lrclib.net);
 `--packs DIR` — каталог клиентских паков (default `data/packs`).
 `--instance HOST` — включить федерацию (`@actor@HOST`), публичные WebFinger/Actor/NodeInfo;
 `--actor NAME` — имя локального актора (default `me`);

@@ -82,6 +82,13 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
   `GET /packs` — манифесты паков из `--packs` (для iOS: шейдер-паки/темы).
   Юнит-тест разбора LRCLIB + E2E через stub (синхронные строки и список паков).
   Далее: персистентность job, WS-события, last.fm-аддон, федерация (фаза 3).
+- **Метаданные — в аддоны (инкремент 18):** нативные `mb.enrich`/`mb.lyrics` удалены.
+  Конвейер ядра теперь generic: `metadata.lookup` (кандидаты) → `metadata.artwork`
+  (URL обложки; байты качает ядро) → `metadata.lyrics` (тексты). Реализованы аддоны
+  `org.musicbox.musicbrainz`, `org.musicbox.coverart` (CAA), `org.musicbox.lrclib`
+  поверх ABI (`httpGet`, `metadataSearch`, `metadataFetch`). E2E: enrich через аддоны
+  (кандидаты MB + обложка CAA), тексты через LRCLIB; двух-инстансовая федерация.
+  Далее: Bandcamp/Telegram (import.source), last.fm (scrobble/recommend), bridge-аддоны.
 - **Фаза 3, allowlist/очередь/троттлинг (инкремент 17):** персистентная очередь доставки
   (таблица `deliveries`, воркер в отдельном потоке, экспоненциальный бэкофф 5→405 с, до 5
   попыток), allowlist-API (`GET/PATCH /api/v1/federation/followers`), блок-лист доменов
