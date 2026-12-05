@@ -205,6 +205,44 @@ void testQueueRemove() {
     CHECK(q.tracks().size() == 2);
 }
 
+// API-2: вставка «играть далее» после текущего (Queue::insert(currentIndex()+1)),
+// пустая очередь — старт с одного трека.
+void testQueueInsertNext() {
+    // Пустая очередь: эквивалент setTracks({track}) из C-API.
+    MBCore::Queue empty;
+    empty.insert(0, makeTrack(1, "A"));
+    CHECK(empty.tracks().size() == 1);
+    CHECK(empty.tracks()[0].id == 1);
+
+    // После текущего: A(current) → X → B → C, current не сдвигается.
+    MBCore::Queue q;
+    q.setTracks({makeTrack(1, "A"), makeTrack(2, "B"), makeTrack(3, "C")});
+    CHECK(q.next().has_value());  // current = A
+    const auto current = q.currentIndex();
+    CHECK(current.has_value());
+    if (current) {
+        q.insert(*current + 1, makeTrack(9, "X"));
+        CHECK(q.tracks().size() == 4);
+        CHECK(q.tracks()[1].id == 9);
+        CHECK(q.currentIndex() == current);
+        auto next = q.next();
+        CHECK(next && next->id == 9);  // «играть далее» — следующий X
+    }
+
+    // Текущий — последний: вставка уходит в конец.
+    MBCore::Queue tail;
+    tail.setTracks({makeTrack(1, "A"), makeTrack(2, "B")});
+    CHECK(tail.next().has_value());
+    CHECK(tail.next().has_value());  // current = B
+    const auto last = tail.currentIndex();
+    CHECK(last.has_value());
+    if (last) {
+        tail.insert(*last + 1, makeTrack(3, "C"));
+        CHECK(tail.tracks().size() == 3);
+        CHECK(tail.tracks()[2].id == 3);
+    }
+}
+
 void testApiAlbums() {
     MBCore::FakeHttpClient fake({
         {"http://x/api/v1/library/albums?sort=year",
@@ -470,6 +508,63 @@ void testCapiQueueUpcoming() {
     mbcoreClientDestroy(client);
 }
 
+// API-2: mbcoreQueueInsertNext — локальная очередь (без сети): {"count":N},
+// вставка после текущего, пустая очередь → старт с одного трека, NULL+out_err.
+void testCapiQueueInsertNext() {
+    MbcoreClient* client = mbcoreClientCreate("http://127.0.0.1:1/", "");
+    CHECK(client != nullptr);
+    if (!client) return;
+    char* err = nullptr;
+
+    // Пустая очередь: setTracks({track}) → count 1, current ещё не задан.
+    char* first = mbcoreQueueInsertNext(client, R"({"id":8,"title":"Next"})", &err);
+    CHECK(first != nullptr);
+    CHECK(err == nullptr);
+    if (first) {
+        CHECK(std::string(first) == R"({"count":1})");
+        mbFree(first);
+    }
+    char* current = mbcoreQueueCurrent(client, &err);
+    CHECK(current != nullptr && std::string(current) == "null");
+    if (current) mbFree(current);
+
+    // Очередь с current: вставка после текущего.
+    char* set = mbcoreQueueSetTracks(client, R"([{"id":1},{"id":2},{"id":3}])", &err);
+    CHECK(set != nullptr);
+    if (set) mbFree(set);
+    char* cur = mbcoreQueueNext(client, &err);  // current = id 1
+    CHECK(cur != nullptr && std::string(cur).find("\"id\":1") != std::string::npos);
+    if (cur) mbFree(cur);
+
+    char* inserted = mbcoreQueueInsertNext(client, R"({"id":9,"title":"X"})", &err);
+    CHECK(inserted != nullptr);
+    CHECK(err == nullptr);
+    if (inserted) {
+        CHECK(std::string(inserted) == R"({"count":4})");
+        mbFree(inserted);
+    }
+    char* next = mbcoreQueueNext(client, &err);  // следующий — вставленный id 9
+    CHECK(next != nullptr && std::string(next).find("\"id\":9") != std::string::npos);
+    if (next) mbFree(next);
+
+    // Ошибки: невалидный JSON / не объект / NULL-аргументы → NULL+out_err.
+    err = nullptr;
+    CHECK(mbcoreQueueInsertNext(client, "{bad json", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(mbcoreQueueInsertNext(client, "[]", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(mbcoreQueueInsertNext(client, nullptr, &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(mbcoreQueueInsertNext(nullptr, R"({"id":1})", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) mbFree(err);
+
+    mbcoreClientDestroy(client);
+}
+
 // API-3 (B): цепочка playShuffle на C-API — setTracks → setShuffle(1) → queueNext
 // (first) → queueUpcoming (остаток порядка); current/next совпадают, upcoming не
 // мутирует current и его первый элемент == следующий next().
@@ -550,6 +645,7 @@ int main() {
     testQueueShuffleCompositionNoDuplicates();
     testQueueUpcoming();
     testQueueRemove();
+    testQueueInsertNext();
     testApiAlbums();
     testApiAlbumDetail();
     testApiPlaylistDetail();
@@ -559,6 +655,7 @@ int main() {
     testApiGetBytesHttpStatus();
     testCapiQueueSetShuffle();
     testCapiQueueUpcoming();
+    testCapiQueueInsertNext();
     testCapiQueueShufflePlayChain();
     testLibrary();
 

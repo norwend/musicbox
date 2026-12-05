@@ -311,6 +311,20 @@ final class AppModel {
         }
     }
 
+    /// «Играть далее» (ui-spec §18, API-2): вставить трек следующим в очередь mbcore —
+    /// mbcoreQueueInsertNext(track_json) → {"count":N} (сериализация Track — в
+    /// CoreClient.queueInsertNext, как queueSetTracks). Результат — для тоста UIX-10-4.
+    @discardableResult
+    func playNext(track: Track) async -> Bool {
+        do {
+            _ = try await client.queueInsertNext(track)
+            return true
+        } catch {
+            playbackError = L10n.message(for: error)
+            return false
+        }
+    }
+
     /// Закрыть баннер ошибки воспроизведения (UIX-13).
     func clearPlaybackError() {
         playbackError = nil

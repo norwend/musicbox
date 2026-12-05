@@ -125,11 +125,14 @@ char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event,
  * трека нет; mbcoreQueueSetShuffle включает/выключает shuffle — обёртка
  * Queue::setShuffle, current не меняет; mbcoreQueueUpcoming возвращает
  * {"items":[Track…]} — треки после current в порядке воспроизведения, current
- * не меняет). mbcoreLyrics/Packs/Quotas — GET-пасsthrough соответствующих
- * эндпоинтов ({plain,synced,source} / {items:[...]} / {items:[{actor,max_bytes}]}).
+ * не меняет; mbcoreQueueInsertNext (API-2) вставляет трек после текущего —
+ * {"count":N}, при пустой очереди setTracks({track})). mbcoreLyrics/Packs/Quotas —
+ * GET-пасsthrough соответствующих эндпоинтов ({plain,synced,source} /
+ * {items:[...]} / {items:[{actor,max_bytes}]}).
  * Ошибки — NULL + out_err; строки освобождаются mbFree().
  */
 char* mbcoreQueueSetTracks(MbcoreClient* client, const char* tracks_json, char** out_err);
+char* mbcoreQueueInsertNext(MbcoreClient* client, const char* track_json, char** out_err);
 char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err);
 char* mbcoreQueueNext(MbcoreClient* client, char** out_err);
 char* mbcoreQueuePrevious(MbcoreClient* client, char** out_err);

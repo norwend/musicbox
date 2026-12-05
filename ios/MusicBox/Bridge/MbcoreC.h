@@ -28,6 +28,7 @@ char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event, 
 
 /* Очередь (next/previous), тексты, паки, квоты (capi.h, extern "C"): */
 char* mbcoreQueueSetTracks(MbcoreClient* client, const char* tracks_json, char** out_err); // {"count":N}; tracks_json — массив Track
+char* mbcoreQueueInsertNext(MbcoreClient* client, const char* track_json, char** out_err); // {"count":N}; вставить трек после текущего (API-2)
 char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err);                              // Track JSON или литерал "null"
 char* mbcoreQueueNext(MbcoreClient* client, char** out_err);                                 // Track JSON или "null"; делает его текущим
 char* mbcoreQueuePrevious(MbcoreClient* client, char** out_err);                             // Track JSON или "null"

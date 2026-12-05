@@ -687,6 +687,34 @@ char* mbcoreQueueSetTracks(MbcoreClient* client, const char* tracks_json, char**
     }
 }
 
+char* mbcoreQueueInsertNext(MbcoreClient* client, const char* track_json, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !track_json) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    try {
+        const json document = json::parse(track_json);
+        if (!document.is_object()) {
+            if (out_err) *out_err = dupString("track must be a json object");
+            return nullptr;
+        }
+        const MBCore::Track track = trackFromJson(document);
+        // API-2: вставить после текущего; если текущего нет (пустая очередь) —
+        // начать очередь с этого трека.
+        if (const auto current = impl->queue.currentIndex()) {
+            impl->queue.insert(*current + 1, track);
+        } else {
+            impl->queue.setTracks({track});
+        }
+        return finishJsonOrError(json{{"count", impl->queue.tracks().size()}}, out_err);
+    } catch (const std::exception& e) {
+        if (out_err) *out_err = dupString(e.what());
+        return nullptr;
+    }
+}
+
 char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err) {
     if (out_err) *out_err = nullptr;
     if (!client) {

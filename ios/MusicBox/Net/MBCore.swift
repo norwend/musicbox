@@ -232,6 +232,17 @@ actor CoreClient {
         return try JSONDecoder().decode(QueueCount.self, from: data).count
     }
 
+    /// «Играть далее» (API-2): вставить трек после текущего; возвращает число в очереди.
+    func queueInsertNext(_ track: Track) throws -> Int {
+        let jsonData = try JSONEncoder().encode(track)
+        let trackJSON = String(data: jsonData, encoding: .utf8) ?? "{}"
+        let data = try jsonString { error in
+            mbcoreQueueInsertNext(handle, trackJSON, error)
+        }
+        struct QueueCount: Decodable { let count: Int }
+        return try JSONDecoder().decode(QueueCount.self, from: data).count
+    }
+
     func queueCurrent() throws -> Track? {
         let data = try jsonString { error in
             mbcoreQueueCurrent(handle, error)
