@@ -87,16 +87,27 @@ final class AppModel {
         return true
     }
 
-    /// Резолв относительного пути обложки от baseURL (транспортная забота,
-    /// которой в идеале занимается mbcore; см. docs/audit/ui.md V5).
-    func artworkURL(for path: String?) -> URL? {
-        guard let path, !path.isEmpty else { return nil }
-        return URL(string: path, relativeTo: URL(string: baseURL))?.absoluteURL
+    /// Каталог дискового кэша обложек mbcore.
+    var artworkCacheDir: String {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("artwork", isDirectory: true).path
     }
 
-    /// Обложка альбома трека (tracks отдают `cover_url: null` — смотрим альбом).
-    func coverURL(forTrack track: Track) -> URL? {
-        artworkURL(for: albums.first(where: { $0.id == track.albumId })?.coverUrl)
+    /// Идентификатор обложки альбома (nil — обложки нет, запрос не делаем).
+    func artworkID(forAlbum album: Album) -> String? {
+        album.coverUrl != nil ? String(album.id) : nil
+    }
+
+    /// Идентификатор обложки для трека (tracks отдают `cover_url: null` — смотрим альбом).
+    func artworkID(forTrack track: Track) -> String? {
+        guard let album = albums.first(where: { $0.id == track.albumId }) else { return nil }
+        return artworkID(forAlbum: album)
+    }
+
+    /// Фетч обложки через mbcore (сеть + дисковый кэш — в mbcore, U4).
+    func artworkFile(forArtworkID id: String) async throws -> ArtworkFile {
+        try await client.artworkFetch(artworkID: id, cacheDir: artworkCacheDir)
     }
 
     // MARK: Загрузка коллекций
@@ -154,14 +165,19 @@ final class AppModel {
     func loadFavorites() async {
         favoritesState = .loading
         do {
-            let favorites = try await client.favorites()
-            favTracks = favorites.tracks
-            favAlbums = favorites.albums
-            favPlaylists = favorites.playlists
-            favoritesState = .loaded
+            try await refreshFavoritesMirror()
         } catch {
             favoritesState = .failed(L10n.message(for: error))
         }
+    }
+
+    /// Синхронизация @Observable-биндинга с кэшем избранного mbcore.
+    private func refreshFavoritesMirror() async throws {
+        let favorites = try await client.favoritesCached()
+        favTracks = favorites.tracks
+        favAlbums = favorites.albums
+        favPlaylists = favorites.playlists
+        favoritesState = .loaded
     }
 
     func loadRecentPlays() async {
@@ -201,21 +217,11 @@ final class AppModel {
         }
     }
 
-    /// Рекомендации для библиотеки. Выбор seed-трека должен жить в mbcore
-    /// (docs/audit/ui.md V3); до появления серверного эндпоинта «рекомендации для
-    /// библиотеки» seed берётся здесь как наименьшее зло.
+    /// Рекомендации для библиотеки — seed выбирает mbcore (U3).
     func loadRecommendations() async {
-        if tracks.isEmpty {
-            await loadTracks()
-        }
-        guard !tracks.isEmpty else {
-            recommendations = []
-            recommendationsState = .loaded
-            return
-        }
         recommendationsState = .loading
         do {
-            recommendations = try await client.recommendations(trackId: tracks[0].id, limit: 5)
+            recommendations = try await client.recommendationsForLibrary(limit: 5)
             recommendationsState = .loaded
         } catch {
             recommendationsState = .failed(L10n.message(for: error))
@@ -247,6 +253,7 @@ final class AppModel {
     // MARK: Избранное
 
     func isFavorite(kind: String, id: String) -> Bool {
+        // Зеркало кэша mbcore для синхронного рендера; источник истины — mbcoreIsFavorite.
         switch kind {
         case "album":
             return favAlbums.contains { String($0.id) == id }
@@ -257,44 +264,13 @@ final class AppModel {
         }
     }
 
-    /// Оптимистичное переключение избранного. Полноценный cached-favorites + откат —
-    /// ответственность mbcore (docs/audit/ui.md U2); здесь — синхронизация UI-списков.
+    /// Переключение избранного: оптимистичный toggle + откат и ресинк — в mbcore (U2),
+    /// Swift лишь перечитывает @Observable-зеркало.
     func toggleFavorite(kind: String, id: String) async {
         do {
             let on = !isFavorite(kind: kind, id: id)
-            try await client.favoriteSet(kind: kind, id: id, on: on)
-            switch kind {
-            case "album":
-                if on {
-                    if let album = albums.first(where: { String($0.id) == id }) {
-                        favAlbums.append(album)
-                    } else {
-                        await loadFavorites()
-                    }
-                } else {
-                    favAlbums.removeAll { String($0.id) == id }
-                }
-            case "playlist":
-                if on {
-                    if let playlist = playlists.first(where: { $0.id == id }) {
-                        favPlaylists.append(playlist)
-                    } else {
-                        await loadFavorites()
-                    }
-                } else {
-                    favPlaylists.removeAll { $0.id == id }
-                }
-            default:
-                if on {
-                    if let track = tracks.first(where: { String($0.id) == id }) {
-                        favTracks.append(track)
-                    } else {
-                        await loadFavorites()
-                    }
-                } else {
-                    favTracks.removeAll { String($0.id) == id }
-                }
-            }
+            try await client.favoriteToggle(kind: kind, id: id, on: on)
+            try await refreshFavoritesMirror()
         } catch {
             favoritesState = .failed(L10n.message(for: error))
         }

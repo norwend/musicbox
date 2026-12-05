@@ -16,4 +16,12 @@ char* mbcoreJobGet(MbcoreClient* client, const char* job_id, char** out_err);   
 char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, char** out_err); // {"items":[{"source","track","artist","reason","actions"}]}
 char* mbcoreProfile(MbcoreClient* client, char** out_err);                                 // {"display_name","actor","instance"}
 char* mbcoreProfileSet(MbcoreClient* client, const char* display_name, char** out_err);    // {"status":"updated"} или NULL+err
+
+/* U2/U3/U4/U7 (в capi.h объявлены внутри extern "C" для C++ — зеркалим для Swift): */
+char* mbcoreFavoritesCached(MbcoreClient* client, char** out_err);                          // {"tracks":[...],"albums":[...],"playlists":[...]} из кэша
+char* mbcoreFavoriteToggle(MbcoreClient* client, const char* kind, const char* item_id, int on, char** out_err); // {"status":"updated"} или NULL+err; оптимистичный toggle с откатом
+int mbcoreIsFavorite(MbcoreClient* client, const char* kind, const char* item_id, int* out_is_favorite, char** out_err); // 0/1 без сетевого запроса
+char* mbcoreRecommendationsForLibrary(MbcoreClient* client, int limit, char** out_err);    // {"items":[{"source","track","artist","reason","actions"}]}
+char* mbcoreArtworkFetch(MbcoreClient* client, const char* artwork_id, const char* cache_dir, char** out_err); // {"path","cached"} — диск с кэшем, Bearer внутри mbcore
+char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event, double position, double duration, char** out_err); // {"scrobbled","providers","errors"} или NULL+err
 #endif

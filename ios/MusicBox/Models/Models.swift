@@ -126,6 +126,12 @@ struct RecommendationCard: Decodable, Identifiable, Hashable, Sendable {
     var id: String { "\(source)-\(track)-\(artist)" }
 }
 
+/// Результат mbcoreArtworkFetch: локальный путь к обложке + флаг кэша.
+struct ArtworkFile: Decodable, Sendable {
+    let path: String
+    let cached: Bool
+}
+
 /// Профиль владельца сервера (mbcoreProfile). Имя изменяется через mbcoreProfileSet.
 struct Profile: Decodable, Sendable {
     var displayName: String

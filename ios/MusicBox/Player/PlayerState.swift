@@ -29,7 +29,9 @@ final class PlayerState {
     private var interruptionObserver: NSObjectProtocol?
     private var routeChangeObserver: NSObjectProtocol?
     private var token: String = ""
-    private var artworkURL: URL?
+    private var artworkID: String?
+    private var client: CoreClient?
+    private var artworkCacheDir: String?
     private var artworkForNowPlaying: SendableImage?
 
     init() {
@@ -38,8 +40,15 @@ final class PlayerState {
     }
 
     /// Запуск трека: аудио-сессия .playback, стрим с Bearer-заголовком,
-    /// периодический observer → прогресс + Now Playing.
-    func play(track: Track, streamUrl: URL, token: String, artworkURL: URL? = nil) {
+    /// периодический observer → прогресс + Now Playing. Обложка и scrobble — через mbcore.
+    func play(
+        track: Track,
+        streamUrl: URL,
+        token: String,
+        artworkID: String? = nil,
+        client: CoreClient? = nil,
+        artworkCacheDir: String? = nil
+    ) {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback)
         try? session.setActive(true)
@@ -47,7 +56,9 @@ final class PlayerState {
         stopCurrentPlayback()
 
         self.token = token
-        self.artworkURL = artworkURL
+        self.artworkID = artworkID
+        self.client = client
+        self.artworkCacheDir = artworkCacheDir
         self.artwork = nil
         self.artworkForNowPlaying = nil
 
@@ -82,6 +93,7 @@ final class PlayerState {
 
         player.play()
         isPlaying = true
+        scrobble("play")
         loadArtwork()
         updateNowPlayingInfo()
     }
@@ -143,6 +155,7 @@ final class PlayerState {
             Task { @MainActor in
                 self?.isPlaying = false
                 self?.currentTime = 0
+                self?.scrobble("complete")
                 self?.updateNowPlayingInfo()
             }
         }
@@ -212,16 +225,26 @@ final class PlayerState {
     // MARK: Now Playing (локскрин / Control Center)
 
     private func loadArtwork() {
-        guard let artworkURL else { return }
+        guard let artworkID, let client, let artworkCacheDir else { return }
         Task { @MainActor in
-            var request = URLRequest(url: artworkURL)
-            request.setValue("Bearer \(self.token)", forHTTPHeaderField: "Authorization")
-            if let (data, _) = try? await URLSession.shared.data(for: request),
-               let image = UIImage(data: data) {
-                self.artwork = image
-                self.artworkForNowPlaying = SendableImage(image)
-                self.updateNowPlayingInfo()
-            }
+            guard let file = try? await client.artworkFetch(artworkID: artworkID, cacheDir: artworkCacheDir),
+                  let image = UIImage(contentsOfFile: file.path) else { return }
+            self.artwork = image
+            self.artworkForNowPlaying = SendableImage(image)
+            self.updateNowPlayingInfo()
+        }
+    }
+
+    /// Скробблинг события воспроизведения через mbcore (U7).
+    private func scrobble(_ event: String) {
+        guard let track = currentTrack, let client else { return }
+        let position = event == "complete" ? duration : currentTime
+        Task { @MainActor in
+            try? await client.scrobble(
+                trackId: track.id,
+                event: event,
+                position: position,
+                duration: duration)
         }
     }
 

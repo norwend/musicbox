@@ -48,12 +48,11 @@ struct TrackRow: View {
 
 struct AlbumTile: View {
     let album: Album
-    let coverURL: URL?
-    let token: String
+    let artworkID: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ArtworkView(url: coverURL, token: token, placeholderIcon: "opticaldisc")
+            ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             Text(album.title)
@@ -80,8 +79,7 @@ struct AlbumGrid: View {
                 NavigationLink(value: album) {
                     AlbumTile(
                         album: album,
-                        coverURL: model.artworkURL(for: album.coverUrl),
-                        token: model.token)
+                        artworkID: model.artworkID(forAlbum: album))
                 }
                 .buttonStyle(.plain)
             }

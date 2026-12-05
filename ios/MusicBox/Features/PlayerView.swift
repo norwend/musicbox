@@ -77,7 +77,7 @@ struct PlayerView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                ArtworkView(url: model.coverURL(forTrack: track), token: model.token)
+                ArtworkView(artworkID: model.artworkID(forTrack: track))
             }
         }
         .frame(maxWidth: .infinity)
@@ -174,7 +174,9 @@ struct PlayerView: View {
                 track: track,
                 streamUrl: url,
                 token: model.token,
-                artworkURL: model.coverURL(forTrack: track))
+                artworkID: model.artworkID(forTrack: track),
+                client: model.client,
+                artworkCacheDir: model.artworkCacheDir)
         } catch {
             errorMessage = L10n.message(for: error)
             showError = true

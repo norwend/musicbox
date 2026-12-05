@@ -1,17 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// Обложка альбома: загрузка с Bearer-авторизацией и UI-кэшем в памяти.
-/// Дисковый кэш обложек — ответственность mbcore (docs/client-core.md §1);
-/// здесь — только отображение и лёгкий презентационный кэш.
+/// Обложка альбома: отображение UIImage из локального пути, полученного через
+/// `mbcoreArtworkFetch` (сеть + Bearer + дисковый кэш — в mbcore, U4).
+/// В Swift нет ни URLSession, ни ручного Bearer-заголовка.
 struct ArtworkView: View {
-    let url: URL?
-    let token: String
+    @Environment(AppModel.self) private var model
+    let artworkID: String?
     var placeholderIcon: String = "opticaldisc"
 
     @State private var image: UIImage?
-
-    private static let cache = NSCache<NSURL, UIImage>()
 
     var body: some View {
         Group {
@@ -28,26 +26,20 @@ struct ArtworkView: View {
                     }
             }
         }
-        .task(id: url) { await load() }
+        .task(id: artworkID) { await load() }
     }
 
     @MainActor
     private func load() async {
-        guard let url else {
+        guard let artworkID else {
             image = nil
             return
         }
-        if let cached = Self.cache.object(forKey: url as NSURL) {
-            image = cached
-            return
-        }
-        image = nil
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if let (data, _) = try? await URLSession.shared.data(for: request),
-           let decoded = UIImage(data: data) {
-            Self.cache.setObject(decoded, forKey: url as NSURL)
-            image = decoded
+        do {
+            let file = try await model.artworkFile(forArtworkID: artworkID)
+            image = UIImage(contentsOfFile: file.path)
+        } catch {
+            image = nil
         }
     }
 }

@@ -71,18 +71,36 @@ actor CoreClient {
         return try JSONDecoder().decode(Items<Provider>.self, from: data).items
     }
 
-    func favorites() throws -> Favorites {
+    /// Избранное из кэша mbcore (при первом вызове — GET /favorites).
+    func favoritesCached() throws -> Favorites {
         let data = try jsonString { error in
-            mbcoreFavorites(handle, error)
+            mbcoreFavoritesCached(handle, error)
         }
         return try JSONDecoder().decode(Favorites.self, from: data)
     }
 
-    /// Добавление/удаление элемента из избранного. JSON-ответ игнорируется.
-    func favoriteSet(kind: String, id: String, on: Bool) throws {
+    /// Оптимистичный toggle избранного с откатом при ошибке сервера (внутри mbcore).
+    func favoriteToggle(kind: String, id: String, on: Bool) throws {
         _ = try jsonString { error in
-            mbcoreFavoriteSet(handle, kind, id, on ? 1 : 0, error)
+            mbcoreFavoriteToggle(handle, kind, id, on ? 1 : 0, error)
         }
+    }
+
+    /// Чтение состояния избранного из кэша mbcore (без сетевого запроса).
+    func isFavorite(kind: String, id: String) throws -> Bool {
+        guard handle != nil else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
+        var isFavorite: Int32 = 0
+        var errorPointer: UnsafeMutablePointer<CChar>?
+        defer {
+            if let errorPointer { mbFree(errorPointer) }
+        }
+        let code = mbcoreIsFavorite(handle, kind, id, &isFavorite, &errorPointer)
+        guard code == MBCORE_OK else {
+            throw MBCoreError(
+                message: errorPointer.map { String(cString: $0) } ?? "mbcore error \(code)",
+                code: code)
+        }
+        return isFavorite != 0
     }
 
     func playsRecent(limit: Int) throws -> [RecentPlay] {
@@ -114,10 +132,10 @@ actor CoreClient {
         return try JSONDecoder().decode(JobStatus.self, from: data)
     }
 
-    /// Рекомендации аддонов для трека.
-    func recommendations(trackId: Int64, limit: Int) throws -> [RecommendationCard] {
+    /// Рекомендации для библиотеки — seed выбирает mbcore (U3).
+    func recommendationsForLibrary(limit: Int) throws -> [RecommendationCard] {
         let data = try jsonString { error in
-            mbcoreRecommendations(handle, trackId, Int32(limit), error)
+            mbcoreRecommendationsForLibrary(handle, Int32(limit), error)
         }
         return try JSONDecoder().decode(Items<RecommendationCard>.self, from: data).items
     }
@@ -161,6 +179,21 @@ actor CoreClient {
                 code: code)
         }
         return url
+    }
+
+    /// Обложка альбома: GET /api/v1/artwork/{id} с Bearer и дисковым кэшем в mbcore.
+    func artworkFetch(artworkID: String, cacheDir: String) throws -> ArtworkFile {
+        let data = try jsonString { error in
+            mbcoreArtworkFetch(handle, artworkID, cacheDir, error)
+        }
+        return try JSONDecoder().decode(ArtworkFile.self, from: data)
+    }
+
+    /// Скробблинг события воспроизведения (event: "play"|"complete").
+    func scrobble(trackId: Int64, event: String, position: Double, duration: Double) throws {
+        _ = try jsonString { error in
+            mbcoreScrobble(handle, trackId, event, position, duration, error)
+        }
     }
 
     private typealias JSONCall =

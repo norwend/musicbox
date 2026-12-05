@@ -48,14 +48,15 @@ struct AlbumView: View {
         }
     }
 
-    private var coverURL: URL? {
-        model.artworkURL(for: detail?.coverUrl ?? album.coverUrl)
+    private var artworkID: String? {
+        let hasCover = (detail?.coverUrl ?? album.coverUrl) != nil
+        return hasCover ? String(album.id) : nil
     }
 
     private var heroHeader: some View {
         GeometryReader { geo in
             let minY = geo.frame(in: .named("album-scroll")).minY
-            ArtworkView(url: coverURL, token: model.token, placeholderIcon: "opticaldisc")
+            ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
                 .frame(width: geo.size.width, height: heroHeight)
                 .offset(y: minY > 0 ? -minY : 0)
                 .scaleEffect(minY > 0 ? 1 + minY / max(heroHeight, 1) : 1, anchor: .top)
