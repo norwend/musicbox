@@ -275,6 +275,56 @@ char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, in
     return finishJsonOrError(json{{"status", "updated"}}, out_err);
 }
 
+char* mbcoreFavorites(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.favorites();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    json tracks = json::array();
+    for (const auto& track : result->tracks) tracks.push_back(trackJson(track));
+    json albums = json::array();
+    for (const auto& album : result->albums) albums.push_back(albumJson(album));
+    json playlists = json::array();
+    for (const auto& playlist : result->playlists) playlists.push_back(playlistJson(playlist));
+    return finishJsonOrError(json{{"tracks", tracks},
+                                  {"albums", albums},
+                                  {"playlists", playlists}},
+                             out_err);
+}
+
+char* mbcoreFavoriteSet(MbcoreClient* client, const char* kind, const char* item_id, int on,
+                        char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !kind || !item_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.favoriteSet(kind, item_id, on != 0);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"status", "updated"}}, out_err);
+}
+
+char* mbcorePlaysRecent(MbcoreClient* client, int limit, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.playsRecent(limit);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    json items = json::array();
+    for (const auto& play : *result) {
+        items.push_back(json{{"track", trackJson(play.track)}, {"played_at", play.played_at}});
+    }
+    return finishJsonOrError(json{{"items", items}}, out_err);
+}
+
 char* mbcoreOfflineDownload(MbcoreClient* client, const char* track_id, const char* title,
                             const char* artist, const char* album, const char* stream_url,
                             const char* dir, char** out_err) {

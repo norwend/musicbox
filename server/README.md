@@ -68,8 +68,13 @@ inotify-watch (дебаунс 1 с → автоскан) — отключить:
 | GET/POST | `/api/v1/playlists` | список / создание плейлистов |
 | GET/PATCH/DELETE | `/api/v1/playlists/{id}` | плейлист с треками / правка / удаление |
 | POST/DELETE | `/api/v1/playlists/{id}/items` | добавить/убрать треки (`track_ids[]`, 204) |
+| GET | `/api/v1/favorites` | избранное по видам: `{"tracks":[...],"albums":[...],"playlists":[...]}` |
+| POST/DELETE | `/api/v1/tracks/{id}/favorite` | добавить/убрать трек в избранное (204; нет трека → 404) |
+| POST/DELETE | `/api/v1/library/albums/{id}/favorite` | добавить/убрать альбом в избранное (204; нет альбома → 404) |
+| POST/DELETE | `/api/v1/playlists/{id}/favorite` | добавить/убрать плейлист в избранное (204; нет плейлиста → 404) |
+| GET | `/api/v1/plays/recent?limit=` | недавние прослушивания `{"items":[{"track", "played_at"}]}` (дедуп по треку; default 20, clamp 1..50) |
 | POST | `/api/v1/upload` | загрузка файлов (multipart, до 512 МБ) → job: staging + скан |
-| POST | `/api/v1/tracks/{id}/scrobble` | событие воспроизведения → аддоны `scrobble` (≥50%) |
+| POST | `/api/v1/tracks/{id}/scrobble` | событие воспроизведения → аддоны `scrobble` (≥50%) + история прослушиваний |
 | GET | `/api/v1/recommendations` | карточки рекомендаций от аддонов `recommend` |
 | GET | `/.well-known/webfinger` | WebFinger: `acct:actor@instance` → актор (при `--instance`) |
 | GET | `/.well-known/nodeinfo` | NodeInfo discovery 2.1 |

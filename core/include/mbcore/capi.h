@@ -44,6 +44,18 @@ char* mbcoreProviders(MbcoreClient* client, char** out_err);
 char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, int enabled,
                                char** out_err);
 
+/* ---- MVP: избранное и недавно прослушанное ----
+ * Возвращают JSON (освобождается mbFree()):
+ *   favorites  → {"tracks":[...],"albums":[...],"playlists":[...]};
+ *   favoriteSet → {"status":"updated"} (kind: "track"|"album"|"playlist", on != 0 → POST);
+ *   playsRecent → {"items":[{"track":{...},"played_at":"..."}]}.
+ * При ошибке возвращают NULL и пишут текст ошибки в *out_err.
+ */
+char* mbcoreFavorites(MbcoreClient* client, char** out_err);
+char* mbcoreFavoriteSet(MbcoreClient* client, const char* kind, const char* item_id, int on,
+                        char** out_err);
+char* mbcorePlaysRecent(MbcoreClient* client, int limit, char** out_err);
+
 /* ---- Офлайн-менеджер ----
  * OfflineManager создаётся на лету в каталоге dir (квота — MBCORE_OFFLINE_DEFAULT_QUOTA_BYTES).
  * Возвращают JSON (освобождается mbFree()): download — объект трека, list/remove —

@@ -429,6 +429,58 @@ GONE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" \
     "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID")
 [ "$GONE_CODE" = "404" ] || { echo "FAIL: deleted playlist should be 404 ($GONE_CODE)"; exit 1; }
 
+echo "== favorites + plays/recent"
+FAV_TRACK_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/favorite")
+[ "$FAV_TRACK_CODE" = "204" ] || { echo "FAIL: favorite track ($FAV_TRACK_CODE)"; exit 1; }
+FAV_ALBUM_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID/favorite")
+[ "$FAV_ALBUM_CODE" = "204" ] || { echo "FAIL: favorite album ($FAV_ALBUM_CODE)"; exit 1; }
+FAV_PL=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
+    -d '{"name":"Fav List"}' "http://127.0.0.1:$PORT/api/v1/playlists")
+FAV_PL_ID=$(printf '%s' "$FAV_PL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+FAV_PL_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/playlists/$FAV_PL_ID/favorite")
+[ "$FAV_PL_CODE" = "204" ] || { echo "FAIL: favorite playlist ($FAV_PL_CODE)"; exit 1; }
+FAVORITES=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/favorites")
+echo "$FAVORITES"
+case "$FAVORITES" in
+    *'"tracks"'*) ;;
+    *) echo "FAIL: favorites missing tracks"; exit 1 ;;
+esac
+case "$FAVORITES" in
+    *'"albums"'*) ;;
+    *) echo "FAIL: favorites missing albums"; exit 1 ;;
+esac
+case "$FAVORITES" in
+    *'"playlists"'*) ;;
+    *) echo "FAIL: favorites missing playlists"; exit 1 ;;
+esac
+case "$FAVORITES" in
+    *'"title":"Alpha"'*) ;;
+    *) echo "FAIL: favorites tracks should contain Alpha"; exit 1 ;;
+esac
+DEL_FAV_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "$TOKEN" \
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/favorite")
+[ "$DEL_FAV_CODE" = "204" ] || { echo "FAIL: unfavorite track ($DEL_FAV_CODE)"; exit 1; }
+FAVORITES2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/favorites")
+case "$FAVORITES2" in
+    *'Alpha'*) echo "$FAVORITES2"; echo "FAIL: Alpha still favorited after DELETE"; exit 1 ;;
+esac
+SCROB_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{"event":"play","position":0,"duration":4}' \
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/scrobble")
+[ "$SCROB_CODE" = "202" ] || { echo "FAIL: scrobble play ($SCROB_CODE)"; exit 1; }
+RECENT=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/plays/recent")
+echo "$RECENT"
+case "$RECENT" in
+    *'Alpha'*) ;;
+    *) echo "FAIL: plays/recent missing Alpha"; exit 1 ;;
+esac
+RECENT1=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/plays/recent?limit=1")
+RECENT1_COUNT=$(printf '%s' "$RECENT1" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["items"]))')
+[ "$RECENT1_COUNT" = "1" ] || { echo "$RECENT1"; echo "FAIL: plays/recent limit=1 should return 1 item"; exit 1; }
+
 echo "== library/tracks"
 LIB_TRACKS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/tracks")
 case "$LIB_TRACKS" in

@@ -226,4 +226,62 @@ std::expected<void, ApiError> ApiClient::providerSetEnabled(const std::string& i
     return {};
 }
 
+std::expected<Favorites, ApiError> ApiClient::favorites() {
+    auto response = get("/api/v1/favorites");
+    if (!response) return std::unexpected(response.error());
+    try {
+        const auto j = nlohmann::json::parse(response->body);
+        Favorites out;
+        if (j.contains("tracks") && j["tracks"].is_array()) {
+            for (const auto& item : j["tracks"]) out.tracks.push_back(parse_track(item));
+        }
+        if (j.contains("albums") && j["albums"].is_array()) {
+            for (const auto& item : j["albums"]) out.albums.push_back(parse_album(item));
+        }
+        if (j.contains("playlists") && j["playlists"].is_array()) {
+            for (const auto& item : j["playlists"]) out.playlists.push_back(parse_playlist(item));
+        }
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<void, ApiError> ApiClient::favoriteSet(const std::string& kind,
+                                                     const std::string& id, bool on) {
+    // Мапа kind → путь переключателя избранного (см. docs/api и server/README.md).
+    std::string path;
+    if (kind == "track") path = "/api/v1/tracks/" + urlEncode(id) + "/favorite";
+    else if (kind == "album") path = "/api/v1/library/albums/" + urlEncode(id) + "/favorite";
+    else if (kind == "playlist") path = "/api/v1/playlists/" + urlEncode(id) + "/favorite";
+    else return std::unexpected(ApiError{"unknown favorite kind: " + kind, 0});
+
+    HttpRequest req;
+    req.method = on ? "POST" : "DELETE";
+    req.url = base_url_ + path;
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    return {};
+}
+
+std::expected<std::vector<RecentPlay>, ApiError> ApiClient::playsRecent(int limit) {
+    auto response = get("/api/v1/plays/recent", "limit=" + std::to_string(limit));
+    if (!response) return std::unexpected(response.error());
+    try {
+        const auto j = nlohmann::json::parse(response->body);
+        std::vector<RecentPlay> out;
+        for (const auto& item : j.at("items")) {
+            RecentPlay play;
+            play.track = parse_track(item.at("track"));
+            play.played_at = item.value("played_at", "");
+            out.push_back(std::move(play));
+        }
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
 }  // namespace mbcore

@@ -1,4 +1,5 @@
 /* mb.http_media_impl.cpp — медиа-маршруты HTTP API: провайдеры, плейлисты,
+ * избранное (favorites), история прослушиваний (plays/recent),
  * загрузка и импорт, фоновые задачи, scrobble, рекомендации, обогащение.
  *
  * Implementation unit модуля mb.http; общие помощники — в партиции mb.http:shared.
@@ -371,6 +372,86 @@ bool routeMedia(Ctx& ctx) {
         sendEmpty(sock, req, http::status::no_content);
         return true;
     }
+    // Переключатель избранного плейлиста: POST — добавить, DELETE — убрать.
+    if (seg.size() == 5 && seg[2] == "playlists" && seg[4] == "favorite" &&
+        (req.method() == http::verb::post || req.method() == http::verb::delete_)) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return true;
+        if (!database.playlist(*id)) {
+            sendError(sock, req, http::status::not_found, "playlist not found");
+            return true;
+        }
+        if (req.method() == http::verb::post) database.addFavorite("playlist", *id);
+        else database.removeFavorite("playlist", *id);
+        sendEmpty(sock, req, http::status::no_content);
+        return true;
+    }
+    // Переключатель избранного альбома (путь library/albums/{id}/favorite).
+    if (seg.size() == 6 && seg[2] == "library" && seg[3] == "albums" && seg[5] == "favorite" &&
+        (req.method() == http::verb::post || req.method() == http::verb::delete_)) {
+        const auto id = pathId(sock, req, seg[4]);
+        if (!id) return true;
+        if (!database.album(*id)) {
+            sendError(sock, req, http::status::not_found, "album not found");
+            return true;
+        }
+        if (req.method() == http::verb::post) database.addFavorite("album", *id);
+        else database.removeFavorite("album", *id);
+        sendEmpty(sock, req, http::status::no_content);
+        return true;
+    }
+
+    // Избранное по видам: id берём из favorites (свежие первыми), сами объекты —
+    // из библиотеки; удалённые id пропускаются.
+    if (seg.size() == 3 && seg[2] == "favorites" && req.method() == http::verb::get) {
+        json tracks = json::array();
+        for (const auto id : database.favoriteIds("track")) {
+            if (const auto track = database.track(id)) tracks.push_back(trackJson(*track));
+        }
+        json albums = json::array();
+        for (const auto id : database.favoriteIds("album")) {
+            if (const auto album = database.album(id)) albums.push_back(albumJson(*album));
+        }
+        json playlists = json::array();
+        for (const auto id : database.favoriteIds("playlist")) {
+            if (const auto playlist = database.playlist(id)) {
+                playlists.push_back(makeObject({{"id", playlist->id},
+                                                {"name", playlist->name},
+                                                {"description", playlist->description},
+                                                {"visibility", playlist->visibility},
+                                                {"track_count", playlist->track_count},
+                                                {"cover_url", nullptr},
+                                                {"shared", false}}));
+            }
+        }
+        sendJson(sock, req, http::status::ok,
+                 makeObject({{"tracks", tracks},
+                             {"albums", albums},
+                             {"playlists", playlists}}));
+        return true;
+    }
+
+    // Недавние прослушивания: limit default 20, clamp 1..50; дедуп по треку в БД.
+    if (seg.size() == 4 && seg[2] == "plays" && seg[3] == "recent" &&
+        req.method() == http::verb::get) {
+        int limit = 20;
+        if (const auto value = queryParam(r.query, "limit")) {
+            try {
+                limit = std::clamp(std::stoi(*value), 1, 50);
+            } catch (const std::exception&) {
+                // не число — остаётся дефолт
+            }
+        }
+        json items = json::array();
+        for (const auto& [track_id, played_at] : database.recentPlays(limit)) {
+            if (const auto track = database.track(track_id)) {
+                items.push_back(makeObject({{"track", trackJson(*track)},
+                                            {"played_at", played_at}}));
+            }
+        }
+        sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
+        return true;
+    }
 
     if (seg.size() == 3 && seg[2] == "providers" && req.method() == http::verb::get) {
         // ?capability=... — фильтр по capability (если не задан — все).
@@ -474,6 +555,21 @@ bool routeMedia(Ctx& ctx) {
         }
     }
 
+    // Переключатель избранного трека: POST — добавить, DELETE — убрать.
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "favorite" &&
+        (req.method() == http::verb::post || req.method() == http::verb::delete_)) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return true;
+        if (!database.track(*id)) {
+            sendError(sock, req, http::status::not_found, "track not found");
+            return true;
+        }
+        if (req.method() == http::verb::post) database.addFavorite("track", *id);
+        else database.removeFavorite("track", *id);
+        sendEmpty(sock, req, http::status::no_content);
+        return true;
+    }
+
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "scrobble" &&
         req.method() == http::verb::post) {
         const auto id = pathId(sock, req, seg[3]);
@@ -494,6 +590,11 @@ bool routeMedia(Ctx& ctx) {
         const double duration =
             body->value("duration", static_cast<double>(track->duration));
         const double position = body->value("position", 0.0);
+        // История прослушиваний: старт (play с позиции ≤ 1 с) и завершение трека.
+        // Повторы допустимы — recentPlays дедуплицирует по track_id.
+        if ((event == "play" && position <= 1) || event == "complete") {
+            database.recordPlay(*id, static_cast<int>(position));
+        }
         const bool eligible =
             event == "complete" || (duration > 0 && position >= duration * 0.5);
         if (!eligible) {

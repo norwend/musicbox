@@ -28,9 +28,18 @@ public:
         patch_responses_[std::move(url)] = std::move(response);
     }
 
+    // Ловушка произвольного метода (POST/DELETE/...): ответ по паре (method, URL).
+    // Имеет приоритет над ответами по URL и PATCH-картой.
+    void methodResponse(std::string method, std::string url, HttpResponse response) {
+        method_responses_[std::make_pair(std::move(method), std::move(url))] =
+            std::move(response);
+    }
+
     std::expected<HttpResponse, TransportError> send(const HttpRequest& request) override {
         ++requests;
         last = request;
+        const auto trapped = method_responses_.find(std::make_pair(request.method, request.url));
+        if (trapped != method_responses_.end()) return trapped->second;
         if (request.method == "PATCH") {
             const auto patch = patch_responses_.find(request.url);
             if (patch != patch_responses_.end()) return patch->second;
@@ -48,6 +57,7 @@ public:
 private:
     std::map<std::string, HttpResponse> responses_;
     std::map<std::string, HttpResponse> patch_responses_;
+    std::map<std::pair<std::string, std::string>, HttpResponse> method_responses_;
 };
 
 namespace fake_detail {

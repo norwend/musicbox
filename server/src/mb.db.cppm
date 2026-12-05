@@ -139,6 +139,18 @@ public:
                 actor TEXT PRIMARY KEY,
                 max_bytes INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS favorites (
+                kind TEXT NOT NULL,           -- track | album | playlist
+                item_id INTEGER NOT NULL,
+                created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (kind, item_id)
+            );
+            CREATE TABLE IF NOT EXISTS plays (
+                id INTEGER PRIMARY KEY,
+                track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL DEFAULT 0,
+                played_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
         )");
         // Миграции старых БД (инкременты 10+).
         const auto tryAlter = [this](const char* sql) {
@@ -720,6 +732,63 @@ public:
         Stmt s(db_, "SELECT track_id FROM playlist_items WHERE playlist_id = ? ORDER BY position;");
         s.bindInt64(1, playlist_id);
         while (s.step()) out.push_back(s.colInt64(0));
+        return out;
+    }
+
+    // ---- избранное и история прослушиваний ----
+
+    // Идемпотентно: повторное добавление существующей пары (kind, item_id) — no-op.
+    void addFavorite(const std::string& kind, std::int64_t item_id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT OR IGNORE INTO favorites(kind, item_id) VALUES (?, ?);");
+        s.bindText(1, kind);
+        s.bindInt64(2, item_id);
+        s.exec();
+    }
+
+    void removeFavorite(const std::string& kind, std::int64_t item_id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "DELETE FROM favorites WHERE kind = ? AND item_id = ?;");
+        s.bindText(1, kind);
+        s.bindInt64(2, item_id);
+        s.exec();
+    }
+
+    bool isFavorite(const std::string& kind, std::int64_t item_id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT 1 FROM favorites WHERE kind = ? AND item_id = ?;");
+        s.bindText(1, kind);
+        s.bindInt64(2, item_id);
+        return s.step();
+    }
+
+    // id избранных заданного вида, свежие первыми.
+    std::vector<std::int64_t> favoriteIds(const std::string& kind) {
+        std::lock_guard lock(mu_);
+        std::vector<std::int64_t> out;
+        Stmt s(db_, "SELECT item_id FROM favorites WHERE kind = ? ORDER BY created DESC;");
+        s.bindText(1, kind);
+        while (s.step()) out.push_back(s.colInt64(0));
+        return out;
+    }
+
+    void recordPlay(std::int64_t track_id, int position) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO plays(track_id, position) VALUES (?, ?);");
+        s.bindInt64(1, track_id);
+        s.bindInt64(2, position);
+        s.exec();
+    }
+
+    // Последние прослушивания: дедуп по track_id (самое свежее на трек),
+    // свежие первыми, не более limit строк.
+    std::vector<std::pair<std::int64_t, std::string>> recentPlays(int limit) {
+        std::lock_guard lock(mu_);
+        std::vector<std::pair<std::int64_t, std::string>> out;
+        Stmt s(db_, "SELECT track_id, MAX(played_at) FROM plays GROUP BY track_id "
+                    "ORDER BY MAX(played_at) DESC LIMIT ?;");
+        s.bindInt64(1, limit);
+        while (s.step()) out.emplace_back(s.colInt64(0), s.colText(1));
         return out;
     }
 

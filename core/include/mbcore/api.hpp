@@ -41,6 +41,19 @@ struct Provider {
     std::vector<std::string> capabilities;
 };
 
+// Избранное из GET /api/v1/favorites: объекты по видам.
+struct Favorites {
+    std::vector<Track> tracks;
+    std::vector<Album> albums;
+    std::vector<Playlist> playlists;
+};
+
+// Запись истории прослушиваний из GET /api/v1/plays/recent.
+struct RecentPlay {
+    Track track;
+    std::string played_at;
+};
+
 class ApiClient {
 public:
     ApiClient(HttpClient& http, std::string baseUrl, std::string token)
@@ -54,6 +67,11 @@ public:
     [[nodiscard]] std::expected<std::vector<Playlist>, ApiError> playlists();
     [[nodiscard]] std::expected<std::vector<Provider>, ApiError> providers();
     [[nodiscard]] std::expected<void, ApiError> providerSetEnabled(const std::string& id, bool enabled);
+    [[nodiscard]] std::expected<Favorites, ApiError> favorites();
+    // kind: "track" | "album" | "playlist"; on=true → POST, on=false → DELETE.
+    [[nodiscard]] std::expected<void, ApiError> favoriteSet(const std::string& kind,
+                                                            const std::string& id, bool on);
+    [[nodiscard]] std::expected<std::vector<RecentPlay>, ApiError> playsRecent(int limit);
 
     [[nodiscard]] std::string streamUrl(std::int64_t track_id) const;
     [[nodiscard]] const std::string& baseUrl() const { return base_url_; }

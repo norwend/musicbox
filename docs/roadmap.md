@@ -82,6 +82,29 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ### Журнал инкрементов
 
+- **MVP: избранное и недавно прослушанное (инкремент):** таблицы `favorites`
+  (`kind` + `item_id`, PK, `created`) и `plays` (`track_id` FK ON DELETE CASCADE,
+  `position`, `played_at`) в `mb.db`; методы `Db::addFavorite/removeFavorite/isFavorite/
+  favoriteIds` (ORDER BY created DESC), `recordPlay`, `recentPlays(limit)` (дедуп по
+  `track_id` через `MAX(played_at)`, `GROUP BY ... ORDER BY MAX(played_at) DESC LIMIT ?`).
+  API (Bearer): `GET /api/v1/favorites` → `{"tracks":[trackJson…],"albums":[albumJson…],
+  "playlists":[playlistJson…]}` (id из `favoriteIds(kind)`, удалённые id пропускаются);
+  переключатели `POST/DELETE /api/v1/tracks/{id}/favorite`,
+  `/api/v1/library/albums/{id}/favorite`, `/api/v1/playlists/{id}/favorite` (204,
+  несуществующий объект → 404; повторное добавление идемпотентно — INSERT OR IGNORE);
+  `GET /api/v1/plays/recent?limit=` (default 20, clamp 1..50). `POST /tracks/{id}/scrobble`
+  пишет play в историю при `event=="play"` и `position <= 1`, а также при
+  `event=="complete"` (повторы допустимы — recentPlays дедуплицирует). В `mbcore`:
+  `ApiClient::favorites` (`Favorites{tracks,albums,playlists}`), `favoriteSet(kind,id,on)`
+  (мапа kind→путь, POST при on=true / DELETE при on=false, `HttpRequest::method`),
+  `playsRecent(limit)` (`RecentPlay{track,played_at}`); C-API `mbcoreFavorites/
+  mbcoreFavoriteSet/mbcorePlaysRecent` (JSON `{"tracks","albums","playlists"}` /
+  `{"status":"updated"}` / `{"items":[{"track","played_at"}]}`, при ошибке NULL + out_err).
+  Тесты: юниты mbcore (FakeHttp-ловушка method: POST с пустым телом и DELETE для
+  `/api/v1/tracks/1/favorite`; мини-HTTP-сервер для C-API) и E2E-секция
+  favorites/plays в [scripts/e2e-plugins.sh](../scripts/e2e-plugins.sh): favorite
+  трека/альбома/плейлиста → GET /favorites с Alpha → DELETE трека → без Alpha,
+  scrobble `play` → `plays/recent` с Alpha, `limit=1` → ровно 1 item.
 - **MVP: данные для iOS-клиента (tracks/playlists/providers, инкремент):** серверный
   `GET /api/v1/library/tracks` (Bearer; `?limit=` default 100, clamp 1..500, не-число → 400;
   `Db::allTracks(limit)` — тот же SELECT, что `tracksOfAlbum`, но без WHERE, `ORDER BY
