@@ -353,6 +353,39 @@ void testApiPlaylistCreate() {
     CHECK(fake.last.headers.contains("Authorization"));
 }
 
+// API-5: playlistAddTrack/playlistRemoveTrack — POST/DELETE /playlists/{id}/items
+// с телом {"track_ids":["…"]} (серверный DELETE-контракт — с телом, как POST).
+void testApiPlaylistAddRemoveTrack() {
+    MBCore::FakeHttpClient fake({});
+    fake.methodResponse("POST", "http://x/api/v1/playlists/7/items", jsonResponse("", 204));
+    fake.methodResponse("DELETE", "http://x/api/v1/playlists/7/items", jsonResponse("", 204));
+    fake.methodResponse("POST", "http://x/api/v1/playlists/8/items", jsonResponse("nope", 404));
+
+    MBCore::ApiClient api(fake, "http://x", "tok");
+
+    auto added = api.playlistAddTrack(7, 5);
+    CHECK(added.has_value());
+    CHECK(fake.requests == 1);
+    CHECK(fake.last.method == "POST");
+    CHECK(fake.last.url == "http://x/api/v1/playlists/7/items");
+    CHECK(fake.last.body == R"({"track_ids":["5"]})");
+    CHECK(fake.last.headers.contains("Content-Type"));
+    CHECK(fake.last.headers.contains("Authorization"));
+
+    auto removed = api.playlistRemoveTrack(7, 5);
+    CHECK(removed.has_value());
+    CHECK(fake.requests == 2);
+    CHECK(fake.last.method == "DELETE");
+    CHECK(fake.last.url == "http://x/api/v1/playlists/7/items");
+    CHECK(fake.last.body == R"({"track_ids":["5"]})");
+
+    // 404 → ApiError со статусом.
+    auto missing = api.playlistAddTrack(8, 5);
+    CHECK(!missing.has_value());
+    if (!missing) CHECK(missing.error().status == 404);
+    CHECK(fake.requests == 3);
+}
+
 void testApiSearchEncoding() {
     MBCore::FakeHttpClient fake({
         {"http://x/api/v1/search?q=a%20b%26c",
@@ -679,6 +712,7 @@ int main() {
     testApiAlbumDetail();
     testApiPlaylistDetail();
     testApiPlaylistCreate();
+    testApiPlaylistAddRemoveTrack();
     testApiSearchEncoding();
     testApiErrorStatus();
     testApiTransportError();

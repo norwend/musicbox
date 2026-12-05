@@ -95,6 +95,20 @@ actor CoreClient {
         return try JSONDecoder().decode(Playlist.self, from: data)
     }
 
+    /// Добавить трек в плейлист (API-5): POST /playlists/{id}/items.
+    func playlistAddTrack(playlistID: String, trackID: String) throws {
+        _ = try jsonString { error in
+            mbcorePlaylistAddTrack(handle, playlistID, trackID, error)
+        }
+    }
+
+    /// Убрать трек из плейлиста (API-5): DELETE /playlists/{id}/items.
+    func playlistRemoveTrack(playlistID: String, trackID: String) throws {
+        _ = try jsonString { error in
+            mbcorePlaylistRemoveTrack(handle, playlistID, trackID, error)
+        }
+    }
+
     func providers() throws -> [Provider] {
         let data = try jsonString { error in
             mbcoreProviders(handle, error)

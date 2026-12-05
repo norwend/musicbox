@@ -12,7 +12,9 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -206,6 +208,16 @@ int finishJson(const json& value, char** out_json, char** out_err) {
     return MBCORE_OK;
 }
 
+// API-5: playlist_id/track_id приходят строками (id в JSON API — строки/числа).
+std::optional<std::pair<std::int64_t, std::int64_t>> parsePlaylistTrackIds(
+    const char* playlist_id, const char* track_id) {
+    try {
+        return std::make_pair(std::stoll(playlist_id), std::stoll(track_id));
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
 }  // namespace
 
 extern "C" {
@@ -344,6 +356,42 @@ char* mbcorePlaylistCreate(MbcoreClient* client, const char* name, const char* d
     auto result = impl->api.playlistCreate(name, description ? description : "");
     if (!result) return finishOfflineError(result.error(), out_err);
     return finishJsonOrError(playlistJson(*result), out_err);
+}
+
+char* mbcorePlaylistAddTrack(MbcoreClient* client, const char* playlist_id, const char* track_id,
+                             char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !playlist_id || !track_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    const auto ids = parsePlaylistTrackIds(playlist_id, track_id);
+    if (!ids) {
+        if (out_err) *out_err = dupString("invalid playlist or track id");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.playlistAddTrack(ids->first, ids->second);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"status", "updated"}}, out_err);
+}
+
+char* mbcorePlaylistRemoveTrack(MbcoreClient* client, const char* playlist_id,
+                                const char* track_id, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !playlist_id || !track_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    const auto ids = parsePlaylistTrackIds(playlist_id, track_id);
+    if (!ids) {
+        if (out_err) *out_err = dupString("invalid playlist or track id");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.playlistRemoveTrack(ids->first, ids->second);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"status", "updated"}}, out_err);
 }
 
 char* mbcoreProviders(MbcoreClient* client, char** out_err) {

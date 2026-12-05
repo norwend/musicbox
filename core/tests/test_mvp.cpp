@@ -1084,6 +1084,71 @@ void testCapiPlaylistCreate() {
     mbcoreClientDestroy(client);
 }
 
+// API-5: mbcorePlaylistAddTrack/RemoveTrack — POST/DELETE /playlists/{id}/items
+// через C-API (MiniServer): тело track_ids, {"status":"updated"}, ошибки NULL+out_err.
+void testCapiPlaylistTracks() {
+    std::string add_request;
+    std::string remove_request;
+    MiniServer server([&](const std::string& request) -> std::pair<int, std::string> {
+        if (request.find("Bearer good-token") == std::string::npos) {
+            return {401, R"({"error":"bad token"})"};
+        }
+        if (request.starts_with("POST /api/v1/playlists/7/items ")) {
+            add_request = request;
+            return {204, ""};
+        }
+        if (request.starts_with("DELETE /api/v1/playlists/7/items ")) {
+            remove_request = request;
+            return {204, ""};
+        }
+        return {404, R"({"error":"playlist or track not found"})"};
+    });
+    const std::string base = "http://127.0.0.1:" + std::to_string(server.port()) + "/";
+    MbcoreClient* client = mbcoreClientCreate(base.c_str(), "good-token");
+    CHECK(client != nullptr);
+    char* err = nullptr;
+
+    char* added = mbcorePlaylistAddTrack(client, "7", "5", &err);
+    CHECK(added != nullptr);
+    CHECK(err == nullptr);
+    if (added) {
+        CHECK(std::string(added) == R"({"status":"updated"})");
+        mbFree(added);
+    }
+    CHECK(add_request.find("POST /api/v1/playlists/7/items ") != std::string::npos);
+    CHECK(add_request.find("\"track_ids\":[\"5\"]") != std::string::npos);
+    CHECK(add_request.find("Content-Type: application/json") != std::string::npos);
+
+    char* removed = mbcorePlaylistRemoveTrack(client, "7", "5", &err);
+    CHECK(removed != nullptr);
+    CHECK(err == nullptr);
+    if (removed) {
+        CHECK(std::string(removed) == R"({"status":"updated"})");
+        mbFree(removed);
+    }
+    CHECK(remove_request.find("DELETE /api/v1/playlists/7/items ") != std::string::npos);
+    CHECK(remove_request.find("\"track_ids\":[\"5\"]") != std::string::npos);
+
+    // 404 (нет плейлиста/трека) → NULL+out_err.
+    char* missing = mbcorePlaylistAddTrack(client, "8", "5", &err);
+    CHECK(missing == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+
+    // Нечисловые id / NULL-аргументы → NULL+out_err.
+    CHECK(mbcorePlaylistAddTrack(client, "abc", "5", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(mbcorePlaylistRemoveTrack(client, "7", "xyz", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(mbcorePlaylistAddTrack(client, nullptr, "5", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) mbFree(err);
+
+    mbcoreClientDestroy(client);
+}
+
 }  // namespace
 
 int main() {
@@ -1103,6 +1168,7 @@ int main() {
     testCapiQueueAndExtras();
     testCapiPlaylistDetail();
     testCapiPlaylistCreate();
+    testCapiPlaylistTracks();
 
     if (g_failures == 0) {
         std::cout << "mbcore-mvp-tests: all checks passed\n";

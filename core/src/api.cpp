@@ -286,6 +286,36 @@ std::expected<Playlist, ApiError> ApiClient::playlistCreate(const std::string& n
     }
 }
 
+std::expected<void, ApiError> ApiClient::playlistAddTrack(std::int64_t playlist_id,
+                                                          std::int64_t track_id) {
+    HttpRequest req;
+    req.method = "POST";
+    req.url = base_url_ + "/api/v1/playlists/" + std::to_string(playlist_id) + "/items";
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    // API-5: сервер ждёт track_ids массивом строк.
+    req.body = nlohmann::json{{"track_ids", {std::to_string(track_id)}}}.dump();
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    return {};
+}
+
+std::expected<void, ApiError> ApiClient::playlistRemoveTrack(std::int64_t playlist_id,
+                                                             std::int64_t track_id) {
+    HttpRequest req;
+    req.method = "DELETE";
+    req.url = base_url_ + "/api/v1/playlists/" + std::to_string(playlist_id) + "/items";
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    // API-5: DELETE-контракт сервера — тело {"track_ids":["…"]} (как у POST).
+    req.body = nlohmann::json{{"track_ids", {std::to_string(track_id)}}}.dump();
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    return {};
+}
+
 std::expected<std::vector<Provider>, ApiError> ApiClient::providers() {
     auto response = get("/api/v1/providers");
     if (!response) return std::unexpected(response.error());

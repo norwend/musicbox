@@ -109,6 +109,11 @@ public:
     // API-4: создание плейлиста (POST /api/v1/playlists → Playlist).
     [[nodiscard]] std::expected<Playlist, ApiError> playlistCreate(const std::string& name,
                                                                    const std::string& description);
+    // API-5: добавление/удаление трека плейлиста (POST/DELETE /playlists/{id}/items).
+    [[nodiscard]] std::expected<void, ApiError> playlistAddTrack(std::int64_t playlist_id,
+                                                                 std::int64_t track_id);
+    [[nodiscard]] std::expected<void, ApiError> playlistRemoveTrack(std::int64_t playlist_id,
+                                                                    std::int64_t track_id);
     [[nodiscard]] std::expected<std::vector<Provider>, ApiError> providers();
     [[nodiscard]] std::expected<void, ApiError> providerSetEnabled(const std::string& id, bool enabled);
     [[nodiscard]] std::expected<Favorites, ApiError> favorites();

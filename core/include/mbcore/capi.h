@@ -37,7 +37,9 @@ int mbcoreStreamUrl(MbcoreClient* client, int64_t track_id, char** out_url, char
  * Возвращают JSON (освобождается mbFree()): {"items":[...]} для списков,
  * {"status":"updated"} для setEnabled. mbcorePlaylistDetail (API-1) отдаёт
  * объект плейлиста с полем items:[Track…] (Track — как в /library/tracks);
- * mbcorePlaylistCreate (API-4) создаёт плейлист и возвращает JSON плейлиста.
+ * mbcorePlaylistCreate (API-4) создаёт плейлист и возвращает JSON плейлиста;
+ * mbcorePlaylistAddTrack/RemoveTrack (API-5) меняют треки плейлиста —
+ * {"status":"updated"}.
  * При ошибке возвращают NULL и пишут текст ошибки в *out_err.
  */
 char* mbcoreTracks(MbcoreClient* client, char** out_err);
@@ -45,6 +47,10 @@ char* mbcorePlaylists(MbcoreClient* client, char** out_err);
 char* mbcorePlaylistDetail(MbcoreClient* client, const char* playlist_id, char** out_err);
 char* mbcorePlaylistCreate(MbcoreClient* client, const char* name, const char* description,
                            char** out_err);
+char* mbcorePlaylistAddTrack(MbcoreClient* client, const char* playlist_id, const char* track_id,
+                             char** out_err);
+char* mbcorePlaylistRemoveTrack(MbcoreClient* client, const char* playlist_id,
+                                const char* track_id, char** out_err);
 char* mbcoreProviders(MbcoreClient* client, char** out_err);
 char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, int enabled,
                                char** out_err);
