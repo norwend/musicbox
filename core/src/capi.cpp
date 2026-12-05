@@ -3,6 +3,7 @@
 #include "mbcore/api.hpp"
 #include "mbcore/http_posix.hpp"
 #include "mbcore/offline.hpp"
+#include "mbcore/queue.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -21,6 +22,7 @@ struct ClientImpl {
     MBCore::PosixHttpClient http;
     MBCore::ApiClient api;
     std::optional<json> favorites_cache;  // кэш избранного (U2), заполняется по требованию
+    MBCore::Queue queue;                  // очередь воспроизведения (next/previous)
 
     ClientImpl(std::string baseUrl, std::string token)
         : http(), api(http, std::move(baseUrl), std::move(token)) {}
@@ -59,6 +61,24 @@ json trackJson(const MBCore::Track& track) {
     j["playable_formats"] = track.playable_formats;
     j["cover_url"] = nullptr;
     return j;
+}
+
+MBCore::Track trackFromJson(const json& j) {
+    MBCore::Track track;
+    track.id = j.value("id", std::int64_t{0});
+    track.album_id = j.value("album_id", std::int64_t{0});
+    track.title = j.value("title", "");
+    track.artist = j.value("artist", "");
+    track.album = j.value("album", "");
+    track.track_no = j.value("track_no", 0);
+    track.duration = j.value("duration", 0);
+    track.format = j.value("format", "");
+    if (j.contains("playable_formats") && j["playable_formats"].is_array()) {
+        for (const auto& item : j["playable_formats"]) {
+            if (item.is_string()) track.playable_formats.push_back(item.get<std::string>());
+        }
+    }
+    return track;
 }
 
 json albumsJson(const std::vector<MBCore::Album>& albums) {
@@ -614,6 +634,108 @@ char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event,
     if (!result) return finishOfflineError(result.error(), out_err);
     // Сервер возвращает {"scrobbled","providers","errors"} — отдаём как есть.
     char* out = dupString(*result);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
+
+char* mbcoreQueueSetTracks(MbcoreClient* client, const char* tracks_json, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !tracks_json) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    try {
+        const json document = json::parse(tracks_json);
+        if (!document.is_array()) {
+            if (out_err) *out_err = dupString("tracks must be a json array");
+            return nullptr;
+        }
+        std::vector<MBCore::Track> tracks;
+        tracks.reserve(document.size());
+        for (const auto& item : document) tracks.push_back(trackFromJson(item));
+        impl->queue.setTracks(std::move(tracks));
+        return finishJsonOrError(json{{"count", impl->queue.tracks().size()}}, out_err);
+    } catch (const std::exception& e) {
+        if (out_err) *out_err = dupString(e.what());
+        return nullptr;
+    }
+}
+
+char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    const MBCore::Track* current = impl->queue.current();
+    if (!current) return dupString("null");
+    return finishJsonOrError(trackJson(*current), out_err);
+}
+
+char* mbcoreQueueNext(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    const auto next = impl->queue.next();
+    if (!next) return dupString("null");
+    return finishJsonOrError(trackJson(*next), out_err);
+}
+
+char* mbcoreQueuePrevious(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    const auto previous = impl->queue.previous();
+    if (!previous) return dupString("null");
+    return finishJsonOrError(trackJson(*previous), out_err);
+}
+
+char* mbcoreLyrics(MbcoreClient* client, int64_t track_id, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto body = impl->api.getBytes("/api/v1/tracks/" + std::to_string(track_id) + "/lyrics");
+    if (!body) return finishOfflineError(body.error(), out_err);
+    char* out = dupString(*body);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
+
+char* mbcorePacks(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto body = impl->api.getBytes("/api/v1/packs");
+    if (!body) return finishOfflineError(body.error(), out_err);
+    char* out = dupString(*body);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
+
+char* mbcoreQuotas(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto body = impl->api.getBytes("/api/v1/federation/quotas");
+    if (!body) return finishOfflineError(body.error(), out_err);
+    char* out = dupString(*body);
     if (!out && out_err) *out_err = dupString("out of memory");
     return out;
 }

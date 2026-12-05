@@ -116,6 +116,21 @@ char* mbcoreArtworkFetch(MbcoreClient* client, const char* artwork_id, const cha
                          char** out_err);
 char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event,
                      double position, double duration, char** out_err);
+
+/* ---- Очередь воспроизведения (next/previous), тексты, паки, квоты ----
+ * Очередь — клиентское состояние MBCore::Queue (mbcoreQueueSetTracks наполняет,
+ * mbcoreQueueCurrent/Next/Previous возвращают Track JSON или "null", когда
+ * трека нет). mbcoreLyrics/Packs/Quotas — GET-пасsthrough соответствующих
+ * эндпоинтов ({plain,synced,source} / {items:[...]} / {items:[{actor,max_bytes}]}).
+ * Ошибки — NULL + out_err; строки освобождаются mbFree().
+ */
+char* mbcoreQueueSetTracks(MbcoreClient* client, const char* tracks_json, char** out_err);
+char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err);
+char* mbcoreQueueNext(MbcoreClient* client, char** out_err);
+char* mbcoreQueuePrevious(MbcoreClient* client, char** out_err);
+char* mbcoreLyrics(MbcoreClient* client, int64_t track_id, char** out_err);
+char* mbcorePacks(MbcoreClient* client, char** out_err);
+char* mbcoreQuotas(MbcoreClient* client, char** out_err);
 }
 #endif
 

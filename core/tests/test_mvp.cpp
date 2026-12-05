@@ -820,6 +820,118 @@ void testCapiFavoritesAndExtras() {
     mbcoreClientDestroy(client);
 }
 
+// Очередь (next/previous, клиентская) + lyrics/packs/quotas через MiniServer.
+void testCapiQueueAndExtras() {
+    char* err = nullptr;
+
+    // Очередь — чисто клиентское состояние, сеть не нужна.
+    MbcoreClient* queue_client = mbcoreClientCreate("http://127.0.0.1:1/", "tok");
+    CHECK(queue_client != nullptr);
+    const char* tracks_json = R"([
+        {"id":1,"album_id":1,"title":"Alpha","artist":"A","album":"Alb","track_no":1,"duration":100,"format":"flac","playable_formats":["original"],"cover_url":null},
+        {"id":2,"album_id":1,"title":"Beta","artist":"A","album":"Alb","track_no":2,"duration":120,"format":"flac","playable_formats":["original"],"cover_url":null},
+        {"id":3,"album_id":1,"title":"Gamma","artist":"A","album":"Alb","track_no":3,"duration":140,"format":"flac","playable_formats":["original"],"cover_url":null}
+    ])";
+    char* set = mbcoreQueueSetTracks(queue_client, tracks_json, &err);
+    CHECK(set != nullptr);
+    CHECK(err == nullptr);
+    if (set) {
+        CHECK(std::string(set).find("\"count\":3") != std::string::npos);
+        mbFree(set);
+    }
+
+    // До первого next() текущего трека нет.
+    char* before = mbcoreQueueCurrent(queue_client, &err);
+    CHECK(before != nullptr);
+    if (before) {
+        CHECK(std::string(before) == "null");
+        mbFree(before);
+    }
+    char* n1 = mbcoreQueueNext(queue_client, &err);
+    CHECK(n1 != nullptr);
+    if (n1) {
+        CHECK(std::string(n1).find("Alpha") != std::string::npos);
+        mbFree(n1);
+    }
+    char* n2 = mbcoreQueueNext(queue_client, &err);
+    if (n2) {
+        CHECK(std::string(n2).find("Beta") != std::string::npos);
+        mbFree(n2);
+    }
+    char* prev = mbcoreQueuePrevious(queue_client, &err);
+    if (prev) {
+        CHECK(std::string(prev).find("Alpha") != std::string::npos);
+        mbFree(prev);
+    }
+    char* cur = mbcoreQueueCurrent(queue_client, &err);
+    if (cur) {
+        CHECK(std::string(cur).find("Alpha") != std::string::npos);
+        mbFree(cur);
+    }
+    // Ошибка аргумента: NULL + out_err.
+    char* bad_queue = mbcoreQueueSetTracks(queue_client, nullptr, &err);
+    CHECK(bad_queue == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    mbcoreClientDestroy(queue_client);
+
+    // lyrics/packs/quotas — HTTP-пасsthrough.
+    MiniServer server([&](const std::string& request) -> std::pair<int, std::string> {
+        if (request.find("Bearer good-token") == std::string::npos) {
+            return {401, R"({"error":"bad token"})"};
+        }
+        if (request.starts_with("GET /api/v1/tracks/7/lyrics")) {
+            return {200, R"({"plain":"hello","synced":"[00:01.00]hello","source":"lrclib"})"};
+        }
+        if (request.starts_with("GET /api/v1/packs")) {
+            return {200, R"({"items":[{"id":"shaders-default","name":"Default shaders","kind":"shaders","version":"1.0.0"}]})"};
+        }
+        if (request.starts_with("GET /api/v1/federation/quotas")) {
+            return {200, R"({"items":[{"actor":"bob","max_bytes":350}]})"};
+        }
+        return {200, R"({"status":"updated"})"};
+    });
+
+    const std::string base = "http://127.0.0.1:" + std::to_string(server.port()) + "/";
+    MbcoreClient* client = mbcoreClientCreate(base.c_str(), "good-token");
+    CHECK(client != nullptr);
+
+    char* lyrics = mbcoreLyrics(client, 7, &err);
+    CHECK(lyrics != nullptr);
+    CHECK(err == nullptr);
+    if (lyrics) {
+        CHECK(std::string(lyrics).find("\"source\":\"lrclib\"") != std::string::npos);
+        mbFree(lyrics);
+    }
+
+    char* packs = mbcorePacks(client, &err);
+    CHECK(packs != nullptr);
+    CHECK(err == nullptr);
+    if (packs) {
+        CHECK(std::string(packs).find("shaders-default") != std::string::npos);
+        mbFree(packs);
+    }
+
+    char* quotas = mbcoreQuotas(client, &err);
+    CHECK(quotas != nullptr);
+    CHECK(err == nullptr);
+    if (quotas) {
+        CHECK(std::string(quotas).find("\"actor\":\"bob\"") != std::string::npos);
+        mbFree(quotas);
+    }
+
+    // Неверный токен → NULL + текст ошибки.
+    MbcoreClient* bad = mbcoreClientCreate(base.c_str(), "wrong-token");
+    CHECK(bad != nullptr);
+    char* bad_err = nullptr;
+    char* bad_packs = mbcorePacks(bad, &bad_err);
+    CHECK(bad_packs == nullptr);
+    CHECK(bad_err != nullptr);
+    if (bad_err) mbFree(bad_err);
+    mbcoreClientDestroy(bad);
+    mbcoreClientDestroy(client);
+}
+
 }  // namespace
 
 int main() {
@@ -836,6 +948,7 @@ int main() {
     testApiJob();
     testCapiMvp();
     testCapiFavoritesAndExtras();
+    testCapiQueueAndExtras();
 
     if (g_failures == 0) {
         std::cout << "mbcore-mvp-tests: all checks passed\n";
