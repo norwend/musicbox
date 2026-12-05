@@ -682,6 +682,7 @@ public:
     std::string manifest() const override {
         return R"json({
   "schema": 1,
+  "abi": 3,
   "id": "org.musicbox.telegrambot",
   "name": "Telegram Bot",
   "version": "0.1.0",

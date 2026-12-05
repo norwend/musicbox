@@ -211,7 +211,12 @@ std::expected<std::vector<Playlist>, ApiError> ApiClient::playlists() {
     try {
         const auto j = nlohmann::json::parse(response->body);
         std::vector<Playlist> out;
-        for (const auto& item : j.at("items")) out.push_back(parse_playlist(item));
+        // Сервер отдаёт GET /api/v1/playlists голым JSON-массивом (см. openapi.yaml),
+        // а не {"items":[...]} — итерируем массив напрямую.
+        if (!j.is_array()) {
+            return std::unexpected(ApiError{"bad json: playlists is not an array", response->status});
+        }
+        for (const auto& item : j) out.push_back(parse_playlist(item));
         return out;
     } catch (const std::exception& e) {
         return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
@@ -419,6 +424,39 @@ std::expected<std::vector<RecommendationCard>, ApiError> ApiClient::recommendati
     } catch (const std::exception& e) {
         return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
     }
+}
+
+std::expected<std::vector<RecommendationCard>, ApiError> ApiClient::recommendationsForLibrary(
+    int limit) {
+    auto library = tracks();
+    if (!library) return std::unexpected(library.error());
+    if (library->empty()) return std::vector<RecommendationCard>{};
+    return recommendations(library->front().id, limit);
+}
+
+std::expected<std::string, ApiError> ApiClient::scrobble(std::int64_t track_id,
+                                                         const std::string& event,
+                                                         double position, double duration) {
+    HttpRequest req;
+    req.method = "POST";
+    req.url = base_url_ + "/api/v1/tracks/" + std::to_string(track_id) + "/scrobble";
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    req.body = nlohmann::json{{"event", event}, {"position", position}, {"duration", duration}}.dump();
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    return response->body;
+}
+
+std::expected<std::string, ApiError> ApiClient::getBytes(std::string_view path) {
+    HttpRequest req;
+    req.url = base_url_ + std::string(path);
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "*/*";
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    return std::move(response->body);
 }
 
 }  // namespace mbcore

@@ -37,6 +37,7 @@ public:
     std::string manifest() const override {
         return R"({
   "schema": 1,
+  "abi": 3,
   "id": "org.musicbox.musicbrainz",
   "name": "MusicBrainz",
   "version": "0.1.0",
@@ -55,11 +56,12 @@ public:
         endpoint_ = config.value("endpoint", endpoint_);
     }
 
-    // {"query":"artist title"} -> {"candidates":[...]}
+    // {"query":"artist title"} -> {"results":[...]} (нормализованный контракт
+    // MetadataCandidate: id/title/artist/album/year/external_id/source).
     std::string metadataSearch(const std::string& query_json) override {
         const json request = json::parse(query_json);
         const std::string query = request.value("query", "");
-        if (query.empty()) return R"({"candidates":[]})";
+        if (query.empty()) return R"({"results":[]})";
 
         const auto response = httpGet(endpoint_ + "/ws/2/recording/?query=" + urlEncode(query) +
                                           "&fmt=json&limit=5",
@@ -80,7 +82,7 @@ private:
             for (const auto& recording : document["recordings"]) {
                 if (out.size() >= 5) break;
                 json candidate;
-                candidate["mbid"] = recording.value("id", "");
+                candidate["id"] = recording.value("id", "");
                 candidate["title"] = recording.value("title", "");
                 candidate["artist"] = "";
                 if (recording.contains("artist-credit") &&
@@ -89,21 +91,20 @@ private:
                 }
                 candidate["album"] = "";
                 candidate["year"] = 0;
-                candidate["release_mbid"] = "";
+                candidate["external_id"] = "";
                 if (recording.contains("releases") && recording["releases"].is_array() &&
                     !recording["releases"].empty()) {
                     const auto& release = recording["releases"][0];
-                    candidate["release_mbid"] = release.value("id", "");
+                    candidate["external_id"] = release.value("id", "");
                     candidate["album"] = release.value("title", "");
                     candidate["year"] = yearOf(release.value("date", ""));
                 }
-                candidate["score"] = recording.value("score", 0);
                 candidate["source"] = "musicbrainz";
                 out.push_back(candidate);
             }
         }
         json result;
-        result["candidates"] = out;
+        result["results"] = out;
         return result.dump();
     }
 };

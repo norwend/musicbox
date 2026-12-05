@@ -27,6 +27,7 @@
 | `scrobble` | скробблинг воспроизведения | lastfm |
 | `recommend` | рекомендации | lastfm |
 | `bridge.telegram` / `bridge.xmpp` | коммуникации наружу (класс **bridge**) | telegram-notify, xmpp-user-tune |
+| `bot.telegram` | инлайн-бот/поиск вне библиотеки (класс **bot**) | telegrambot |
 | `hub.provider` | внешние источники подборок/хабов | (фаза 6+) |
 
 Класс **bridge** (§7) слушает события шины `mb.events` и доставляет их во внешние системы;
@@ -39,6 +40,7 @@
 ```json
 {
   "schema": 1,
+  "abi": 3,
   "id": "org.musicbox.addon.bandcamp",
   "name": "Bandcamp",
   "version": "1.0.0",
@@ -68,6 +70,7 @@
 | `org.musicbox.lrclib` | `metadata.lyrics` | server/plugins/examples/lrclib |
 | `org.musicbox.lastfm` | `scrobble`, `recommend` (md5-подпись) | server/plugins/examples/lastfm |
 | `org.musicbox.urlimport` | `import.source` (прямые ссылки → staging) | server/plugins/examples/urlimport |
+| `org.musicbox.bandcamp` | `import.source` (страница Bandcamp → staging: og:audio / mp3-128) | server/plugins/examples/bandcamp |
 | `org.musicbox.telegrambot` | `bot.telegram` (инлайн-поиск, 10-сек превью) | server/plugins/examples/telegrambot |
 | `org.musicbox.example.mock` / `fixtures` | демо-аддоны для E2E | server/plugins/examples |
 
@@ -228,6 +231,7 @@ const MbPluginV1* mbPluginEntry() {
 |---|---|---|
 | `ReleaseCard` | `{id, type: album|single, title, artist, year, cover_url, free: bool, actions[]}` | поиск Bandcamp, рекомендации |
 | `TrackListItem` | `{id, title, artist, duration, album_id}` | результаты поиска |
+| `MetadataCandidate` | `{id, title, artist, album, year, genre, external_id, source}` | `metadata.lookup` (обогащение библиотеки) |
 | `SearchResults` | `{query, cards: [ReleaseCard], tracks: [TrackListItem]}` | `import.source` + `metadata.lookup` |
 | `FeedSection` | `{title, style: cards|rows, items: [ReleaseCard]}` | горизонтальная свайп-лента в фиде |
 | `RecommendationCard` | `{source, track?, artist?, release?, reason, actions[]}` | `recommend` (last.fm) |
@@ -236,6 +240,11 @@ const MbPluginV1* mbPluginEntry() {
 `actions[]` — декларативные действия: `import` («забрать»), `play_preview`, `open_url`.
 Скачивание по `import` идёт через **общий** конвейер `mb.ingest` (а не кодом аддона в обход ядра);
 недостающие метаданные добирает аддон `metadata.*`.
+
+Контракт обогащения — `MetadataCandidate` (`{"results":[...]}`): ядро читает только эти
+нормализованные поля, а маппинг специфики провайдера (MusicBrainz `artist-credit`/`releases`)
+делает сам аддон. Непрозрачный `external_id` — ключ для `metadata.artwork` (аддон CAA сам
+маппирует его в MBID; другой провайдер подставит свой идентификатор).
 
 ## 7. Класс bridge (коммуникации наружу)
 

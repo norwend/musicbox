@@ -7,6 +7,8 @@
 
 module;
 
+#include <openssl/crypto.h>
+
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -142,17 +144,10 @@ bool authorized(const Mb::Config& cfg, const http::request<http::string_body>& r
     if (!cfg.auth_required) return true;
     const auto it = req.find(http::field::authorization);
     if (it == req.end()) return false;
-    return std::string(it->value()) == "Bearer " + cfg.token;
-}
-
-std::string shellQuote(const std::string& value) {
-    std::string out = "\"";
-    for (const char c : value) {
-        if (c == '"' || c == '\\') out.push_back('\\');
-        out.push_back(c);
-    }
-    out.push_back('"');
-    return out;
+    const std::string expected = "Bearer " + cfg.token;
+    const auto actual = it->value();
+    if (actual.size() != expected.size()) return false;
+    return CRYPTO_memcmp(actual.data(), expected.data(), expected.size()) == 0;
 }
 
 // Разбирает :id из пути; при неудаче шлёт 400 и возвращает nullopt.
@@ -182,15 +177,23 @@ json albumJson(const Mb::AlbumRow& a) {
                            : json("/api/v1/artwork/" + std::to_string(a.id));
     return makeObject({{"id", a.id}, {"title", a.title}, {"artist", a.artist},
                         {"year", a.year}, {"genre", a.genre}, {"track_count", a.track_count},
-                        {"cover_url", cover}});
+                        {"cover_url", cover}, {"mbid", nullptr}});
 }
 
 json trackJson(const Mb::TrackRow& t) {
+    const bool needs_enrich = (t.artist.empty() || t.artist == "Unknown Artist") ||
+                              (t.album.empty() || t.album == "Unknown Album");
+    const bool remote = !t.external_id.empty();
     return makeObject({{"id", t.id}, {"album_id", t.album_id}, {"title", t.title},
                         {"artist", t.artist}, {"album", t.album}, {"track_no", t.track_no},
                         {"duration", t.duration}, {"format", t.format},
                         {"playable_formats", json::array({"original", "alac", "aac256", "aac128"})},
-                        {"cover_url", nullptr}});
+                        {"cover_url", nullptr},
+                        {"provenance", t.provenance},
+                        {"remote_origin", remote ? json(t.external_id) : json(nullptr)},
+                        {"mbid", nullptr},
+                        {"needs_enrich", needs_enrich},
+                        {"import_warnings", json::array()}});
 }
 
 std::string contentTypeFor(const std::string& format) {
@@ -206,9 +209,10 @@ std::string contentTypeFor(const std::string& format) {
 
 bool parseRange(const std::string& header, std::uint64_t total,
                  std::uint64_t& start, std::uint64_t& end) {
-    const auto eq = header.find('=');
-    if (eq == std::string::npos) return false;
-    std::string spec = header.substr(eq + 1);
+    constexpr std::string_view prefix = "bytes=";
+    if (!header.starts_with(prefix)) return false;
+    if (total == 0) return false;  // пустой файл не имеет валидного байт-диапазона
+    std::string spec = header.substr(prefix.size());
     if (const auto comma = spec.find(','); comma != std::string::npos) spec = spec.substr(0, comma);
     const auto dash = spec.find('-');
     if (dash == std::string::npos) return false;

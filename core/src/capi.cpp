@@ -8,6 +8,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 
@@ -18,6 +20,7 @@ using nlohmann::json;
 struct ClientImpl {
     MBCore::PosixHttpClient http;
     MBCore::ApiClient api;
+    std::optional<json> favorites_cache;  // кэш избранного (U2), заполняется по требованию
 
     ClientImpl(std::string baseUrl, std::string token)
         : http(), api(http, std::move(baseUrl), std::move(token)) {}
@@ -95,6 +98,16 @@ json profileJson(const MBCore::Profile& profile) {
     return json{{"display_name", profile.display_name},
                 {"actor", profile.actor},
                 {"instance", profile.instance}};
+}
+
+json favoritesJson(const MBCore::Favorites& favorites) {
+    json tracks = json::array();
+    for (const auto& track : favorites.tracks) tracks.push_back(trackJson(track));
+    json albums = json::array();
+    for (const auto& album : favorites.albums) albums.push_back(albumJson(album));
+    json playlists = json::array();
+    for (const auto& playlist : favorites.playlists) playlists.push_back(playlistJson(playlist));
+    return json{{"tracks", tracks}, {"albums", albums}, {"playlists", playlists}};
 }
 
 int finishError(const MBCore::ApiError& error, char** out_err) {
@@ -449,6 +462,161 @@ char* mbcoreOfflineRemove(MbcoreClient* client, const char* dir, const char* tra
 void mbFree(char* ptr) { std::free(ptr); }
 
 const char* mbcoreVersion(void) { return "0.2.0"; }
+
+}  // extern "C"
+
+extern "C" {
+
+// U2: возвращает кэш избранного (при первом вызове — GET /favorites).
+char* mbcoreFavoritesCached(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    if (!impl->favorites_cache) {
+        auto result = impl->api.favorites();
+        if (!result) return finishOfflineError(result.error(), out_err);
+        impl->favorites_cache = favoritesJson(*result);
+    }
+    return finishJsonOrError(*impl->favorites_cache, out_err);
+}
+
+// U2: чтение состояния избранного из кэша (0/1), без сетевого запроса.
+int mbcoreIsFavorite(MbcoreClient* client, const char* kind, const char* item_id,
+                     int* out_is_favorite, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !kind || !item_id || !out_is_favorite) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return MBCORE_ERR_INVALID_ARG;
+    }
+    *out_is_favorite = 0;
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    if (!impl->favorites_cache) {
+        auto result = impl->api.favorites();
+        if (!result) return finishError(result.error(), out_err);
+        impl->favorites_cache = favoritesJson(*result);
+    }
+    const std::string array = std::string(kind) == "track"   ? "tracks"
+                              : std::string(kind) == "album" ? "albums"
+                                                             : "playlists";
+    const auto& cache = *impl->favorites_cache;
+    if (cache.contains(array) && cache[array].is_array()) {
+        for (const auto& item : cache[array]) {
+            std::string id;
+            if (item.contains("id")) {
+                if (item["id"].is_number_integer()) id = std::to_string(item["id"].get<std::int64_t>());
+                else if (item["id"].is_string()) id = item["id"].get<std::string>();
+            }
+            if (id == item_id) {
+                *out_is_favorite = 1;
+                break;
+            }
+        }
+    }
+    return MBCORE_OK;
+}
+
+// U2: оптимистичный toggle: сохраняем кэш, шлём серверу, при ошибке — откат.
+char* mbcoreFavoriteToggle(MbcoreClient* client, const char* kind, const char* item_id, int on,
+                           char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !kind || !item_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    const auto previous = impl->favorites_cache;
+    auto result = impl->api.favoriteSet(kind, item_id, on != 0);
+    if (!result) {
+        impl->favorites_cache = previous;  // откат оптимистичного состояния
+        return finishOfflineError(result.error(), out_err);
+    }
+    // resync кэша по свежей истине сервера.
+    if (auto fresh = impl->api.favorites()) {
+        impl->favorites_cache = favoritesJson(*fresh);
+    }
+    return finishJsonOrError(json{{"status", "updated"}}, out_err);
+}
+
+// U3: рекомендации по библиотеке — seed выбирает mbcore.
+char* mbcoreRecommendationsForLibrary(MbcoreClient* client, int limit, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.recommendationsForLibrary(limit);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    json items = json::array();
+    for (const auto& card : *result) {
+        items.push_back(json{{"source", card.source},
+                             {"track", card.track},
+                             {"artist", card.artist},
+                             {"reason", card.reason},
+                             {"actions", card.actions}});
+    }
+    return finishJsonOrError(json{{"items", items}}, out_err);
+}
+
+// U4: обложка альбома с дисковым кэшем в cache_dir; возвращает {"path","cached"}.
+char* mbcoreArtworkFetch(MbcoreClient* client, const char* artwork_id, const char* cache_dir,
+                         char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !artwork_id || !cache_dir) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    const std::string dir(cache_dir);
+    const std::string file_name = std::string(artwork_id) + ".jpg";
+    const std::filesystem::path path = std::filesystem::path(dir) / file_name;
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 0) {
+        return finishJsonOrError(json{{"path", path.string()}, {"cached", true}}, out_err);
+    }
+    auto body = impl->api.getBytes("/api/v1/artwork/" + std::string(artwork_id));
+    if (!body) return finishOfflineError(body.error(), out_err);
+    std::filesystem::create_directories(dir, ec);
+    if (ec) return finishOfflineError(MBCore::ApiError{"cannot create cache dir: " + ec.message(), 0},
+                                      out_err);
+    const std::string tmp = path.string() + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return finishOfflineError(MBCore::ApiError{"cannot write artwork cache", 0}, out_err);
+        out.write(body->data(), static_cast<std::streamsize>(body->size()));
+        out.close();
+        if (!out) {
+            std::filesystem::remove(tmp, ec);
+            return finishOfflineError(MBCore::ApiError{"cannot write artwork cache", 0}, out_err);
+        }
+    }
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp, ec);
+        return finishOfflineError(MBCore::ApiError{"cannot commit artwork cache", 0}, out_err);
+    }
+    return finishJsonOrError(json{{"path", path.string()}, {"cached", false}}, out_err);
+}
+
+// U7: скробблинг события воспроизведения.
+char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event,
+                     double position, double duration, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !event) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.scrobble(track_id, event, position, duration);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    // Сервер возвращает {"scrobbled","providers","errors"} — отдаём как есть.
+    char* out = dupString(*result);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
 
 }  // extern "C"
 

@@ -119,8 +119,8 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
 
     // Публичное медиа (GET stream/preview) пускаем мимо Bearer-gate двумя
     // способами: подпись федерации (federation.md §6, одобренный подписчик) и
-    // ?token= для клиентов без заголовков (Telegram-бот). Остальные API — только
-    // Bearer. Порядок проверок: Bearer (authorized) → подпись → query-токен.
+    // ?token= для headerless-клиентов. Остальные API — только Bearer. Порядок
+    // проверок: Bearer (authorized) → подпись → query-токен.
     const bool media_get = seg.size() == 5 && seg[2] == "tracks" &&
                            (seg[4] == "stream" || seg[4] == "preview") &&
                            req.method() == http::verb::get;

@@ -19,79 +19,169 @@ import mb.db;
 import mb.library;
 import mb.plugins;
 import mb.jobs;
+import mb.net;
+import mb.proc;
 import :shared;
 #include "mb.http_shared.hpp"
 
 namespace Mb::httpd {
 
 namespace {
+constexpr std::uint64_t TRANSCODE_CACHE_MAX_BYTES = 2ull * 1024 * 1024 * 1024;  // 2 GiB
 
-void streamTranscoded(tcp::socket& sock, const http::request<http::string_body>& req,
-                       const Mb::TrackRow& track, const std::string& fmt) {
-    std::string codec_args;
-    std::string content_type;
-    if (fmt == "alac") {
-        codec_args = "-c:a alac -f mp4 -movflags +frag_keyframe+empty_moov";
-        content_type = "audio/mp4";
-    } else if (fmt == "aac256") {
-        codec_args = "-c:a aac -b:a 256k -f adts";
-        content_type = "audio/aac";
-    } else if (fmt == "aac128") {
-        codec_args = "-c:a aac -b:a 128k -f adts";
-        content_type = "audio/aac";
-    } else {
-        return sendError(sock, req, http::status::bad_request, "unknown fmt");
+std::filesystem::path transcodeCacheDir(const std::filesystem::path& data_dir) {
+    return data_dir / "cache" / "transcode";
+}
+
+std::string transcodeCacheName(std::int64_t track_id, const std::string& fmt) {
+    return std::to_string(track_id) + "-" + fmt + (fmt == "alac" ? ".m4a" : ".aac");
+}
+
+bool fileReady(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec) || ec) return false;
+    const auto size = std::filesystem::file_size(path, ec);
+    return !ec && size > 0;
+}
+
+// LRU-квота кэша транскодов: суммарный размер ≤ TRANSCODE_CACHE_MAX_BYTES,
+// вытесняем самые старые (по mtime).
+void maintainTranscodeCache(const std::filesystem::path& dir) {
+    std::error_code ec;
+    struct Entry {
+        std::uint64_t size;
+        std::filesystem::file_time_type mtime;
+        std::filesystem::path path;
+    };
+    std::vector<Entry> entries;
+    std::uint64_t total = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (ec) return;
+        if (!entry.is_regular_file(ec)) continue;
+        const auto size = entry.file_size(ec);
+        if (ec) continue;
+        const auto mtime = entry.last_write_time(ec);
+        total += size;
+        entries.push_back(Entry{size, mtime, entry.path()});
     }
+    std::sort(entries.begin(), entries.end(),
+              [](const Entry& a, const Entry& b) { return a.mtime < b.mtime; });
+    for (const auto& entry : entries) {
+        if (total <= TRANSCODE_CACHE_MAX_BYTES) break;
+        std::error_code rm_ec;
+        std::filesystem::remove(entry.path, rm_ec);
+        if (!rm_ec) total -= entry.size;
+    }
+}
 
-    // ffmpeg пишет в stdout; тело уходит чанками (chunked) — без Content-Length/seek.
-    const std::string command = "ffmpeg -hide_banner -loglevel error -i " +
-                                shellQuote(track.path) + " -map 0:a:0 -map_metadata -1 " +
-                                codec_args + " pipe:1";
-    FILE* pipe = ::popen(command.c_str(), "r");
-    if (!pipe) return sendError(sock, req, http::status::internal_server_error, "ffmpeg failed");
+// Отдаёт готовый кэш-файл целиком (200 + Content-Length; Range для транскодов
+// не поддерживается — они детерминированы и кэшируются).
+void sendCachedFile(tcp::socket& sock, const http::request<http::string_body>& req,
+                    const std::filesystem::path& path, const std::string& content_type) {
+    std::error_code ec;
+    const auto total = std::filesystem::file_size(path, ec);
+    if (ec) return sendError(sock, req, http::status::not_found, "file missing");
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return sendError(sock, req, http::status::internal_server_error, "cannot open file");
 
     http::response<http::buffer_body> res{http::status::ok, req.version()};
     res.set(http::field::content_type, content_type);
     res.set(http::field::server, "musicbox/" + std::string(Mb::version));
-    res.chunked(true);
+    res.content_length(total);
     res.keep_alive(false);
 
     beast::error_code stream_ec;
     http::response_serializer<http::buffer_body> sr{res};
     http::write_header(sock, sr, stream_ec);
-    if (stream_ec) {
-        ::pclose(pipe);
-        return;
-    }
+    if (stream_ec) return;
 
-    std::array<char, 64 * 1024> chunk_buffer{};
-    while (true) {
-        const auto got = ::fread(chunk_buffer.data(), 1, chunk_buffer.size(), pipe);
+    std::array<char, 64 * 1024> buffer{};
+    std::uint64_t remaining = total;
+    while (remaining > 0) {
+        const auto chunk = std::min<std::uint64_t>(remaining, buffer.size());
+        file.read(buffer.data(), static_cast<std::streamsize>(chunk));
+        const auto got = static_cast<std::uint64_t>(file.gcount());
         if (got == 0) break;
-        res.body().data = chunk_buffer.data();
+        res.body().data = buffer.data();
         res.body().size = got;
-        res.body().more = true;
+        res.body().more = remaining > got;
+        remaining -= got;
         http::write(sock, sr, stream_ec);
         if (stream_ec == http::error::need_buffer) {
             stream_ec = {};
             continue;
         }
-        if (stream_ec) break;
+        if (stream_ec) return;
     }
-    if (!stream_ec) {
-        res.body().data = nullptr;
-        res.body().size = 0;
-        res.body().more = false;
-        http::write(sock, sr, stream_ec);  // финализируем chunked-поток
+}
+
+void streamTranscoded(tcp::socket& sock, const http::request<http::string_body>& req,
+                       const Mb::TrackRow& track, const std::string& fmt,
+                       const std::filesystem::path& data_dir) {
+    std::vector<std::string> codec_args;
+    std::string content_type;
+    if (fmt == "alac") {
+        codec_args = {"-c:a", "alac", "-f", "mp4", "-movflags", "+frag_keyframe+empty_moov"};
+        content_type = "audio/mp4";
+    } else if (fmt == "aac256") {
+        codec_args = {"-c:a", "aac", "-b:a", "256k", "-f", "adts"};
+        content_type = "audio/aac";
+    } else if (fmt == "aac128") {
+        codec_args = {"-c:a", "aac", "-b:a", "128k", "-f", "adts"};
+        content_type = "audio/aac";
+    } else {
+        return sendError(sock, req, http::status::bad_request, "unknown fmt");
     }
-    ::pclose(pipe);
+
+    const auto cache_dir = transcodeCacheDir(data_dir);
+    const auto cache_path = cache_dir / transcodeCacheName(track.id, fmt);
+    if (!fileReady(cache_path)) {
+        std::error_code fs_ec;
+        std::filesystem::create_directories(cache_dir, fs_ec);
+        if (fs_ec) {
+            return sendError(sock, req, http::status::internal_server_error,
+                             "transcode cache unavailable");
+        }
+        // Атомарный кэш: пишем во временный файл рядом и переименовываем. Один
+        // ffmpeg на (track, fmt) — параллельные запросы ждут готовый файл.
+        static std::mutex transcode_mutex;
+        std::lock_guard lock(transcode_mutex);
+        if (!fileReady(cache_path)) {
+            maintainTranscodeCache(cache_dir);
+            const std::string tmp_path = cache_path.string() + ".tmp";
+            std::error_code rm_ec;
+            std::filesystem::remove(tmp_path, rm_ec);
+
+            std::vector<std::string> argv{"ffmpeg", "-hide_banner", "-loglevel", "error",
+                                          "-y", "-i", track.path, "-map", "0:a:0",
+                                          "-map_metadata", "-1"};
+            argv.insert(argv.end(), codec_args.begin(), codec_args.end());
+            argv.push_back(tmp_path);
+            const int rc = Mb::runProcess(argv);
+            if (rc != 0 || !fileReady(tmp_path)) {
+                std::filesystem::remove(tmp_path, rm_ec);
+                return sendError(sock, req, http::status::internal_server_error,
+                                 "transcode failed");
+            }
+            std::error_code rename_ec;
+            std::filesystem::rename(tmp_path, cache_path, rename_ec);
+            if (rename_ec) {
+                std::filesystem::remove(tmp_path, rm_ec);
+                return sendError(sock, req, http::status::internal_server_error,
+                                 "transcode failed");
+            }
+        }
+    }
+
+    sendCachedFile(sock, req, cache_path, content_type);
 }
 
 void streamTrack(tcp::socket& sock, const http::request<http::string_body>& req,
-                  std::int64_t track_id, Mb::Db& database, const std::string& fmt) {
+                  std::int64_t track_id, Mb::Db& database, const std::string& fmt,
+                  const std::filesystem::path& data_dir) {
     auto t = database.track(track_id);
     if (!t) return sendError(sock, req, http::status::not_found, "track not found");
-    if (fmt != "original") return streamTranscoded(sock, req, *t, fmt);
+    if (fmt != "original") return streamTranscoded(sock, req, *t, fmt, data_dir);
 
     std::error_code ec;
     const auto total = std::filesystem::file_size(t->path, ec);
@@ -117,7 +207,8 @@ void streamTrack(tcp::socket& sock, const http::request<http::string_body>& req,
             if (!parseRange(std::string(it->value()), total, start, end)) {
                 http::response<http::string_body> res{http::status::range_not_satisfiable, req.version()};
                 res.set(http::field::content_range, "bytes */" + std::to_string(total));
-                res.set(http::field::content_type, "application/json");
+                res.set(http::field::accept_ranges, "bytes");
+                res.set(http::field::content_type, "application/problem+json");
                 res.body() = makeObject({{"type", "about:blank"},
                                           {"title", "Range Not Satisfiable"},
                                           {"status", 416}}).dump();
@@ -172,6 +263,281 @@ void streamTrack(tcp::socket& sock, const http::request<http::string_body>& req,
     }
 }
 
+// ---- авто-теги (POST /api/v1/library/enrich) --------------------------------
+
+// Служебные значения «тега нет»: скан без тегов пишет Unknown Artist/Unknown Album.
+bool enrichmentMissing(const std::string& value) {
+    return value.empty() || value == "Unknown Artist" || value == "Unknown Album" ||
+           value == "Unknown";
+}
+
+// Нормализованный кандидат из ответа metadata.lookup-провайдера (generic-контракт:
+// ядро не знает форму данных конкретного провайдера — только эти поля).
+struct EnrichCandidate {
+    std::string id;          // непрозрачный идентификатор кандидата у провайдера
+    std::string title;
+    std::string artist;
+    std::string album;
+    std::string genre;
+    std::string external_id;  // непрозрачный ключ для metadata.artwork (не MBID ядра)
+    int year = 0;
+};
+
+std::string jsonString(const json& object, const char* key) {
+    if (!object.contains(key)) return {};
+    const auto& value = object[key];
+    if (value.is_string()) return value.get<std::string>();
+    if (value.is_number_integer()) return std::to_string(value.get<std::int64_t>());
+    return {};
+}
+
+// Первый пригодный кандидат: провайдер возвращает нормализованный контракт
+// {"results":[{id,title,artist,album,genre,year,external_id,source}]}. Кандидат
+// без названия и исполнителя считается пустым и пропускается.
+std::optional<EnrichCandidate> firstEnrichCandidate(const std::string& raw) {
+    const json document = json::parse(raw);
+    if (!document.contains("results") || !document["results"].is_array()) return std::nullopt;
+    for (const auto& item : document["results"]) {
+        if (!item.is_object()) continue;
+        EnrichCandidate candidate;
+        candidate.id = jsonString(item, "id");
+        candidate.title = jsonString(item, "title");
+        candidate.artist = jsonString(item, "artist");
+        candidate.album = jsonString(item, "album");
+        candidate.genre = jsonString(item, "genre");
+        candidate.external_id = jsonString(item, "external_id");
+        if (item.contains("year") && item["year"].is_number_integer()) {
+            candidate.year = item["year"].get<int>();
+        }
+        if (candidate.title.empty() && candidate.artist.empty()) continue;
+        return candidate;
+    }
+    return std::nullopt;
+}
+
+// Поисковый запрос: "artist title" при известном исполнителе, иначе имя файла
+// без ведущего номера трека ("01 - foo.flac" → "foo").
+std::string enrichQuery(const Mb::TrackRow& track) {
+    if (!enrichmentMissing(track.artist)) return track.title + " " + track.artist;
+    std::string query = std::filesystem::path(track.path).stem().string();
+    std::size_t pos = 0;
+    while (pos < query.size() && query[pos] >= '0' && query[pos] <= '9') ++pos;
+    if (pos > 0 && pos < query.size()) {
+        while (pos < query.size() && (query[pos] == ' ' || query[pos] == '-' ||
+                                      query[pos] == '_' || query[pos] == '.')) {
+            ++pos;
+        }
+        if (pos < query.size()) query = query.substr(pos);
+    }
+    if (query.empty()) query = track.title;
+    return query;
+}
+
+// Ошибки провайдеров не фатальны: пишем в лог job'а и идём к следующему.
+std::optional<EnrichCandidate> lookupTrackMetadata(Mb::PluginHost& plugins, Mb::JobStore& jobs,
+                                                   const std::string& job_id,
+                                                   const Mb::TrackRow& track) {
+    const auto providers = enabledProviderIds(plugins, "metadata.lookup");
+    if (providers.empty()) {
+        jobs.appendLog(job_id, "track " + std::to_string(track.id) +
+                                   ": нет включённых metadata.lookup-провайдеров");
+        return std::nullopt;
+    }
+    const std::string query = enrichQuery(track);
+    for (const auto& provider_id : providers) {
+        const auto result =
+            plugins.metadataSearch(provider_id, makeObject({{"query", query}}).dump());
+        if (!result) {
+            jobs.appendLog(job_id, "track " + std::to_string(track.id) + ": " + provider_id +
+                                       ": " + result.error());
+            continue;
+        }
+        try {
+            if (auto candidate = firstEnrichCandidate(*result)) return candidate;
+            jobs.appendLog(job_id, "track " + std::to_string(track.id) + ": " + provider_id +
+                                       ": пустой ответ провайдера");
+        } catch (const std::exception&) {
+            jobs.appendLog(job_id, "track " + std::to_string(track.id) + ": " + provider_id +
+                                       ": некорректный JSON");
+        }
+    }
+    return std::nullopt;
+}
+
+// Обложка альбома по внешнему идентификатору через metadata.artwork; байты
+// скачивает ядро и кладёт в data/art/<album_id>.jpg (как POST /tracks/{id}/enrich).
+bool fetchCoverForTrack(Mb::PluginHost& plugins, Mb::Db& database, Mb::JobStore& jobs,
+                        const std::string& job_id, const Mb::TrackRow& track,
+                        const std::string& external_id,
+                        const std::filesystem::path& art_dir) {
+    if (external_id.empty()) return false;
+    const auto album = database.album(track.album_id);
+    if (!album || !album->cover_path.empty()) return false;  // существующую не трогаем
+    for (const auto& provider_id : enabledProviderIds(plugins, "metadata.artwork")) {
+        const auto result = plugins.metadataFetch(
+            provider_id,
+            makeObject({{"kind", "cover"}, {"external_id", external_id}}).dump());
+        if (!result) {
+            jobs.appendLog(job_id, "track " + std::to_string(track.id) + ": " + provider_id +
+                                       ": " + result.error());
+            continue;
+        }
+        try {
+            const json document = json::parse(*result);
+            if (!document.contains("cover_url") || !document["cover_url"].is_string()) continue;
+            const auto response = Mb::httpGet(document["cover_url"].get<std::string>());
+            if (response.status != 200 || response.body.empty()) continue;
+            std::error_code ec;
+            std::filesystem::create_directories(art_dir, ec);
+            const auto cover_path = art_dir / (std::to_string(track.album_id) + ".jpg");
+            std::ofstream out(cover_path, std::ios::binary);
+            if (!out) continue;
+            out.write(response.body.data(), static_cast<std::streamsize>(response.body.size()));
+            out.close();
+            database.setAlbumCover(track.album_id, cover_path.string());
+            jobs.appendLog(job_id, "track " + std::to_string(track.id) + ": обложка через " +
+                                       provider_id + " (" +
+                                       std::to_string(response.body.size()) + " байт)");
+            return true;
+        } catch (const std::exception&) {
+            // мусор от провайдера — пробуем следующий
+        }
+    }
+    return false;
+}
+
+// Текст песни через metadata.lyrics; сохраняем в track_lyrics, чтобы
+// GET /tracks/{id}/lyrics не ходил к провайдеру повторно.
+bool fetchLyricsForTrack(Mb::PluginHost& plugins, Mb::Db& database, Mb::JobStore& jobs,
+                         const std::string& job_id, const Mb::TrackRow& track) {
+    const auto providers = enabledProviderIds(plugins, "metadata.lyrics");
+    if (providers.empty()) return false;
+    for (const auto& provider_id : providers) {
+        const auto result = plugins.metadataFetch(
+            provider_id,
+            makeObject({{"kind", "lyrics"},
+                        {"artist", track.artist},
+                        {"title", track.title},
+                        {"album", track.album}}).dump());
+        if (!result) {
+            jobs.appendLog(job_id, "track " + std::to_string(track.id) + ": " + provider_id +
+                                       ": " + result.error());
+            continue;
+        }
+        try {
+            const json document = json::parse(*result);
+            const std::string plain = jsonString(document, "plain");
+            const std::string synced = jsonString(document, "synced");
+            if (plain.empty() && synced.empty()) continue;
+            const std::string source =
+                document.contains("source") && document["source"].is_string()
+                    ? document["source"].get<std::string>()
+                    : provider_id;
+            database.saveLyrics(track.id, plain, synced, source);
+            jobs.appendLog(job_id, "track " + std::to_string(track.id) + ": текст через " +
+                                       provider_id);
+            return true;
+        } catch (const std::exception&) {
+            // мусор от провайдера — пробуем следующий
+        }
+    }
+    return false;
+}
+
+json changedFieldsJson(const Mb::TagUpdate& changed) {
+    json fields = json::array();
+    if (changed.title) fields.push_back("title");
+    if (changed.artist) fields.push_back("artist");
+    if (changed.album) fields.push_back("album");
+    if (changed.year) fields.push_back("year");
+    if (changed.genre) fields.push_back("genre");
+    return fields;
+}
+
+// Воркер job'а "enrich" (по потоку на задачу, как у import/upload): треки
+// обрабатываются последовательно, прогресс пишется в JobStore (0..100).
+void runLibraryEnrichJob(std::string job_id, std::string apply, std::string scope,
+                         std::vector<Mb::TrackRow> tracks, Mb::Db& database,
+                         Mb::PluginHost& plugins, Mb::JobStore& jobs,
+                         std::filesystem::path art_dir) {
+    jobs.markRunning(job_id);
+    const int total = static_cast<int>(tracks.size());
+    int done = 0;
+    int updated = 0;
+    int skipped = 0;
+    int failed = 0;
+    int covers = 0;
+    int lyrics = 0;
+    json items = json::array();
+    try {
+        for (const auto& track : tracks) {
+            try {
+                std::optional<EnrichCandidate> candidate;
+                if (apply == "tags" || apply == "covers" || apply == "all") {
+                    candidate = lookupTrackMetadata(plugins, jobs, job_id, track);
+                }
+                if (apply == "tags" || apply == "all") {
+                    if (!candidate) {
+                        ++skipped;
+                        jobs.appendLog(job_id, "track " + std::to_string(track.id) +
+                                                   ": совпадений нет, пропуск");
+                    } else {
+                        const bool overwrite = scope == "all";
+                        const auto changed = database.updateTrackMetadata(
+                            track.id, candidate->title, candidate->artist, candidate->album,
+                            candidate->year, candidate->genre, overwrite);
+                        if (changed.any()) {
+                            ++updated;
+                            items.push_back(makeObject({{"track_id", track.id},
+                                                        {"fields", changedFieldsJson(changed)}}));
+                            jobs.appendLog(job_id,
+                                           "track " + std::to_string(track.id) + ": обновлено (" +
+                                               changedFieldsJson(changed).dump() + ")");
+                        } else {
+                            ++skipped;
+                            jobs.appendLog(job_id, "track " + std::to_string(track.id) +
+                                                       ": без изменений");
+                        }
+                    }
+                }
+                if ((apply == "covers" || apply == "all") && candidate) {
+                    if (fetchCoverForTrack(plugins, database, jobs, job_id, track,
+                                           candidate->external_id, art_dir)) {
+                        ++covers;
+                    }
+                }
+                if (apply == "lyrics" || apply == "all") {
+                    // После обновления тегов запрос к провайдеру текстов идёт уже
+                    // по новым artist/title; повторное чтение — дешёвый SELECT.
+                    const auto fresh = database.track(track.id);
+                    if (fresh && fetchLyricsForTrack(plugins, database, jobs, job_id, *fresh)) {
+                        ++lyrics;
+                    }
+                }
+            } catch (const std::exception& e) {
+                ++failed;
+                jobs.appendLog(job_id, "track " + std::to_string(track.id) + ": ошибка: " +
+                                           e.what());
+            }
+            ++done;
+            jobs.updateProgress(job_id, total > 0 ? done * 100 / total : 100);
+        }
+        json result = makeObject({{"kind", "enrich"},
+                                  {"apply", apply},
+                                  {"scope", scope},
+                                  {"tracks", total},
+                                  {"updated", updated},
+                                  {"skipped", skipped},
+                                  {"failed", failed},
+                                  {"covers", covers},
+                                  {"lyrics", lyrics}});
+        result["items"] = std::move(items);
+        jobs.finish(job_id, result.dump());
+    } catch (const std::exception& e) {
+        jobs.fail(job_id, std::string("enrich failed: ") + e.what());
+    }
+}
+
 }  // namespace
 
 bool routeCore(Ctx& ctx) {
@@ -182,6 +548,7 @@ bool routeCore(Ctx& ctx) {
     const auto& cfg = ctx.cfg;
     auto& database = ctx.database;
     auto& plugins = ctx.plugins;
+    auto& jobs = ctx.jobs;
 
     // healthz доступен без Bearer-токена (проверка живости).
     if (seg.size() == 3 && seg[2] == "healthz" && req.method() == http::verb::get) {
@@ -232,17 +599,97 @@ bool routeCore(Ctx& ctx) {
                     return true;
                 }
             }
+            // ?filter=recent|favorites|needs_enrich|missing.
+            const auto filter = queryParam(r.query, "filter");
             json items = json::array();
-            for (const auto& t : database.allTracks(limit)) items.push_back(trackJson(t));
+            if (filter) {
+                for (const auto& t : database.tracksFiltered(*filter, limit)) {
+                    items.push_back(trackJson(t));
+                }
+            } else {
+                for (const auto& t : database.allTracks(limit)) items.push_back(trackJson(t));
+            }
             sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
             return true;
         }
+        if (seg.size() == 4 && seg[3] == "enrich" && req.method() == http::verb::post) {
+            // Тело опционально: без него — apply:"tags", scope:"missing", limit:50.
+            json body = json::object();
+            if (!req.body().empty()) {
+                const auto parsed = parseBody(sock, req);
+                if (!parsed) return true;
+                body = *parsed;
+                if (!body.is_object()) {
+                    sendError(sock, req, http::status::bad_request,
+                              "body must be a JSON object");
+                    return true;
+                }
+            }
+            std::string apply = "tags";
+            if (body.contains("apply")) {
+                if (!body["apply"].is_string()) {
+                    sendError(sock, req, http::status::bad_request, "apply must be a string");
+                    return true;
+                }
+                apply = body["apply"].get<std::string>();
+            }
+            if (apply != "tags" && apply != "covers" && apply != "lyrics" && apply != "all") {
+                sendError(sock, req, http::status::bad_request,
+                          "apply must be tags|covers|lyrics|all");
+                return true;
+            }
+            std::string scope = "missing";
+            if (body.contains("scope")) {
+                if (!body["scope"].is_string()) {
+                    sendError(sock, req, http::status::bad_request, "scope must be a string");
+                    return true;
+                }
+                scope = body["scope"].get<std::string>();
+            }
+            if (scope != "missing" && scope != "all") {
+                sendError(sock, req, http::status::bad_request, "scope must be missing|all");
+                return true;
+            }
+            int limit = 50;
+            if (body.contains("limit")) {
+                if (!body["limit"].is_number_integer() && !body["limit"].is_number_unsigned()) {
+                    sendError(sock, req, http::status::bad_request, "limit must be a number");
+                    return true;
+                }
+                const auto raw = body["limit"].get<std::int64_t>();
+                limit = static_cast<int>(std::clamp<std::int64_t>(raw, 1, 500));
+            }
+            const auto tracks = database.tracksForEnrich(scope, limit);
+            const std::string job_id = jobs.create("enrich");
+            std::thread(runLibraryEnrichJob, job_id, apply, scope, tracks, std::ref(database),
+                        std::ref(plugins), std::ref(jobs), cfg.data_dir / "art")
+                .detach();
+            sendJson(sock, req, http::status::accepted,
+                     makeObject({{"id", job_id}, {"status", "queued"}, {"kind", "enrich"}}));
+            return true;
+        }
         if (seg.size() == 4 && seg[3] == "scan" && req.method() == http::verb::post) {
-            const auto stats = Mb::scan(database, cfg.library_roots, cfg.data_dir / "split");
-            sendJson(sock, req, http::status::ok,
-                      makeObject({{"files", stats.files}, {"added", stats.added},
-                                   {"skipped", stats.skipped}, {"failed", stats.failed},
-                                   {"warnings", stats.warnings}}));
+            const std::string job_id = jobs.create("scan");
+            std::thread([job_id, &database, &jobs, roots = cfg.library_roots,
+                         split = cfg.data_dir / "split"]() {
+                jobs.markRunning(job_id);
+                try {
+                    const auto stats = Mb::scan(database, roots, split);
+                    jobs.finish(job_id,
+                                makeObject({{"files", stats.files},
+                                            {"added", stats.added},
+                                            {"skipped", stats.skipped},
+                                            {"failed", stats.failed},
+                                            {"warnings", stats.warnings}})
+                                    .dump());
+                } catch (const std::exception& e) {
+                    jobs.fail(job_id, std::string("scan failed: ") + e.what());
+                } catch (...) {
+                    jobs.fail(job_id, "scan failed: unknown error");
+                }
+            }).detach();
+            sendJson(sock, req, http::status::accepted,
+                     makeObject({{"id", job_id}, {"status", "queued"}, {"kind", "scan"}}));
             return true;
         }
     }
@@ -268,7 +715,7 @@ bool routeCore(Ctx& ctx) {
                       "fmt must be original|alac|aac256|aac128");
             return true;
         }
-        streamTrack(sock, req, *id, database, fmt);
+        streamTrack(sock, req, *id, database, fmt, cfg.data_dir);
         return true;
     }
 
@@ -283,10 +730,18 @@ bool routeCore(Ctx& ctx) {
             return true;
         }
         std::optional<std::string> title;
+        std::optional<std::string> artist;
+        std::optional<std::string> album;
         std::optional<int> year;
         std::optional<std::string> genre;
         if (body->contains("title") && (*body)["title"].is_string()) {
             title = (*body)["title"].get<std::string>();
+        }
+        if (body->contains("artist") && (*body)["artist"].is_string()) {
+            artist = (*body)["artist"].get<std::string>();
+        }
+        if (body->contains("album") && (*body)["album"].is_string()) {
+            album = (*body)["album"].get<std::string>();
         }
         if (body->contains("year") && (*body)["year"].is_number_integer()) {
             year = (*body)["year"].get<int>();
@@ -294,7 +749,10 @@ bool routeCore(Ctx& ctx) {
         if (body->contains("genre") && (*body)["genre"].is_string()) {
             genre = (*body)["genre"].get<std::string>();
         }
-        database.updateTrackMetadata(*id, title, year, genre);
+        // Полный PATCH: artist/album тоже применяются (раньше молча игнорировались).
+        database.updateTrackMetadata(*id, title.value_or(""), artist.value_or(""),
+                                     album.value_or(""), year.value_or(0),
+                                     genre.value_or(""), /*overwrite=*/true);
         const auto updated = database.track(*id);
         if (!updated) {
             sendError(sock, req, http::status::not_found, "track not found");
@@ -331,6 +789,18 @@ bool routeCore(Ctx& ctx) {
             sendError(sock, req, http::status::not_found, "track not found");
             return true;
         }
+        // Кэш track_lyrics (заполняется job'ом enrich с apply:"lyrics") —
+        // не ходим к провайдеру повторно.
+        if (const auto cached = database.lyrics(*id)) {
+            sendJson(sock, req, http::status::ok,
+                     makeObject({{"plain", cached->plain.empty() ? json(nullptr)
+                                                                 : json(cached->plain)},
+                                 {"synced", cached->synced.empty() ? json(nullptr)
+                                                                   : json(cached->synced)},
+                                 {"source", cached->source.empty() ? "cache"
+                                                                   : cached->source}}));
+            return true;
+        }
         std::optional<json> lyrics;
         for (const auto& provider_id : enabledProviderIds(plugins, "metadata.lyrics")) {
             const auto result = plugins.metadataFetch(
@@ -350,6 +820,13 @@ bool routeCore(Ctx& ctx) {
         if (!lyrics) {
             sendError(sock, req, http::status::not_found, "no lyrics provider answer");
             return true;
+        }
+        // Удачный ответ кэшируем, чтобы следующие запросы не шли в сеть.
+        const std::string plain = jsonString(*lyrics, "plain");
+        const std::string synced = jsonString(*lyrics, "synced");
+        const std::string source = jsonString(*lyrics, "source");
+        if (!plain.empty() || !synced.empty()) {
+            database.saveLyrics(*id, plain, synced, source.empty() ? "provider" : source);
         }
         sendJson(sock, req, http::status::ok,
                  makeObject({{"plain", (*lyrics).value("plain", json(nullptr))},

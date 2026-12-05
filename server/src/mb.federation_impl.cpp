@@ -11,8 +11,6 @@ module;
 module mb.federation;
 
 import std;
-import mb.core;
-import mb.net;
 
 namespace {
 
@@ -137,11 +135,12 @@ std::string Mb::nodeinfoDiscovery(const FederationConfig& cfg) {
     return document.dump();
 }
 
-std::string Mb::nodeinfoDocument(const FederationConfig& cfg, int albums, int tracks) {
+std::string Mb::nodeinfoDocument(const FederationConfig& cfg,
+                                 const std::string& software_version, int albums, int tracks) {
     json document;
     document["version"] = "2.1";
     document["software"]["name"] = "musicbox";
-    document["software"]["version"] = Mb::version;
+    document["software"]["version"] = software_version;
     document["protocols"] = json::array({"activitypub"});
     document["services"]["inbound"] = json::array();
     document["services"]["outbound"] = json::array();
@@ -319,49 +318,6 @@ Mb::SignatureCheck Mb::verifyRequest(const std::string& public_pem,
     check.valid = rc == 1;
     if (!check.valid) check.reason = "signature mismatch";
     return check;
-}
-
-namespace {
-
-struct UrlParts {
-    std::string host;
-    std::string target;
-};
-
-UrlParts splitUrl(const std::string& url) {
-    UrlParts parts;
-    const auto scheme = url.find("://");
-    std::string rest = scheme == std::string::npos ? url : url.substr(scheme + 3);
-    const auto slash = rest.find('/');
-    if (slash == std::string::npos) {
-        parts.host = rest;
-        parts.target = "/";
-    } else {
-        parts.host = rest.substr(0, slash);
-        parts.target = rest.substr(slash);
-    }
-    return parts;
-}
-
-}  // namespace
-
-bool Mb::deliverActivity(const FederationIdentity& identity, const std::string& key_id,
-                         const std::string& inbox_url, const std::string& payload,
-                         std::string* error) {
-    const auto parts = splitUrl(inbox_url);
-    try {
-        const auto signed_headers =
-            signRequest(identity, key_id, "POST", parts.target, parts.host, payload);
-        const auto response = Mb::httpPost(
-            inbox_url, payload,
-            {{"Date", signed_headers.date}, {"Digest", signed_headers.digest},
-             {"Signature", signed_headers.signature}});
-        if (response.status >= 200 && response.status < 300) return true;
-        if (error) *error = "inbox responded with status " + std::to_string(response.status);
-    } catch (const std::exception& e) {
-        if (error) *error = e.what();
-    }
-    return false;
 }
 
 bool Mb::isDateFresh(const std::string& http_date, int max_skew_seconds) {

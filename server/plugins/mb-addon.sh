@@ -28,6 +28,7 @@ public:
     std::string manifest() const override {
         return R"({
   "schema": 1,
+  "abi": 3,
   "id": "org.musicbox.${name}",
   "name": "${name}",
   "version": "0.1.0",

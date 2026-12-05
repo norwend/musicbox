@@ -11,6 +11,7 @@
 
 module;
 
+#include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -47,6 +48,88 @@ int yearFromReleased(const std::string& released) {
         return std::stoi(released.substr(0, 4));
     } catch (const std::exception&) {
         return 0;
+    }
+}
+
+// ---- SSRF-защита при фетче внешних keyId/actor (H3) ----
+
+std::string urlHost(const std::string& url) {
+    const auto scheme = url.find("://");
+    std::string rest = scheme == std::string::npos ? url : url.substr(scheme + 3);
+    const auto stop = rest.find_first_of("/:?");
+    return stop == std::string::npos ? rest : rest.substr(0, stop);
+}
+
+// true, если host — IP-литерал из непубличного диапазона (loopback/private/
+// link-local/metadata). Hostname возвращает false (резолвит DNS).
+bool isPrivateAddress(const std::string& host) {
+    boost::system::error_code ec;
+    const auto addr = boost::asio::ip::make_address(host, ec);
+    if (ec) return false;
+    if (addr.is_loopback() || addr.is_unspecified() || addr.is_multicast()) return true;
+    if (addr.is_v4()) {
+        const auto bytes = addr.to_v4().to_bytes();
+        if (bytes[0] == 169 && bytes[1] == 254) return true;  // link-local/метаданные
+        if (bytes[0] == 10) return true;
+        if (bytes[0] == 172 && (bytes[1] & 0xF0) == 16) return true;
+        if (bytes[0] == 192 && bytes[1] == 168) return true;
+        if (bytes[0] == 127) return true;
+        return false;
+    }
+    if (addr.is_v6()) {
+        const auto bytes = addr.to_v6().to_bytes();
+        if ((bytes[0] & 0xFE) == 0xFC) return true;                 // ULA fc00::/7
+        if (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0xC0) return true;  // site-local fec0::/10
+    }
+    return false;
+}
+
+// Разрешён ли федеративный фетч URL: локальный инстанс (self/peers) — да,
+// IP-литералы непубличных диапазонов — нет.
+bool federationFetchAllowed(const std::string& url, const Mb::Config& cfg) {
+    const std::string host = urlHost(url);
+    if (host.empty()) return false;
+    if (host == cfg.instance_host) return true;
+    if (!cfg.public_url.empty() && host == urlHost(cfg.public_url)) return true;
+    return !isPrivateAddress(host);
+}
+
+struct CachedActor {
+    json document;
+    std::chrono::steady_clock::time_point fetched_at;
+};
+
+// Фетчит actor-документ с guard SSRF и TTL-кэшем (5 мин).
+std::optional<json> fetchActorDocument(const std::string& actor_url, const Mb::Config& cfg,
+                                       std::string& error) {
+    if (!federationFetchAllowed(actor_url, cfg)) {
+        error = "refusing to fetch non-public actor URL";
+        return std::nullopt;
+    }
+    static std::mutex cache_mu;
+    static std::unordered_map<std::string, CachedActor> cache;
+    {
+        std::lock_guard lock(cache_mu);
+        if (const auto it = cache.find(actor_url); it != cache.end()) {
+            if (std::chrono::steady_clock::now() - it->second.fetched_at <
+                std::chrono::minutes(5)) {
+                return it->second.document;
+            }
+        }
+    }
+    const auto response = Mb::httpGet(actor_url, {{"Accept", "application/activity+json"}});
+    if (response.status != 200) {
+        error = "cannot fetch actor (status " + std::to_string(response.status) + ")";
+        return std::nullopt;
+    }
+    try {
+        json document = json::parse(response.body);
+        std::lock_guard lock(cache_mu);
+        cache[actor_url] = CachedActor{document, std::chrono::steady_clock::now()};
+        return document;
+    } catch (const std::exception& e) {
+        error = std::string("actor fetch failed: ") + e.what();
+        return std::nullopt;
     }
 }
 
@@ -96,24 +179,18 @@ void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body
         // Внешний актор: фетчим его документ и берём publicKey.publicKeyPem.
         const auto hash = key_id->find('#');
         const std::string actor_url = hash == std::string::npos ? *key_id : key_id->substr(0, hash);
-        try {
-            const auto response =
-                Mb::httpGet(actor_url, {{"Accept", "application/activity+json"}});
-            if (response.status != 200) {
-                return sendError(sock, req, http::status::unauthorized, "cannot fetch actor key");
-            }
-            const auto document = json::parse(response.body);
-            if (!document.contains("publicKey") ||
-                !document["publicKey"].contains("publicKeyPem")) {
-                return sendError(sock, req, http::status::unauthorized, "actor has no publicKey");
-            }
-            public_pem = document["publicKey"]["publicKeyPem"].get<std::string>();
-            if (document.contains("inbox") && document["inbox"].is_string()) {
-                actor_inbox = document["inbox"].get<std::string>();
-            }
-        } catch (const std::exception& e) {
-            return sendError(sock, req, http::status::unauthorized,
-                             std::string("actor fetch failed: ") + e.what());
+        std::string fetch_error;
+        const auto document = fetchActorDocument(actor_url, cfg, fetch_error);
+        if (!document) {
+            return sendError(sock, req, http::status::forbidden, fetch_error);
+        }
+        if (!document->contains("publicKey") ||
+            !(*document)["publicKey"].contains("publicKeyPem")) {
+            return sendError(sock, req, http::status::unauthorized, "actor has no publicKey");
+        }
+        public_pem = (*document)["publicKey"]["publicKeyPem"].get<std::string>();
+        if (document->contains("inbox") && (*document)["inbox"].is_string()) {
+            actor_inbox = (*document)["inbox"].get<std::string>();
         }
     }
 
@@ -309,24 +386,18 @@ bool signedApprovedFollower(const http::request<http::string_body>& req, const M
     } else {
         const auto hash = key_id->find('#');
         const std::string actor_url = hash == std::string::npos ? *key_id : key_id->substr(0, hash);
-        try {
-            const auto response =
-                Mb::httpGet(actor_url, {{"Accept", "application/activity+json"}});
-            if (response.status != 200) {
-                reason = "cannot fetch actor key";
-                return false;
-            }
-            const auto document = json::parse(response.body);
-            if (!document.contains("publicKey") ||
-                !document["publicKey"].contains("publicKeyPem")) {
-                reason = "actor has no publicKey";
-                return false;
-            }
-            public_pem = document["publicKey"]["publicKeyPem"].get<std::string>();
-        } catch (const std::exception& e) {
-            reason = std::string("actor fetch failed: ") + e.what();
+        std::string fetch_error;
+        const auto document = fetchActorDocument(actor_url, cfg, fetch_error);
+        if (!document) {
+            reason = fetch_error;
             return false;
         }
+        if (!document->contains("publicKey") ||
+            !(*document)["publicKey"].contains("publicKeyPem")) {
+            reason = "actor has no publicKey";
+            return false;
+        }
+        public_pem = (*document)["publicKey"]["publicKeyPem"].get<std::string>();
     }
 
     // GET-стрим: тело пустое, подписанные заголовки (request-target) host date digest.
@@ -457,7 +528,7 @@ bool routeFederationPublic(Ctx& ctx) {
         int tracks = 0;
         for (const auto& album : database.albums("added")) tracks += album.track_count;
         sendTypedJson(sock, req, http::status::ok, "application/json",
-                      Mb::nodeinfoDocument(federation, albums, tracks));
+                      Mb::nodeinfoDocument(federation, std::string(Mb::version), albums, tracks));
         return true;
     }
 
@@ -610,24 +681,17 @@ bool routeFederationApi(Ctx& ctx) {
         }
         const std::string remote_actor = (*body)["actor"].get<std::string>();
         std::string remote_inbox;
-        try {
-            const auto response =
-                Mb::httpGet(remote_actor, {{"Accept", "application/activity+json"}});
-            if (response.status != 200) {
-                sendError(sock, req, http::status::bad_gateway, "cannot fetch remote actor");
-                return true;
-            }
-            const auto document = json::parse(response.body);
-            if (!document.contains("inbox") || !document["inbox"].is_string()) {
-                sendError(sock, req, http::status::bad_gateway, "remote actor has no inbox");
-                return true;
-            }
-            remote_inbox = document["inbox"].get<std::string>();
-        } catch (const std::exception& e) {
-            sendError(sock, req, http::status::bad_gateway,
-                      std::string("actor fetch failed: ") + e.what());
+        std::string fetch_error;
+        const auto document = fetchActorDocument(remote_actor, cfg, fetch_error);
+        if (!document) {
+            sendError(sock, req, http::status::forbidden, fetch_error);
             return true;
         }
+        if (!document->contains("inbox") || !(*document)["inbox"].is_string()) {
+            sendError(sock, req, http::status::bad_gateway, "remote actor has no inbox");
+            return true;
+        }
+        remote_inbox = (*document)["inbox"].get<std::string>();
         const std::string actor_url = cfg.public_url + "/federation/actors/" + cfg.actor_name;
         const std::string id = cfg.public_url + "/federation/activities/follow-" +
                                std::to_string(std::chrono::system_clock::now().time_since_epoch().count());

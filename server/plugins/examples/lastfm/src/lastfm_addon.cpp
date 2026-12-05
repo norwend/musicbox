@@ -48,6 +48,7 @@ public:
     std::string manifest() const override {
         return R"({
   "schema": 1,
+  "abi": 3,
   "id": "org.musicbox.lastfm",
   "name": "last.fm",
   "version": "0.1.0",

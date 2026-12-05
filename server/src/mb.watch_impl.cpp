@@ -14,7 +14,7 @@ import mb.library;
 
 namespace {
 
-constexpr std::uint32_t watch_mask = IN_CREATE | IN_MOVED_TO | IN_CLOSE_WRITE |
+constexpr std::uint32_t WATCH_MASK = IN_CREATE | IN_MOVED_TO | IN_CLOSE_WRITE |
                                      IN_MOVED_FROM | IN_DELETE | IN_DELETE_SELF |
                                      IN_MOVE_SELF;
 
@@ -39,7 +39,7 @@ void addTree(int fd, const std::filesystem::path& dir, WatchMap& map) {
         std::lock_guard lock(map.mu);
         if (map.path_wd.contains(dir.string())) return;  // уже слушаем
     }
-    const int wd = inotify_add_watch(fd, dir.c_str(), watch_mask);
+    const int wd = inotify_add_watch(fd, dir.c_str(), WATCH_MASK);
     if (wd < 0) return;
     {
         std::lock_guard lock(map.mu);

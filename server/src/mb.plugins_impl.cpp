@@ -65,6 +65,8 @@ struct Mb::PluginHost::Impl {
         MbCtxV1 ctx{};
         bool initialized = false;
         std::string config;  // JSON-конфиг провайдера из БД ('' = не задан)
+        std::string import_params;  // JSON-параметры текущего importSubmit (для getParam)
+        std::string param_cache;    // результат последнего getParam (для c_str())
 
         ~Loaded() {
             if (handle) dlclose(handle);
@@ -114,9 +116,29 @@ struct Mb::PluginHost::Impl {
         plugin->info.name = manifest.value("name", plugin->info.id);
         plugin->info.version = manifest.value("version", "0.0.0");
         if (manifest.contains("capabilities")) {
+            if (!manifest["capabilities"].is_array()) {
+                std::cerr << "[plugins] bad manifest in " << path
+                          << ": capabilities must be an array\n";
+                dlclose(handle);
+                return;
+            }
             for (const auto& cap : manifest["capabilities"]) {
+                if (!cap.is_string()) {
+                    std::cerr << "[plugins] bad manifest in " << path
+                              << ": capability must be a string\n";
+                    dlclose(handle);
+                    return;
+                }
                 plugin->info.capabilities.push_back(cap.get<std::string>());
             }
+        }
+        // ABI-версия в манифесте (N-1 допускается): отклоняем несовместимую.
+        const int abi = manifest.value("abi", 0);
+        if (abi < mb_plugin_abi - 1 || abi > mb_plugin_abi) {
+            std::cerr << "[plugins] incompatible ABI in " << path << " (abi=" << abi
+                      << ", core=" << mb_plugin_abi << ")\n";
+            dlclose(handle);
+            return;
         }
         plugin->info.manifestJson = manifest.dump();
 
@@ -149,7 +171,22 @@ struct Mb::PluginHost::Impl {
                 return -1;
             }
         };
-        plugin->ctx.getParam = [](MbCtxV1*, const char*) -> const char* { return nullptr; };
+        // Параметры job импорта доступны аддону через getParam(key) во время
+        // вызова importSubmit: значение строкового поля или сырой JSON не-строки.
+        plugin->ctx.getParam = [](MbCtxV1* ctx, const char* key) -> const char* {
+            if (!ctx || !key) return nullptr;
+            auto* loaded = static_cast<Impl::Loaded*>(ctx->user_data);
+            if (!loaded || loaded->import_params.empty()) return nullptr;
+            try {
+                const json params = json::parse(loaded->import_params);
+                if (!params.is_object() || !params.contains(key)) return nullptr;
+                const auto& value = params[key];
+                loaded->param_cache = value.is_string() ? value.get<std::string>() : value.dump();
+                return loaded->param_cache.c_str();
+            } catch (const std::exception&) {
+                return nullptr;
+            }
+        };
 
         const auto stored = database.pluginEnabled(plugin->info.id);
         plugin->config = database.pluginConfig(plugin->info.id);
@@ -208,6 +245,8 @@ struct Mb::PluginHost::Impl {
     }
 
     // Общий вызов операции ABI: проверка enabled/наличия op + перехват ошибок.
+    // Исключения из чужого vtable не должны покидать поток (H2/C22): помечаем
+    // аддон crashed и возвращаем текстовую ошибку.
     std::expected<std::string, std::string> runOp(Loaded* p, const char* op_name,
                                                   int (*op)(MbCtxV1*, const char*, char**, char**),
                                                   const std::string& input) {
@@ -215,7 +254,20 @@ struct Mb::PluginHost::Impl {
         if (!op) return std::unexpected(std::string("provider has no ") + op_name);
         char* out = nullptr;
         char* err = nullptr;
-        const int rc = op(&p->ctx, input.c_str(), &out, &err);
+        int rc = -1;
+        try {
+            rc = op(&p->ctx, input.c_str(), &out, &err);
+        } catch (const std::exception& e) {
+            p->info.status = "crashed";
+            if (out) std::free(out);
+            if (err) std::free(err);
+            return std::unexpected(std::string("provider crashed: ") + e.what());
+        } catch (...) {
+            p->info.status = "crashed";
+            if (out) std::free(out);
+            if (err) std::free(err);
+            return std::unexpected("provider crashed: unknown error");
+        }
         if (rc != 0 || !out) {
             const std::string message =
                 err ? err : std::string("provider error (rc=") + std::to_string(rc) + ")";
@@ -328,46 +380,71 @@ bool Mb::PluginHost::setEnabled(const std::string& id, bool enabled) {
 
 std::expected<std::string, std::string> Mb::PluginHost::metadataSearch(
     const std::string& id, const std::string& query_json) {
-    std::lock_guard lock(impl_->mu);
-    Impl::Loaded* p = impl_->find(id);
-    if (!p) return std::unexpected("provider not found: " + id);
+    Impl::Loaded* p = nullptr;
+    {
+        std::lock_guard lock(impl_->mu);
+        p = impl_->find(id);
+        if (!p || !p->info.enabled) return std::unexpected("provider not found or disabled: " + id);
+    }
     return impl_->runOp(p, "metadataSearch", p->vtable->ops.metadataSearch, query_json);
 }
 
 std::expected<std::string, std::string> Mb::PluginHost::metadataFetch(
     const std::string& id, const std::string& mbids_json) {
-    std::lock_guard lock(impl_->mu);
-    Impl::Loaded* p = impl_->find(id);
-    if (!p) return std::unexpected("provider not found: " + id);
+    Impl::Loaded* p = nullptr;
+    {
+        std::lock_guard lock(impl_->mu);
+        p = impl_->find(id);
+        if (!p || !p->info.enabled) return std::unexpected("provider not found or disabled: " + id);
+    }
     return impl_->runOp(p, "metadataFetch", p->vtable->ops.metadataFetch, mbids_json);
 }
 
 std::expected<std::string, std::string> Mb::PluginHost::recommend(
     const std::string& id, const std::string& query_json) {
-    std::lock_guard lock(impl_->mu);
-    Impl::Loaded* p = impl_->find(id);
-    if (!p) return std::unexpected("provider not found: " + id);
+    Impl::Loaded* p = nullptr;
+    {
+        std::lock_guard lock(impl_->mu);
+        p = impl_->find(id);
+        if (!p || !p->info.enabled) return std::unexpected("provider not found or disabled: " + id);
+    }
     return impl_->runOp(p, "recommend", p->vtable->ops.recommend, query_json);
 }
 
 bool Mb::PluginHost::scrobble(const std::string& id, const std::string& event_json,
                               std::string& error) {
-    std::lock_guard lock(impl_->mu);
-    Impl::Loaded* p = impl_->find(id);
-    if (!p) {
-        error = "provider not found: " + id;
-        return false;
-    }
-    if (!p->info.enabled) {
-        error = "provider disabled: " + id;
-        return false;
-    }
-    if (!p->vtable->ops.scrobble) {
-        error = "provider has no scrobble";
-        return false;
+    Impl::Loaded* p = nullptr;
+    {
+        std::lock_guard lock(impl_->mu);
+        p = impl_->find(id);
+        if (!p) {
+            error = "provider not found: " + id;
+            return false;
+        }
+        if (!p->info.enabled) {
+            error = "provider disabled: " + id;
+            return false;
+        }
+        if (!p->vtable->ops.scrobble) {
+            error = "provider has no scrobble";
+            return false;
+        }
     }
     char* err = nullptr;
-    const int rc = p->vtable->ops.scrobble(&p->ctx, event_json.c_str(), &err);
+    int rc = -1;
+    try {
+        rc = p->vtable->ops.scrobble(&p->ctx, event_json.c_str(), &err);
+    } catch (const std::exception& e) {
+        p->info.status = "crashed";
+        error = std::string("provider crashed: ") + e.what();
+        if (err) std::free(err);
+        return false;
+    } catch (...) {
+        p->info.status = "crashed";
+        error = "provider crashed: unknown error";
+        if (err) std::free(err);
+        return false;
+    }
     if (rc != 0) {
         error = err ? err : "provider error (rc=" + std::to_string(rc) + ")";
         if (err) std::free(err);
@@ -378,11 +455,41 @@ bool Mb::PluginHost::scrobble(const std::string& id, const std::string& event_js
 }
 
 void Mb::PluginHost::notifyAll(const std::string& event_json) {
-    std::lock_guard lock(impl_->mu);
-    for (auto& plugin : impl_->plugins) {
-        if (!plugin->info.enabled || !plugin->vtable->ops.notify) continue;
+    // Снимок bridge-аддонов под mu; вызовы notify выполняются без глобальной
+    // блокировки (bridge может делать сетевой I/O). Уведомления получают только
+    // capability bridge.* — bot.telegram и прочие не-bridge аддоны не получают.
+    std::vector<Impl::Loaded*> bridges;
+    {
+        std::lock_guard lock(impl_->mu);
+        for (auto& plugin : impl_->plugins) {
+            if (!plugin->info.enabled || !plugin->vtable->ops.notify) continue;
+            bool is_bridge = false;
+            for (const auto& cap : plugin->info.capabilities) {
+                if (cap.starts_with("bridge.")) {
+                    is_bridge = true;
+                    break;
+                }
+            }
+            if (is_bridge) bridges.push_back(plugin.get());
+        }
+    }
+    for (auto* plugin : bridges) {
         char* err = nullptr;
-        const int rc = plugin->vtable->ops.notify(&plugin->ctx, event_json.c_str(), &err);
+        int rc = -1;
+        try {
+            rc = plugin->vtable->ops.notify(&plugin->ctx, event_json.c_str(), &err);
+        } catch (const std::exception& e) {
+            std::cerr << "[bridge] " << plugin->info.id
+                      << " crashed: " << e.what() << '\n';
+            plugin->info.status = "crashed";
+            if (err) std::free(err);
+            continue;
+        } catch (...) {
+            std::cerr << "[bridge] " << plugin->info.id << " crashed: unknown\n";
+            plugin->info.status = "crashed";
+            if (err) std::free(err);
+            continue;
+        }
         if (rc != 0) {
             std::cerr << "[bridge] " << plugin->info.id
                       << " failed: " << (err ? err : "unknown") << '\n';
@@ -395,15 +502,31 @@ void Mb::PluginHost::notifyAll(const std::string& event_json) {
 
 std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
     const std::string& id, const std::string& params_json, const std::string& staging_dir) {
-    std::lock_guard lock(impl_->mu);
-    Impl::Loaded* p = impl_->find(id);
-    if (!p) return std::unexpected("provider not found: " + id);
-    if (!p->info.enabled) return std::unexpected("provider disabled: " + id);
-    if (!p->vtable->ops.importSubmit) return std::unexpected("provider has no importSubmit");
+    Impl::Loaded* p = nullptr;
+    {
+        std::lock_guard lock(impl_->mu);
+        p = impl_->find(id);
+        if (!p || !p->info.enabled) return std::unexpected("provider not found or disabled: " + id);
+        if (!p->vtable->ops.importSubmit) return std::unexpected("provider has no importSubmit");
+        p->import_params = params_json;  // доступно аддону через getParam()
+    }
     char* out = nullptr;
     char* err = nullptr;
-    const int rc =
-        p->vtable->ops.importSubmit(&p->ctx, params_json.c_str(), staging_dir.c_str(), &out, &err);
+    int rc = -1;
+    try {
+        rc = p->vtable->ops.importSubmit(&p->ctx, params_json.c_str(), staging_dir.c_str(), &out,
+                                         &err);
+    } catch (const std::exception& e) {
+        p->info.status = "crashed";
+        if (out) std::free(out);
+        if (err) std::free(err);
+        return std::unexpected(std::string("provider crashed: ") + e.what());
+    } catch (...) {
+        p->info.status = "crashed";
+        if (out) std::free(out);
+        if (err) std::free(err);
+        return std::unexpected("provider crashed: unknown error");
+    }
     if (rc != 0 || !out) {
         const std::string message =
             err ? err : std::string("provider error (rc=") + std::to_string(rc) + ")";

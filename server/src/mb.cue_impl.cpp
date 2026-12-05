@@ -43,10 +43,10 @@ std::optional<double> timecode(const std::string& value) {
 //         13 reserved, 1 число index points;
 //   index point: 8 offset, 1 number, 3 reserved.
 // TITLE/PERFORMER в блоке отсутствуют — только ISRC и номера.
-constexpr std::size_t kFlacCuesheetFixed = 128 + 8 + 1 + 258 + 1;  // 396
-constexpr std::size_t kFlacTrackFixed = 8 + 1 + 12 + 1 + 13 + 1;    // 36
-constexpr std::size_t kFlacIndexPointFixed = 8 + 1 + 3;             // 12
-constexpr std::uint8_t kFlacLeadOutTrack = 170;                     // 0xAA
+constexpr std::size_t FLAC_CUESHEET_FIXED = 128 + 8 + 1 + 258 + 1;  // 396
+constexpr std::size_t FLAC_TRACK_FIXED = 8 + 1 + 12 + 1 + 13 + 1;    // 36
+constexpr std::size_t FLAC_INDEX_POINT_FIXED = 8 + 1 + 3;             // 12
+constexpr std::uint8_t FLAC_LEAD_OUT_TRACK = 170;                     // 0xAA
 
 std::uint64_t readBigEndian(const std::uint8_t* data, std::size_t bytes) {
     std::uint64_t value = 0;
@@ -121,7 +121,7 @@ std::optional<CueSheet> Mb::parseCue(const std::string& text) {
 
 std::optional<CueSheet> Mb::parseFlacCuesheet(const std::uint8_t* data, std::size_t size,
                                              int sample_rate, const std::string& file_name) {
-    if (data == nullptr || sample_rate <= 0 || size < kFlacCuesheetFixed) return std::nullopt;
+    if (data == nullptr || sample_rate <= 0 || size < FLAC_CUESHEET_FIXED) return std::nullopt;
 
     std::size_t pos = 0;
     pos += 128;  // media catalog number — не используется
@@ -135,7 +135,7 @@ std::optional<CueSheet> Mb::parseFlacCuesheet(const std::uint8_t* data, std::siz
     const double rate = static_cast<double>(sample_rate);
     CueSheet sheet;
     for (std::uint8_t i = 0; i < track_count; ++i) {
-        if (pos + kFlacTrackFixed > size) return std::nullopt;
+        if (pos + FLAC_TRACK_FIXED > size) return std::nullopt;
         const std::uint64_t offset = readBigEndian(data + pos, 8);
         pos += 8;
         const std::uint8_t number = data[pos];
@@ -148,10 +148,10 @@ std::optional<CueSheet> Mb::parseFlacCuesheet(const std::uint8_t* data, std::siz
 
         // Индексные точки для разбиения не нужны, но должны уместиться в блок.
         const std::size_t index_bytes =
-            static_cast<std::size_t>(index_count) * kFlacIndexPointFixed;
+            static_cast<std::size_t>(index_count) * FLAC_INDEX_POINT_FIXED;
         if (pos + index_bytes > size) return std::nullopt;
         pos += index_bytes;
-        if (number == kFlacLeadOutTrack) continue;  // lead-out — не музыкальный трек
+        if (number == FLAC_LEAD_OUT_TRACK) continue;  // lead-out — не музыкальный трек
 
         CueTrack track;
         track.number = number;
@@ -212,7 +212,7 @@ std::optional<CueSheet> Mb::readEmbeddedCuesheet(const std::filesystem::path& fl
                              (static_cast<int>(block[12]) >> 4);
             if (rate > 0) sample_rate = rate;
         } else if (type == 5) {  // CUESHEET
-            if (length < kFlacCuesheetFixed) return std::nullopt;
+            if (length < FLAC_CUESHEET_FIXED) return std::nullopt;
             std::vector<std::uint8_t> block(length);
             if (!in.read(reinterpret_cast<char*>(block.data()),
                          static_cast<std::streamsize>(length))) {

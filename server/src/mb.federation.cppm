@@ -54,11 +54,6 @@ SignatureCheck verifyRequest(const std::string& public_pem, const std::string& s
                              const std::string& target, const std::string& host,
                              const std::string& date, const std::string& body);
 
-// Доставка подписанной активности в inbox (POST); true при 2xx.
-bool deliverActivity(const FederationIdentity& identity, const std::string& key_id,
-                     const std::string& inbox_url, const std::string& payload,
-                     std::string* error = nullptr);
-
 // Свежесть HTTP-date (окно ±max_skew_seconds) — защита от replay.
 bool isDateFresh(const std::string& http_date, int max_skew_seconds = 60);
 
@@ -66,6 +61,9 @@ bool isDateFresh(const std::string& http_date, int max_skew_seconds = 60);
 std::string webfinger(const FederationConfig& cfg, const std::string& resource);
 std::string actorDocument(const FederationConfig& cfg);
 std::string nodeinfoDiscovery(const FederationConfig& cfg);
-std::string nodeinfoDocument(const FederationConfig& cfg, int albums, int tracks);
+// software_version передаётся вызывающим (mb.delivery/http-слой), чтобы mb.federation
+// не зависел от mb.core.
+std::string nodeinfoDocument(const FederationConfig& cfg, const std::string& software_version,
+                             int albums, int tracks);
 
 }  // namespace Mb

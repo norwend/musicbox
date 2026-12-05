@@ -15,6 +15,8 @@
 
 #include <atomic>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -159,10 +161,10 @@ void testApiTracks() {
 void testApiPlaylists() {
     MBCore::FakeHttpClient fake({
         {"http://x/api/v1/playlists",
-         jsonResponse(R"({"items":[
+         jsonResponse(R"([
             {"id":1,"name":"Favourites","description":"best of","visibility":"private","track_count":2,"cover_url":null,"shared":false},
             {"id":2,"name":"Party","description":"","visibility":"public","track_count":0,"cover_url":null,"shared":true}
-         ]})")},
+         ])")},
     });
     MBCore::ApiClient api(fake, "http://x", "tok");
     auto playlists = api.playlists();
@@ -525,7 +527,7 @@ void testCapiMvp() {
             return {200, R"({"items":[{"id":1,"album_id":1,"title":"Alpha","artist":"Test Artist","album":"Test Album","track_no":1,"duration":100,"format":"flac","playable_formats":["original"],"cover_url":null}]})"};
         }
         if (request.starts_with("GET /api/v1/playlists")) {
-            return {200, R"({"items":[{"id":1,"name":"Favourites","description":"","visibility":"private","track_count":2,"cover_url":null,"shared":false}]})"};
+            return {200, R"([{"id":1,"name":"Favourites","description":"","visibility":"private","track_count":2,"cover_url":null,"shared":false}])"};
         }
         if (request.starts_with("GET /api/v1/providers")) {
             return {200, R"({"items":[{"id":"org.x","name":"X","version":"1.0","status":"ready","enabled":true,"capabilities":["a"]}]})"};
@@ -704,6 +706,120 @@ void testCapiMvp() {
     mbcoreClientDestroy(client);
 }
 
+// U2/U3/U4/U7: кэш избранного + optimistic toggle, seed-рекомендации, обложка
+// с дисковым кэшем, scrobble — через C-API на MiniServer.
+void testCapiFavoritesAndExtras() {
+    bool track1_fav = true;
+    bool fail_toggle = false;
+    MiniServer server([&](const std::string& request) -> std::pair<int, std::string> {
+        if (request.find("Bearer good-token") == std::string::npos) {
+            return {401, R"({"error":"bad token"})"};
+        }
+        if (request.starts_with("GET /api/v1/favorites")) {
+            const std::string tracks = track1_fav
+                ? R"([{"id":1,"album_id":1,"title":"Alpha","artist":"A","album":"Alb","track_no":1,"duration":100,"format":"flac","playable_formats":["original"],"cover_url":null}])"
+                : R"([])";
+            return {200, R"({"tracks":)" + tracks + R"(,"albums":[],"playlists":[]})"};
+        }
+        if (request.starts_with("POST /api/v1/tracks/1/favorite")) {
+            if (fail_toggle) return {500, R"({"error":"boom"})"};
+            track1_fav = true;
+            return {204, ""};
+        }
+        if (request.starts_with("DELETE /api/v1/tracks/1/favorite")) {
+            track1_fav = false;
+            return {204, ""};
+        }
+        if (request.starts_with("GET /api/v1/library/tracks")) {
+            return {200, R"({"items":[{"id":1,"album_id":1,"title":"Alpha","artist":"A","album":"Alb","track_no":1,"duration":100,"format":"flac","playable_formats":["original"],"cover_url":null}]})"};
+        }
+        if (request.starts_with("GET /api/v1/recommendations")) {
+            return {200, R"({"items":[{"source":"lastfm","track":"Similar One","artist":"A","reason":"similar","actions":[]}]})"};
+        }
+        if (request.starts_with("GET /api/v1/artwork/5")) {
+            return {200, std::string("\xff\xd8\xffstub-jpeg", 12)};
+        }
+        if (request.starts_with("POST /api/v1/tracks/1/scrobble")) {
+            return {202, R"({"scrobbled":true,"providers":["lastfm"],"errors":[]})"};
+        }
+        return {200, R"({"status":"updated"})"};
+    });
+
+    const std::string base = "http://127.0.0.1:" + std::to_string(server.port()) + "/";
+    MbcoreClient* client = mbcoreClientCreate(base.c_str(), "good-token");
+    CHECK(client != nullptr);
+    char* err = nullptr;
+
+    // U2: кэш избранного.
+    char* favs = mbcoreFavoritesCached(client, &err);
+    CHECK(favs != nullptr);
+    CHECK(err == nullptr);
+    if (favs) {
+        CHECK(std::string(favs).find("Alpha") != std::string::npos);
+        mbFree(favs);
+    }
+
+    int is_fav = -1;
+    CHECK(mbcoreIsFavorite(client, "track", "1", &is_fav, &err) == MBCORE_OK);
+    CHECK(is_fav == 1);
+
+    // Toggle off → сервер подтверждает, кэш resync.
+    char* off = mbcoreFavoriteToggle(client, "track", "1", 0, &err);
+    CHECK(off != nullptr);
+    CHECK(err == nullptr);
+    if (off) mbFree(off);
+    CHECK(mbcoreIsFavorite(client, "track", "1", &is_fav, &err) == MBCORE_OK);
+    CHECK(is_fav == 0);
+
+    // Toggle on при ошибке сервера → откат кэша.
+    fail_toggle = true;
+    char* failed = mbcoreFavoriteToggle(client, "track", "1", 1, &err);
+    CHECK(failed == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(mbcoreIsFavorite(client, "track", "1", &is_fav, &err) == MBCORE_OK);
+    CHECK(is_fav == 0);
+
+    // U3: seed-рекомендации по библиотеке.
+    char* recs = mbcoreRecommendationsForLibrary(client, 3, &err);
+    CHECK(recs != nullptr);
+    CHECK(err == nullptr);
+    if (recs) {
+        CHECK(std::string(recs).find("Similar One") != std::string::npos);
+        mbFree(recs);
+    }
+
+    // U4: обложка с дисковым кэшем.
+    const auto art_dir = std::filesystem::temp_directory_path() / "mbcore-art-test";
+    std::error_code rm_ec;
+    std::filesystem::remove_all(art_dir, rm_ec);
+    char* art = mbcoreArtworkFetch(client, "5", art_dir.c_str(), &err);
+    CHECK(art != nullptr);
+    CHECK(err == nullptr);
+    if (art) {
+        CHECK(std::string(art).find("\"cached\":false") != std::string::npos);
+        mbFree(art);
+    }
+    char* art2 = mbcoreArtworkFetch(client, "5", art_dir.c_str(), &err);
+    CHECK(art2 != nullptr);
+    if (art2) {
+        CHECK(std::string(art2).find("\"cached\":true") != std::string::npos);
+        mbFree(art2);
+    }
+    std::filesystem::remove_all(art_dir, rm_ec);
+
+    // U7: scrobble.
+    char* scrobble = mbcoreScrobble(client, 1, "complete", 4.0, 4.0, &err);
+    CHECK(scrobble != nullptr);
+    CHECK(err == nullptr);
+    if (scrobble) {
+        CHECK(std::string(scrobble).find("\"scrobbled\":true") != std::string::npos);
+        mbFree(scrobble);
+    }
+
+    mbcoreClientDestroy(client);
+}
+
 }  // namespace
 
 int main() {
@@ -719,6 +835,7 @@ int main() {
     testApiUpload();
     testApiJob();
     testCapiMvp();
+    testCapiFavoritesAndExtras();
 
     if (g_failures == 0) {
         std::cout << "mbcore-mvp-tests: all checks passed\n";

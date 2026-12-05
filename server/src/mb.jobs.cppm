@@ -87,6 +87,14 @@ public:
         (void)update(id, [&](Job& job) { job.log.push_back(std::move(line)); });
     }
 
+    // Прогресс длинной задачи (0..100). Публикует job-событие, чтобы клиент
+    // по WebSocket видел движение без опроса GET /jobs/{id}.
+    void updateProgress(const std::string& id, int progress) {
+        const int clamped = std::clamp(progress, 0, 100);
+        const auto updated = update(id, [&](Job& job) { job.progress = clamped; });
+        if (updated) EventBus::instance().publish("job", jobEvent(*updated));
+    }
+
     void finish(const std::string& id, std::string result_json) {
         const auto updated = update(id, [&](Job& job) {
             job.status = "done";

@@ -34,7 +34,7 @@ upload/watch ─┘         mb.http/API: REST + stream(Range) + WS             �
 MB/AcoustID/CAA/LRCLIB  аддоны metadata.* (ядро — только конвейер)                          │    избранное/плейлисты, fed-клиент, скробблинг
 last.fm · bridge-аддоны mb.authz (RBAC, квоты, GC)                         └ мост C API/ObjC++; аудио-движки нативные
 (Telegram-уведомл.,     mb.media: ffmpeg (cue, ALAC/AAC, обложки)          (AVPlayer → CustomEngine) за SPI из mbcore
- XMPP XEP-0118)         mb.fed: ActivityPub (inbox/outbox) ────────────► серверы друзей / федиверс / Funkwhale
+ XMPP XEP-0118)         mb.federation: ActivityPub (inbox/outbox) ────────────► серверы друзей / федиверс / Funkwhale
 ```
 
 ## 3. Модули сервера (именованные модули C++23)
@@ -46,13 +46,14 @@ last.fm · bridge-аддоны mb.authz (RBAC, квоты, GC)                  
 | `mb.library` | сканирование, теги, cue-разделение, дедуп, индекс, плейлисты | TagLib, ffprobe, [library.md](library.md) |
 | `mb.http` | HTTP-сервер/клиент (Beast+Asio), роутер, middleware (auth/логи/rate-limit), WebSocket | Boost, OpenSSL |
 | `mb.media` | оркестрация ffmpeg: транскод ALAC/AAC, cue, обложки, LRU-кэш производных | ffmpeg (сабпроцесс) |
-| `mb.federation` / аддоны `metadata.*` | WebFinger/Actor/Signatures/inbox/outbox; поиск метаданных, обложки и тексты — через провайдеров | [federation.md](federation.md), [addons.md](addons.md) |
+| `mb.federation` | WebFinger/Actor/NodeInfo, HTTP Signatures, inbox/outbox (подписи/верификация) | [federation.md](federation.md) |
+| аддоны `metadata.*` | поиск метаданных, обложки и тексты — через провайдеров (ядро — только конвейер) | [addons.md](addons.md) |
 | `mb.plugins` + staging | конвейер импорта: аддон пишет в staging → `mb.library` сканирует | [ingestion.md](ingestion.md) |
 | `mb.authz` | principals, роли, действия, квоты, политики хранения, GC | [federation.md §8](federation.md) |
-| `mb.fed` | ActivityPub: акторы, WebFinger, NodeInfo, HTTP Signatures, inbox/outbox, доставка | [federation.md](federation.md) |
+| `mb.delivery` | персистентная очередь доставки ActivityPub (sign + HTTP POST через `mb.net`) | [federation.md](federation.md) |
 | `mb.events` | шина событий: library.updated, track.enriched, providers.changed, now_playing, friend_activity, import_complete, hub_updated | — |
 
-**Граница `mb.fed`:** модуль проектируется как библиотека — публичный API (`mb.fed.*`), ноль
+**Граница `mb.federation`:** модуль проектируется как библиотека — публичный API (`mb.federation.*`), ноль
 зависимостей от внутренностей ядра (только события из `mb.events` и контракты). В фазе 7
 выделяется в отдельный проект без переписывания ([ADR-0006](decisions/0006-federation.md)).
 
@@ -72,12 +73,12 @@ TagLib-теги → хэш/дедуп → запись в SQLite → задач�
 ```
 mbcore: очередь → GET /tracks/{id}/stream?fmt= → AVPlayer (Range-запросы) →
    либо original (MP3/AAC/ALAC), либо транскод: ffmpeg → data/cache/ (LRU) → 206-ответы
-события: POST /tracks/{id}/scrobble → mb.events → (last.fm-аддон, bridge-аддоны, mb.fed Listen)
+события: POST /tracks/{id}/scrobble → mb.events → (last.fm-аддон, bridge-аддоны, mb.federation Listen)
 ```
 
 ### 4.3 Федерация (подробно — [federation.md](federation.md))
 ```
-локальное событие (Listen/Like/Create) → mb.fed: активность в outbox → подпись HTTP Signatures →
+локальное событие (Listen/Like/Create) → mb.federation: активность в outbox → подпись HTTP Signatures →
 POST в inbox'ы подписчиков → их обработка → их WS → экран «Друзья»
 входящее → проверка подписи → payload в БД → роутер активностей → эффект (запись/событие)
 ```
@@ -89,13 +90,16 @@ POST в inbox'ы подписчиков → их обработка → их WS 
 | музыка (любое место диска) | оригиналы: FLAC/MP3/WAV/AIFF/OGG/Opus/AAC/ALAC | **индексация на месте, файлы не перемещаются** |
 | `data/art/` | обложки (`<release-mbid>.jpg` + локальные) | бессрочно |
 | `data/split/` | результаты cue-разделения | hardlink/copy по политике ([library.md](library.md)) |
-| `data/cache/` | транскод-кэш (ALAC/AAC) | LRU, квота 20 ГБ по умолчанию |
+| `data/cache/transcode/` | транскод-кэш (ALAC/AAC), атомарный tmp+rename | LRU, квота 2 ГБ по умолчанию |
+| `data/preview/` | 10-сек превью (m4a/mp3) | LRU/квота `mb.media` (см. ниже) |
 | `data/staging/` | загрузки до валидации | очищается после импорта |
-| `data/musicbox.db` | SQLite (WAL), FTS5 | бэкап файлом |
+| `data/musicbox.db` | SQLite (WAL) | бэкап файлом |
 
-Таблицы: `artists`, `artist_credits`, `releases`, `tracks`, `track_artists`, `artwork`,
-`playlists`, `playlist_items`, `plays`, `jobs`, `tokens`, `users`, `plugins`, `plugin_config`,
-`principals`, `quotas`, `federation_*` (акторы, подписки, активности, доставки).
+Таблицы (фактическая схема фазы 1): `artists`, `albums` (не `releases`), `tracks`,
+`track_lyrics`, `playlists`, `playlist_items`, `plays`, `favorites`, `jobs`, `plugins`
+(колонка `config_json`), `settings`, `quotas`, `activities`, `deliveries`, `followers`,
+`blocked_domains`. Отложено (по плану): `users`, `tokens`, `principals`, `artist_credits`,
+`track_artists`, отдельная `plugin_config`, `artwork`, FTS5.
 
 ## 6. HTTP и безопасность
 

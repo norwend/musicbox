@@ -10,6 +10,7 @@ export module mb.library;
 export import std;
 import mb.db;
 import mb.cue;
+import mb.proc;
 
 export namespace Mb {
 
@@ -34,11 +35,11 @@ ScanStats scan(Db& database, const std::vector<std::filesystem::path>& roots,
 namespace {
 
 bool hasAudioExtension(const std::filesystem::path& p) {
-    static constexpr std::array<std::string_view, 9> k_extensions = {
+    static constexpr std::array<std::string_view, 9> AUDIO_EXTENSIONS = {
         ".flac", ".mp3", ".wav", ".aiff", ".aif", ".ogg", ".opus", ".m4a", ".aac"};
     std::string ext = p.extension().string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    for (auto e : k_extensions) if (ext == e) return true;
+    for (auto e : AUDIO_EXTENSIONS) if (ext == e) return true;
     return false;
 }
 
@@ -74,16 +75,6 @@ std::string fnv1aHex(const std::string& value) {
     std::ostringstream hex;
     hex << std::hex << hash;
     return hex.str();
-}
-
-std::string shellQuote(const std::string& value) {
-    std::string out = "\"";
-    for (const char c : value) {
-        if (c == '"' || c == '\\') out.push_back('\\');
-        out.push_back(c);
-    }
-    out.push_back('"');
-    return out;
 }
 
 void indexFile(Mb::Db& database, const std::filesystem::path& path, Mb::ScanStats& stats,
@@ -239,17 +230,20 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
                 const auto out_path = split_dir /
                                       (prefix + "-" + num.str() + "-" + safePart(title) + ".flac");
                 if (!std::filesystem::exists(out_path, ec)) {
-                    std::ostringstream cmd;
-                    cmd << "ffmpeg -hide_banner -loglevel error -y -i "
-                        << shellQuote(audio.string()) << " -ss " << track.start;
-                    if (track.duration > 0) cmd << " -t " << track.duration;
-                    cmd << " -map 0:a:0 -map_metadata -1 -c:a flac"
-                        << " -metadata title=" << shellQuote(title)
-                        << " -metadata artist=" << shellQuote(artist)
-                        << " -metadata album=" << shellQuote(album)
-                        << " -metadata track=" << track.number << " "
-                        << shellQuote(out_path.string());
-                    if (std::system(cmd.str().c_str()) != 0) {
+                    std::vector<std::string> argv{"ffmpeg", "-hide_banner", "-loglevel",
+                                                  "error", "-y", "-i", audio.string(),
+                                                  "-ss", std::to_string(track.start)};
+                    if (track.duration > 0) {
+                        argv.push_back("-t");
+                        argv.push_back(std::to_string(track.duration));
+                    }
+                    argv.insert(argv.end(),
+                                {"-map", "0:a:0", "-map_metadata", "-1", "-c:a", "flac",
+                                 "-metadata", "title=" + title, "-metadata",
+                                 "artist=" + artist, "-metadata", "album=" + album,
+                                 "-metadata", "track=" + std::to_string(track.number),
+                                 out_path.string()});
+                    if (Mb::runProcess(argv) != 0) {
                         ++stats.warnings;
                         std::cerr << "[warn] cue split failed: " << entry.cue_path.string()
                                   << " track " << track.number << '\n';

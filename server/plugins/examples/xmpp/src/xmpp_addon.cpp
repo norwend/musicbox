@@ -365,6 +365,7 @@ public:
     std::string manifest() const override {
         return R"({
   "schema": 1,
+  "abi": 3,
   "id": "org.musicbox.bridge.xmpp",
   "name": "XMPP bridge",
   "version": "0.2.0",

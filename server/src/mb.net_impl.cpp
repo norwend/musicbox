@@ -84,9 +84,11 @@ InternalResult doRequest(Stream& stream, http::verb method, const std::string& h
     if (ec) throw std::runtime_error("http write failed: " + ec.message());
 
     beast::flat_buffer buffer;
-    http::response<http::string_body> res;
-    http::read(stream, buffer, res, ec);
+    http::response_parser<http::string_body> parser;
+    parser.body_limit(5 * 1024 * 1024);  // 5 МБ: защита от ответа без разумного Content-Length
+    http::read(stream, buffer, parser, ec);
     if (ec) throw std::runtime_error("http read failed: " + ec.message());
+    http::response<http::string_body> res = parser.release();
 
     InternalResult result;
     result.status = static_cast<int>(res.result_int());

@@ -5,6 +5,8 @@ export import std;
 
 export namespace Mb {
 
+// Экспортируемый API-идентификатор (NodeInfo software.version): исключение из
+// правила UPPER_SNAKE (architecture.md §9), чтобы не менять публичный контракт.
 inline constexpr std::string_view version = "0.1.0";
 
 struct Config {

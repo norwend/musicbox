@@ -30,10 +30,10 @@ struct OfflineTrack {
 
 class OfflineManager {
 public:
-    static constexpr std::int64_t kDefaultQuotaBytes = 2LL * 1024 * 1024 * 1024;  // 2 GiB
+    static constexpr std::int64_t DEFAULT_QUOTA_BYTES = 2LL * 1024 * 1024 * 1024;  // 2 GiB
 
     OfflineManager(std::shared_ptr<HttpClient> http, std::filesystem::path dir,
-                   std::int64_t quota_bytes = kDefaultQuotaBytes);
+                   std::int64_t quota_bytes = DEFAULT_QUOTA_BYTES);
 
     // Читает dir/manifest.json; пустая/отсутствующая директория — пустой список.
     [[nodiscard]] std::expected<std::vector<OfflineTrack>, ApiError> list() const;

@@ -117,6 +117,18 @@ public:
     std::expected<std::vector<RecommendationCard>, ApiError> recommendations(
         std::int64_t track_id, int limit = 5);
 
+    // Рекомендации по библиотеке: seed выбирает mbcore (первый трек библиотеки),
+    // чтобы Swift не хранил выбор seed (U3).
+    std::expected<std::vector<RecommendationCard>, ApiError> recommendationsForLibrary(int limit = 5);
+
+    // Скробблинг события воспроизведения: POST /tracks/{id}/scrobble (U7).
+    // Возвращает JSON-ответ сервера ({"scrobbled", "providers", "errors"}).
+    std::expected<std::string, ApiError> scrobble(std::int64_t track_id, const std::string& event,
+                                                  double position, double duration);
+
+    // Сырое тело GET (Accept: */*) — для обложек и бинарных медиа.
+    std::expected<std::string, ApiError> getBytes(std::string_view path);
+
     [[nodiscard]] std::string streamUrl(std::int64_t track_id) const;
     [[nodiscard]] const std::string& baseUrl() const { return base_url_; }
 

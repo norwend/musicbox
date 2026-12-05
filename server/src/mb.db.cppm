@@ -44,6 +44,24 @@ struct JobRow {
     std::string error;
 };
 
+// Текст песни из кэша track_lyrics ('' = провайдер не дал этого варианта).
+struct LyricsRow {
+    std::string plain;
+    std::string synced;
+    std::string source;
+    std::string fetched;
+};
+
+// Результат применения внешних метаданных: какие поля реально изменились.
+struct TagUpdate {
+    bool title = false;   // название трека (tracks.title)
+    bool artist = false;  // исполнитель (tracks.artist_id / albums.artist_id)
+    bool album = false;   // название альбома (albums.title)
+    bool year = false;    // год альбома (albums.year)
+    bool genre = false;   // жанр альбома (albums.genre)
+    [[nodiscard]] bool any() const { return title || artist || album || year || genre; }
+};
+
 class Db {
 public:
     explicit Db(const std::filesystem::path& file)
@@ -78,6 +96,15 @@ public:
             );
             CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album_id);
             CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
+            -- Кэш текстов песен: заполняется авто-обогащением (apply:"lyrics"),
+            -- GET /tracks/{id}/lyrics сначала читает его, затем идёт к провайдеру.
+            CREATE TABLE IF NOT EXISTS track_lyrics (
+                track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                plain TEXT NOT NULL DEFAULT '',
+                synced TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT '',
+                fetched TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             CREATE TABLE IF NOT EXISTS activities (
                 id TEXT PRIMARY KEY,
                 type TEXT NOT NULL,
@@ -249,9 +276,13 @@ public:
         return rows;
     }
 
-    // Удаляет строку трека; playlist_items подчищаются каскадом (foreign_keys ON).
+    // Удаляет строку трека; playlist_items подчищаются каскадом (foreign_keys ON),
+    // а запись избранного — явно (favorites не имеет FK на tracks).
     void deleteTrack(std::int64_t id) {
         std::lock_guard lock(mu_);
+        Stmt fav(db_, "DELETE FROM favorites WHERE kind = 'track' AND item_id = ?;");
+        fav.bindInt64(1, id);
+        fav.exec();
         Stmt s(db_, "DELETE FROM tracks WHERE id = ?;");
         s.bindInt64(1, id);
         s.exec();
@@ -305,6 +336,38 @@ public:
                     "FROM tracks t JOIN albums a ON a.id = t.album_id "
                     "JOIN artists ar ON ar.id = t.artist_id "
                     "ORDER BY t.album_id, t.track_no LIMIT ?;");
+        s.bindInt64(1, limit);
+        std::vector<TrackRow> rows;
+        while (s.step()) rows.push_back(readTrack(s));
+        return rows;
+    }
+
+    // /library/tracks?filter=: recent|favorites|needs_enrich|missing.
+    std::vector<TrackRow> tracksFiltered(const std::string& filter, int limit) {
+        std::lock_guard lock(mu_);
+        const char* columns =
+            "SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
+            "t.duration, t.format, t.path, t.provenance, t.size_bytes, t.external_id "
+            "FROM tracks t JOIN albums a ON a.id = t.album_id "
+            "JOIN artists ar ON ar.id = t.artist_id ";
+        std::string sql;
+        if (filter == "favorites") {
+            sql = std::string(columns) +
+                  "JOIN favorites f ON f.kind = 'track' AND f.item_id = t.id "
+                  "ORDER BY f.created DESC LIMIT ?;";
+        } else if (filter == "recent") {
+            sql = std::string(columns) +
+                  "JOIN (SELECT track_id, MAX(played_at) AS mp FROM plays GROUP BY track_id) p "
+                  "ON p.track_id = t.id ORDER BY p.mp DESC LIMIT ?;";
+        } else if (filter == "needs_enrich") {
+            sql = std::string(columns) +
+                  "WHERE ar.name IN ('', 'Unknown Artist') OR a.title IN ('', 'Unknown Album') "
+                  "ORDER BY t.id LIMIT ?;";
+        } else {
+            // missing и неизвестные фильтры — честный пустой ответ в MVP.
+            return {};
+        }
+        Stmt s(db_, sql.c_str());
         s.bindInt64(1, limit);
         std::vector<TrackRow> rows;
         while (s.step()) rows.push_back(readTrack(s));
@@ -415,6 +478,164 @@ public:
             s.bindInt64(3, track_id);
             s.exec();
         }
+    }
+
+    // ---- авто-теги: применение метаданных из аддонов к БД ----
+
+    // Кандидаты для POST /api/v1/library/enrich.
+    // scope="missing" — треки с пустым или служебным artist/album (скан без
+    // тегов пишет "Unknown Artist"/"Unknown Album", их считаем отсутствующими);
+    // scope="all" — все треки. Порядок стабильный (id), limit — максимум строк.
+    std::vector<TrackRow> tracksForEnrich(const std::string& scope, int limit) {
+        std::lock_guard lock(mu_);
+        const std::string where =
+            scope == "all" ? std::string{}
+                           : std::string("WHERE ar.name IN ('', 'Unknown Artist') "
+                                         "OR a.title IN ('', 'Unknown Album') ");
+        const std::string sql =
+            "SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, t.duration, "
+            "t.format, t.path, t.provenance, t.size_bytes, t.external_id "
+            "FROM tracks t JOIN albums a ON a.id = t.album_id "
+            "JOIN artists ar ON ar.id = t.artist_id " + where + "ORDER BY t.id LIMIT ?;";
+        Stmt s(db_, sql.c_str());
+        s.bindInt64(1, limit);
+        std::vector<TrackRow> rows;
+        while (s.step()) rows.push_back(readTrack(s));
+        return rows;
+    }
+
+    // Авто-теги: применяет метаданные внешнего источника к треку.
+    // Название трека пишется в tracks.title; исполнитель — в tracks.artist_id;
+    // альбомные поля (title/artist/year/genre) — в существующую строку albums
+    // через updateAlbumMetadata (альбом не пересоздаётся, чтобы не рвать связь
+    // с остальными треками). overwrite=false — заполняем только пустые/служебные
+    // поля (scope:"missing"), true — перезаписываем непустые (scope:"all").
+    // Пустая строка/0 во входе означает «провайдер не дал данных» — не стирает.
+    TagUpdate updateTrackMetadata(std::int64_t track_id, const std::string& title,
+                                  const std::string& artist, const std::string& album,
+                                  int year, const std::string& genre,
+                                  bool overwrite = true) {
+        std::string current_title;
+        std::string current_artist;
+        std::int64_t album_id = 0;
+        {
+            std::lock_guard lock(mu_);
+            Stmt s(db_, "SELECT t.title, ar.name, t.album_id FROM tracks t "
+                        "JOIN artists ar ON ar.id = t.artist_id WHERE t.id = ?;");
+            s.bindInt64(1, track_id);
+            if (!s.step()) return {};
+            current_title = s.colText(0);
+            current_artist = s.colText(1);
+            album_id = s.colInt64(2);
+        }
+
+        TagUpdate changed;
+        if (!title.empty() && (overwrite || isMissingTag(current_title))) {
+            std::lock_guard lock(mu_);
+            Stmt s(db_, "UPDATE tracks SET title = ? WHERE id = ?;");
+            s.bindText(1, title);
+            s.bindInt64(2, track_id);
+            s.exec();
+            changed.title = true;
+        }
+        if (!artist.empty() && (overwrite || isMissingTag(current_artist))) {
+            const std::int64_t artist_id = getOrCreateArtist(artist);
+            std::lock_guard lock(mu_);
+            Stmt s(db_, "UPDATE tracks SET artist_id = ? WHERE id = ?;");
+            s.bindInt64(1, artist_id);
+            s.bindInt64(2, track_id);
+            s.exec();
+            changed.artist = true;
+        }
+        const TagUpdate album_changed =
+            updateAlbumMetadata(album_id, album, artist, year, genre, overwrite);
+        changed.album = album_changed.album;
+        changed.year = album_changed.year;
+        changed.genre = album_changed.genre;
+        changed.artist = changed.artist || album_changed.artist;
+        return changed;
+    }
+
+    // Авто-теги: обновляет метаданные альбома на месте (albums.title/artist/year/genre).
+    // Пустые значения не применяются; overwrite=false — только пустые/служебные поля.
+    TagUpdate updateAlbumMetadata(std::int64_t album_id, const std::string& title,
+                                  const std::string& artist, int year,
+                                  const std::string& genre, bool overwrite = false) {
+        std::string current_title;
+        std::string current_artist;
+        std::string current_genre;
+        int current_year = 0;
+        {
+            std::lock_guard lock(mu_);
+            Stmt s(db_, "SELECT a.title, ar.name, a.year, a.genre FROM albums a "
+                        "JOIN artists ar ON ar.id = a.artist_id WHERE a.id = ?;");
+            s.bindInt64(1, album_id);
+            if (!s.step()) return {};
+            current_title = s.colText(0);
+            current_artist = s.colText(1);
+            current_year = static_cast<int>(s.colInt64(2));
+            current_genre = s.colText(3);
+        }
+
+        TagUpdate changed;
+        if (!artist.empty() && (overwrite || isMissingTag(current_artist))) {
+            const std::int64_t artist_id = getOrCreateArtist(artist);
+            std::lock_guard lock(mu_);
+            Stmt s(db_, "UPDATE albums SET artist_id = ? WHERE id = ?;");
+            s.bindInt64(1, artist_id);
+            s.bindInt64(2, album_id);
+            s.exec();
+            changed.artist = true;
+        }
+        if (!title.empty() && (overwrite || isMissingTag(current_title))) {
+            std::lock_guard lock(mu_);
+            Stmt s(db_, "UPDATE albums SET title = ? WHERE id = ?;");
+            s.bindText(1, title);
+            s.bindInt64(2, album_id);
+            s.exec();
+            changed.album = true;
+        }
+        if (year > 0 && (overwrite || current_year == 0)) {
+            std::lock_guard lock(mu_);
+            Stmt s(db_, "UPDATE albums SET year = ? WHERE id = ?;");
+            s.bindInt64(1, year);
+            s.bindInt64(2, album_id);
+            s.exec();
+            changed.year = true;
+        }
+        if (!genre.empty() && (overwrite || current_genre.empty())) {
+            std::lock_guard lock(mu_);
+            Stmt s(db_, "UPDATE albums SET genre = ? WHERE id = ?;");
+            s.bindText(1, genre);
+            s.bindInt64(2, album_id);
+            s.exec();
+            changed.genre = true;
+        }
+        return changed;
+    }
+
+    // ---- кэш текстов (track_lyrics) ----
+
+    std::optional<LyricsRow> lyrics(std::int64_t track_id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT plain, synced, source, fetched FROM track_lyrics WHERE track_id = ?;");
+        s.bindInt64(1, track_id);
+        if (!s.step()) return std::nullopt;
+        return LyricsRow{s.colText(0), s.colText(1), s.colText(2), s.colText(3)};
+    }
+
+    void saveLyrics(std::int64_t track_id, const std::string& plain, const std::string& synced,
+                    const std::string& source) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO track_lyrics(track_id, plain, synced, source) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(track_id) DO UPDATE SET plain = excluded.plain, "
+                    "synced = excluded.synced, source = excluded.source, "
+                    "fetched = CURRENT_TIMESTAMP;");
+        s.bindInt64(1, track_id);
+        s.bindText(2, plain);
+        s.bindText(3, synced);
+        s.bindText(4, source);
+        s.exec();
     }
 
     // Обновление метаданных federated-трека (Update(Track)): title трека + альбом/год.
@@ -700,17 +921,29 @@ public:
         s.exec();
     }
 
-    void addPlaylistTracks(std::int64_t playlist_id, const std::vector<std::int64_t>& track_ids) {
+    void addPlaylistTracks(std::int64_t playlist_id, const std::vector<std::int64_t>& track_ids,
+                           std::optional<int> position = std::nullopt) {
         std::lock_guard lock(mu_);
-        std::int64_t position = 0;
-        Stmt max_pos(db_, "SELECT COALESCE(MAX(position), 0) FROM playlist_items WHERE playlist_id = ?;");
-        max_pos.bindInt64(1, playlist_id);
-        if (max_pos.step()) position = max_pos.colInt64(0);
+        std::int64_t pos = 0;
+        if (position && *position >= 0) {
+            // Вставка по позиции: сдвигаем существующие элементы, начиная с position.
+            Stmt shift(db_, "UPDATE playlist_items SET position = position + ? "
+                            "WHERE playlist_id = ? AND position >= ?;");
+            shift.bindInt64(1, static_cast<std::int64_t>(track_ids.size()));
+            shift.bindInt64(2, playlist_id);
+            shift.bindInt64(3, *position);
+            shift.exec();
+            pos = static_cast<std::int64_t>(*position) - 1;
+        } else {
+            Stmt max_pos(db_, "SELECT COALESCE(MAX(position), 0) FROM playlist_items WHERE playlist_id = ?;");
+            max_pos.bindInt64(1, playlist_id);
+            if (max_pos.step()) pos = max_pos.colInt64(0);
+        }
         for (const auto track_id : track_ids) {
             Stmt s(db_, "INSERT OR IGNORE INTO playlist_items(playlist_id, position, track_id) "
                         "VALUES (?, ?, ?);");
             s.bindInt64(1, playlist_id);
-            s.bindInt64(2, ++position);
+            s.bindInt64(2, ++pos);
             s.bindInt64(3, track_id);
             s.exec();
         }
@@ -813,9 +1046,15 @@ public:
 
     std::optional<DeliveryRow> claimDelivery() {
         std::lock_guard lock(mu_);
-        Stmt s(db_, "SELECT id, inbox, payload, attempts FROM deliveries "
-                    "WHERE next_at <= CAST(strftime('%s','now') AS INTEGER) "
-                    "AND attempts < 5 ORDER BY id LIMIT 1;");
+        // Атомарный claim: UPDATE ... RETURNING в одной команде резервирует строку
+        // (next_at сдвигается в будущее), чтобы несколько воркеров не взяли её же.
+        Stmt s(db_, "UPDATE deliveries "
+                    "SET next_at = CAST(strftime('%s','now') AS INTEGER) + 3600 "
+                    "WHERE id = (SELECT id FROM deliveries "
+                    "            WHERE next_at <= CAST(strftime('%s','now') AS INTEGER) "
+                    "              AND attempts < 5 "
+                    "            ORDER BY id LIMIT 1) "
+                    "RETURNING id, inbox, payload, attempts;");
         if (!s.step()) return std::nullopt;
         DeliveryRow row;
         row.id = s.colInt64(0);
@@ -834,12 +1073,21 @@ public:
 
     void failDelivery(std::int64_t id, const std::string& error) {
         std::lock_guard lock(mu_);
-        // Экспоненциальная пауза: 5, 15, 45, 135, 405 секунд.
+        // Экспоненциальная пауза: 5, 15, 45, 135, 405 секунд (5 * 3^attempts).
+        std::int64_t attempts = 0;
+        {
+            Stmt s(db_, "SELECT attempts FROM deliveries WHERE id = ?;");
+            s.bindInt64(1, id);
+            if (s.step()) attempts = s.colInt64(0);
+        }
+        std::int64_t delay = 5;
+        for (std::int64_t i = 0; i < attempts; ++i) delay *= 3;
         Stmt s(db_, "UPDATE deliveries SET attempts = attempts + 1, last_error = ?, "
-                    "next_at = CAST(strftime('%s','now') AS INTEGER) + (5 * (1 << attempts)) "
+                    "next_at = CAST(strftime('%s','now') AS INTEGER) + ? "
                     "WHERE id = ?;");
         s.bindText(1, error);
-        s.bindInt64(2, id);
+        s.bindInt64(2, delay);
+        s.bindInt64(3, id);
         s.exec();
     }
 
@@ -945,6 +1193,12 @@ private:
         for (int i = 0; i < static_cast<int>(values.size()); ++i) s.bindText(i + 1, values[static_cast<std::size_t>(i)]);
         s.exec();
         return sqlite3_last_insert_rowid(db_);
+    }
+
+    // Служебные значения «тега нет»: пусто или маркеры, которые пишет скан.
+    static bool isMissingTag(std::string_view value) {
+        return value.empty() || value == "Unknown Artist" || value == "Unknown Album" ||
+               value == "Unknown";
     }
 
     static AlbumRow readAlbum(Stmt& s) {

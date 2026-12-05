@@ -96,6 +96,26 @@ const char* mbcoreVersion(void);
 #ifdef __cplusplus
 /* Рекомендации от аддонов: {"items":[{"source","track","artist","reason","actions"}]} */
 char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, char** out_err);
+
+/* ---- U2/U3/U4/U7: избранное-кэш, рекомендации-по-библиотеке, обложки, scrobble ----
+ * U2: mbcoreFavoritesCached — кэш избранного (fetch при первом вызове);
+ *     mbcoreFavoriteToggle — оптимистичный toggle с откатом при ошибке сервера;
+ *     mbcoreIsFavorite — чтение состояния из кэша (без сетевого запроса).
+ * U3: mbcoreRecommendationsForLibrary — seed = первый трек библиотеки (в mbcore).
+ * U4: mbcoreArtworkFetch — GET /api/v1/artwork/{id} с Bearer и дисковым кэшем.
+ * U7: mbcoreScrobble — POST /tracks/{id}/scrobble (event: play|complete).
+ * Все возвращают JSON (mbFree) либо NULL + out_err.
+ */
+char* mbcoreFavoritesCached(MbcoreClient* client, char** out_err);
+char* mbcoreFavoriteToggle(MbcoreClient* client, const char* kind, const char* item_id, int on,
+                           char** out_err);
+int mbcoreIsFavorite(MbcoreClient* client, const char* kind, const char* item_id,
+                     int* out_is_favorite, char** out_err);
+char* mbcoreRecommendationsForLibrary(MbcoreClient* client, int limit, char** out_err);
+char* mbcoreArtworkFetch(MbcoreClient* client, const char* artwork_id, const char* cache_dir,
+                         char** out_err);
+char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event,
+                     double position, double duration, char** out_err);
 }
 #endif
 

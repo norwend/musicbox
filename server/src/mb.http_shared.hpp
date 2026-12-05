@@ -63,13 +63,11 @@ bool signedApprovedFollower(const http::request<http::string_body>& req, const M
 
 // Публичный доступ к медиа по токену в query: GET stream/preview принимает
 // ?token=<cfg.token>, если заголовка Authorization нет. Нужен клиентам, которые
-// не умеют передавать заголовки (например, Telegram-бот). Только для этих двух
+// не умеют передавать заголовки (headerless-клиенты). Только для этих двух
 // маршрутов; остальные API свой токен в query не принимают. Сравнение с токеном
 // владельца — в постоянном времени. Определение — в mb.http_media_impl.cpp.
 bool mediaQueryTokenAuthorized(const Mb::Config& cfg,
                                const http::request<http::string_body>& req);
-
-std::string shellQuote(const std::string& value);
 
 // Разбирает :id из пути; при неудаче шлёт 400 и возвращает nullopt.
 std::optional<std::int64_t> pathId(tcp::socket& sock, const http::request<http::string_body>& req,

@@ -41,6 +41,7 @@ target_sources(mb_modules
       src/mb.delivery.cppm
       src/mb.watch.cppm
       src/mb.cue.cppm
+      src/mb.proc.cppm
       plugins/sdk/mb.plugin.cppm
 )
 target_sources(mb_modules PRIVATE
@@ -55,6 +56,7 @@ target_sources(mb_modules PRIVATE
   src/mb.delivery_impl.cpp
   src/mb.watch_impl.cpp
   src/mb.cue_impl.cpp
+  src/mb.proc_impl.cpp
 )
 target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS} OpenSSL::SSL OpenSSL::Crypto)
 target_include_directories(mb_modules PUBLIC
@@ -81,6 +83,10 @@ target_link_libraries(mb-sign-helper PRIVATE mb_modules OpenSSL::Crypto)
 add_executable(mb-cue-tests tests/test_cue.cpp)
 target_link_libraries(mb-cue-tests PRIVATE mb_modules)
 add_test(NAME mb-cue-tests COMMAND mb-cue-tests)
+
+add_executable(mb-tags-tests tests/test_tags.cpp)
+target_link_libraries(mb-tags-tests PRIVATE mb_modules)
+add_test(NAME mb-tags-tests COMMAND mb-tags-tests)
 
 add_executable(mb-ws-probe tests/ws_probe.cpp)
 target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)

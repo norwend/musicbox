@@ -12,9 +12,9 @@ namespace {
 
 using nlohmann::json;
 
-constexpr const char* kStateReady = "ready";
-constexpr const char* kStateFailed = "failed";
-constexpr std::string_view kManifestTmpName = "manifest.json.tmp";
+constexpr const char* STATE_READY = "ready";
+constexpr const char* STATE_FAILED = "failed";
+constexpr std::string_view MANIFEST_TMP_NAME = "manifest.json.tmp";
 
 std::int64_t fileSize(const std::filesystem::path& path) {
     std::error_code ec;
@@ -116,7 +116,7 @@ std::expected<std::vector<OfflineTrack>, ApiError> OfflineManager::readManifest(
             track.path = item.value("path", std::string{});
             track.total_bytes = item.value("total_bytes", std::int64_t{0});
             track.downloaded_bytes = item.value("downloaded_bytes", std::int64_t{0});
-            track.state = item.value("state", std::string{kStateReady});
+            track.state = item.value("state", std::string{STATE_READY});
             track.etag = item.value("etag", std::string{});
             tracks.push_back(std::move(track));
         }
@@ -146,7 +146,7 @@ std::expected<void, ApiError> OfflineManager::writeManifest(const std::vector<Of
         });
     }
 
-    const auto tmp_path = dir_ / kManifestTmpName;
+    const auto tmp_path = dir_ / MANIFEST_TMP_NAME;
     {
         std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
         if (!out) return std::unexpected(ApiError{"offline: cannot write manifest", 0});
@@ -210,8 +210,8 @@ std::expected<OfflineTrack, ApiError> OfflineManager::download(
                 existing->downloaded_bytes = size;
                 dirty = true;
             }
-            if (existing->state != kStateReady) {
-                existing->state = kStateReady;
+            if (existing->state != STATE_READY) {
+                existing->state = STATE_READY;
                 dirty = true;
             }
             if (dirty) {
@@ -263,7 +263,7 @@ std::expected<OfflineTrack, ApiError> OfflineManager::download(
             entry.path = existing ? existing->path : track_id;
             entry.total_bytes = range->total;
             entry.downloaded_bytes = range->total;
-            entry.state = kStateReady;
+            entry.state = STATE_READY;
             entry.etag = etag;
             if (existing) *existing = entry; else tracks->push_back(std::move(entry));
             if (auto written = writeManifest(*tracks); !written) return std::unexpected(written.error());
@@ -334,7 +334,7 @@ std::expected<OfflineTrack, ApiError> OfflineManager::download(
     entry.path = existing ? existing->path : track_id;
     entry.total_bytes = total;
     entry.downloaded_bytes = written;
-    entry.state = complete ? kStateReady : kStateFailed;
+    entry.state = complete ? STATE_READY : STATE_FAILED;
     entry.etag = etag;
     if (existing) *existing = entry; else tracks->push_back(std::move(entry));
     if (auto saved = writeManifest(*tracks); !saved) return std::unexpected(saved.error());

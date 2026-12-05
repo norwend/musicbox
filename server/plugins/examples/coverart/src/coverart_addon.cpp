@@ -14,6 +14,7 @@ public:
     std::string manifest() const override {
         return R"({
   "schema": 1,
+  "abi": 3,
   "id": "org.musicbox.coverart",
   "name": "Cover Art Archive",
   "version": "0.1.0",
@@ -32,14 +33,14 @@ public:
         endpoint_ = config.value("endpoint", endpoint_);
     }
 
-    // {"kind":"cover","release_mbid":"..."} -> {"cover_url":"..."} —
+    // {"kind":"cover","external_id":"..."} -> {"cover_url":"..."} —
     // байты скачивает ядро (единый кэш/хранилище обложек).
     std::string metadataFetch(const std::string& request_json) override {
         const json request = json::parse(request_json);
-        const std::string release_mbid = request.value("release_mbid", "");
-        if (release_mbid.empty()) return R"({"cover_url":null})";
+        const std::string external_id = request.value("external_id", "");
+        if (external_id.empty()) return R"({"cover_url":null})";
         json result;
-        result["cover_url"] = endpoint_ + "/release/" + release_mbid + "/front-500";
+        result["cover_url"] = endpoint_ + "/release/" + external_id + "/front-500";
         return result.dump();
     }
 

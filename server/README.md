@@ -56,6 +56,7 @@ inotify-watch (дебаунс 1 с → автоскан) — отключить:
 | GET | `/api/v1/tracks/{id}/stream` | аудио: Range (206), ETag/If-Range; `?fmt=alac\|aac256\|aac128` — транскод (chunked, без перемотки) |
 | GET | `/api/v1/tracks/{id}/preview?fmt=m4a\|mp3&token=…` | 10-секундное превью трека: кэш в `data/preview`, `fmt` по умолчанию `m4a`, отдача с `Cache-Control: public, max-age=3600` |
 | POST | `/api/v1/library/scan` | пересканировать корни |
+| POST | `/api/v1/library/enrich` | авто-теги: фоновый job применения метаданных аддонов к БД; тело опционально `{"apply":"tags\|covers\|lyrics\|all","scope":"missing\|all","limit":N}` (default `tags/missing/50`, max 500) → `202 {"id","status":"queued","kind":"enrich"}` |
 | GET | `/api/v1/providers?capability=` | реестр аддонов |
 | PATCH | `/api/v1/providers/{id}` | включить/выключить аддон (`{"enabled": true}`) |
 | GET | `/api/v1/providers/{id}/config` | конфиг аддона (`{"config": {...}\|null}`) |
@@ -64,7 +65,7 @@ inotify-watch (дебаунс 1 с → автоскан) — отключить:
 | POST | `/api/v1/import` | импорт: `{"source","params"}` → job (202) |
 | GET | `/api/v1/jobs/{id}` | статус/результат задачи (персистентны в SQLite) |
 | GET | `/api/v1/artwork/{album_id}` | обложка альбома (JPEG, после обогащения) |
-| GET | `/api/v1/tracks/{id}/lyrics` | тексты (plain + synced LRC) из LRCLIB |
+| GET | `/api/v1/tracks/{id}/lyrics` | тексты (plain + synced LRC) из LRCLIB; кэш `track_lyrics` (заполняется `library/enrich`), при промахе — запрос к провайдеру |
 | GET | `/api/v1/packs` | клиентские паки (манифесты из `--packs`) |
 | GET/POST | `/api/v1/playlists` | список / создание плейлистов |
 | GET/PATCH/DELETE | `/api/v1/playlists/{id}` | плейлист с треками / правка / удаление |

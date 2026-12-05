@@ -8,7 +8,6 @@
 module;
 
 #include <openssl/crypto.h>
-#include <sys/wait.h>
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
@@ -24,6 +23,7 @@ import mb.library;
 import mb.net;
 import mb.plugins;
 import mb.jobs;
+import mb.proc;
 import :shared;
 #include "mb.http_shared.hpp"
 
@@ -119,14 +119,20 @@ std::string previewContentType(const std::string& fmt) {
 }
 
 // Первые 10 секунд трека: -ss 0 -t 10, без видео. m4a — AAC 128k + faststart
-// (сразу играется в Telegram/браузере), mp3 — LAME 192k. Стиль запуска тот же,
-// что у транскодинга стрима (ffmpeg через shell), но результат — файл в кэше.
-std::string previewCommand(const std::string& input, const std::string& fmt,
+// (сразу играется в браузере/клиентах без заголовков), mp3 — LAME 192k. Запуск —
+// fork+execvp (argv), без интерпретации shell; результат — файл в кэше.
+std::vector<std::string> previewArgv(const std::string& input, const std::string& fmt,
                            const std::string& output) {
-    const std::string codec = fmt == "mp3" ? "-vn -c:a libmp3lame -b:a 192k"
-                                           : "-vn -c:a aac -b:a 128k -movflags +faststart";
-    return "ffmpeg -v error -nostdin -y -ss 0 -t 10 -i " + shellQuote(input) + " " +
-           codec + " " + shellQuote(output);
+    std::vector<std::string> argv{"ffmpeg", "-v", "error", "-nostdin", "-y",
+                                  "-ss", "0", "-t", "10", "-i", input};
+    if (fmt == "mp3") {
+        argv.insert(argv.end(), {"-vn", "-c:a", "libmp3lame", "-b:a", "192k"});
+    } else {
+        argv.insert(argv.end(),
+                    {"-vn", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"});
+    }
+    argv.push_back(output);
+    return argv;
 }
 
 // Отдаёт готовый кэш-файл целиком: 10 секунд — это ≤ ~250 КБ, Range не нужен.
@@ -192,8 +198,8 @@ void servePreview(tcp::socket& sock, const http::request<http::string_body>& req
             const std::string tmp_path = cache_path.string() + ".tmp." + fmt;
             std::error_code rm_ec;
             std::filesystem::remove(tmp_path, rm_ec);
-            const int rc = std::system(previewCommand(track->path, fmt, tmp_path).c_str());
-            if (rc == -1 || (WIFEXITED(rc) && WEXITSTATUS(rc) == 127)) {
+            const int rc = Mb::runProcess(previewArgv(track->path, fmt, tmp_path));
+            if (rc == -1 || rc == 127) {
                 Mb::logError("preview: ffmpeg unavailable for track " +
                              std::to_string(track_id) + " (rc=" + std::to_string(rc) + ")");
                 std::filesystem::remove(tmp_path, rm_ec);
@@ -306,8 +312,8 @@ bool routeMedia(Ctx& ctx) {
                     }
                     try {
                         const json document = json::parse(*result);
-                        if (document.contains("candidates") && document["candidates"].is_array()) {
-                            for (const auto& candidate : document["candidates"]) {
+                        if (document.contains("results") && document["results"].is_array()) {
+                            for (const auto& candidate : document["results"]) {
                                 merged.push_back(candidate);
                             }
                         }
@@ -315,24 +321,24 @@ bool routeMedia(Ctx& ctx) {
                         jobs.appendLog(job_id, "provider " + provider_id + ": bad JSON");
                     }
                 }
-                if (merged.empty()) throw std::runtime_error("no candidates from metadata providers");
+                if (merged.empty()) throw std::runtime_error("no results from metadata providers");
 
                 json result = makeObject(
                     {{"track", makeObject({{"id", song.id},
                                            {"title", song.title},
                                            {"artist", song.artist},
                                            {"album", song.album}})},
-                     {"candidates", merged}});
+                     {"results", merged}});
 
-                if (merged[0].contains("release_mbid") &&
-                    merged[0]["release_mbid"].is_string() &&
-                    !merged[0]["release_mbid"].get<std::string>().empty()) {
-                    const std::string release_mbid = merged[0]["release_mbid"].get<std::string>();
+                if (merged[0].contains("external_id") &&
+                    merged[0]["external_id"].is_string() &&
+                    !merged[0]["external_id"].get<std::string>().empty()) {
+                    const std::string external_id = merged[0]["external_id"].get<std::string>();
                     for (const auto& provider_id : enabledProviderIds(plugins, "metadata.artwork")) {
                         const auto cover = plugins.metadataFetch(
                             provider_id,
                             makeObject({{"kind", "cover"},
-                                        {"release_mbid", release_mbid}}).dump());
+                                        {"external_id", external_id}}).dump());
                         if (!cover) continue;
                         try {
                             const json document = json::parse(*cover);
@@ -504,13 +510,17 @@ bool routeMedia(Ctx& ctx) {
             sendError(sock, req, http::status::bad_request, "track_ids are required");
             return true;
         }
+        std::optional<int> position;
+        if (body->contains("position") && (*body)["position"].is_number_integer()) {
+            position = (*body)["position"].get<int>();
+        }
         for (const auto track_id : track_ids) {
             if (!database.track(track_id)) {
                 sendError(sock, req, http::status::not_found, "track not found");
                 return true;
             }
         }
-        database.addPlaylistTracks(*id, track_ids);
+        database.addPlaylistTracks(*id, track_ids, position);
         sendEmpty(sock, req, http::status::no_content);
         return true;
     }
@@ -871,26 +881,32 @@ bool routeMedia(Ctx& ctx) {
         std::thread([job_id, parts = std::move(parts), &jobs, &database,
                      staging = cfg.staging_dir]() {
             jobs.markRunning(job_id);
-            std::error_code fs_ec;
-            std::filesystem::create_directories(staging, fs_ec);
-            int saved = 0;
-            std::uint64_t saved_bytes = 0;
-            for (std::size_t i = 0; i < parts.size(); ++i) {
-                const auto dest = std::filesystem::path(staging) /
-                                  (job_id + "-" + std::to_string(i) + "-" + safeFilename(parts[i].filename));
-                std::ofstream out(dest, std::ios::binary);
-                out.write(parts[i].data.data(), static_cast<std::streamsize>(parts[i].data.size()));
-                if (out) {
-                    ++saved;
-                    saved_bytes += parts[i].data.size();
+            try {
+                std::error_code fs_ec;
+                std::filesystem::create_directories(staging, fs_ec);
+                int saved = 0;
+                std::uint64_t saved_bytes = 0;
+                for (std::size_t i = 0; i < parts.size(); ++i) {
+                    const auto dest = std::filesystem::path(staging) /
+                                      (job_id + "-" + std::to_string(i) + "-" + safeFilename(parts[i].filename));
+                    std::ofstream out(dest, std::ios::binary);
+                    out.write(parts[i].data.data(), static_cast<std::streamsize>(parts[i].data.size()));
+                    if (out) {
+                        ++saved;
+                        saved_bytes += parts[i].data.size();
+                    }
                 }
+                const auto stats = Mb::scan(database, {staging});
+                jobs.appendLog(job_id, "saved " + std::to_string(saved) + " file(s), imported " +
+                                           std::to_string(stats.added));
+                jobs.finish(job_id, makeObject({{"saved", saved},
+                                                {"saved_bytes", saved_bytes},
+                                                {"imported", stats.added}}).dump());
+            } catch (const std::exception& e) {
+                jobs.fail(job_id, std::string("upload failed: ") + e.what());
+            } catch (...) {
+                jobs.fail(job_id, "upload failed: unknown error");
             }
-            const auto stats = Mb::scan(database, {staging});
-            jobs.appendLog(job_id, "saved " + std::to_string(saved) + " file(s), imported " +
-                                       std::to_string(stats.added));
-            jobs.finish(job_id, makeObject({{"saved", saved},
-                                            {"saved_bytes", saved_bytes},
-                                            {"imported", stats.added}}).dump());
         }).detach();
         sendJson(sock, req, http::status::accepted,
                  makeObject({{"id", job_id}, {"status", "queued"}}));
@@ -920,24 +936,30 @@ bool routeMedia(Ctx& ctx) {
         const std::string job_id = jobs.create("import:" + source);
         std::thread([job_id, source, params, &plugins, &jobs, &database, staging = cfg.staging_dir]() {
             jobs.markRunning(job_id);
-            auto result = plugins.importSubmit(source, params, staging.string());
-            if (!result) {
-                jobs.fail(job_id, result.error());
-                return;
-            }
-            // Всё, что аддон скачал в staging, индексируем в библиотеку.
-            const auto stats = Mb::scan(database, {staging});
-            jobs.appendLog(job_id, "imported " + std::to_string(stats.added) +
-                                       " track(s) from staging");
-            json merged;
             try {
-                merged = json::parse(*result);
-            } catch (const std::exception&) {
-                merged = makeObject({{"raw", *result}});
+                auto result = plugins.importSubmit(source, params, staging.string());
+                if (!result) {
+                    jobs.fail(job_id, result.error());
+                    return;
+                }
+                // Всё, что аддон скачал в staging, индексируем в библиотеку.
+                const auto stats = Mb::scan(database, {staging});
+                jobs.appendLog(job_id, "imported " + std::to_string(stats.added) +
+                                           " track(s) from staging");
+                json merged;
+                try {
+                    merged = json::parse(*result);
+                } catch (const std::exception&) {
+                    merged = makeObject({{"raw", *result}});
+                }
+                merged["imported"] = stats.added;
+                merged["staging"] = staging.string();
+                jobs.finish(job_id, merged.dump());
+            } catch (const std::exception& e) {
+                jobs.fail(job_id, std::string("import failed: ") + e.what());
+            } catch (...) {
+                jobs.fail(job_id, "import failed: unknown error");
             }
-            merged["imported"] = stats.added;
-            merged["staging"] = staging.string();
-            jobs.finish(job_id, merged.dump());
         }).detach();
         sendJson(sock, req, http::status::accepted,
                  makeObject({{"id", job_id}, {"status", "queued"}}));
