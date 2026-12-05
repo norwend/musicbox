@@ -11,15 +11,10 @@ struct AlbumView: View {
         List {
             if let coverURL = model.artworkURL(for: detail?.coverUrl) {
                 Section {
-                    AsyncImage(url: coverURL) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        ProgressView()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                    RemoteArtwork(url: coverURL, token: model.token, size: 240, cornerRadius: 16)
+                        .frame(maxWidth: .infinity)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
             }
             if let detail {

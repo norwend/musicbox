@@ -48,23 +48,13 @@ struct LibraryView: View {
 private struct AlbumRow: View {
     let album: Album
     let coverURL: URL?
+    let token: String
     let isFavorite: Bool
     let toggleFavorite: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImage(url: coverURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(.quaternary)
-                    .overlay {
-                        Image(systemName: "opticaldisc")
-                            .foregroundStyle(.secondary)
-                    }
-            }
-            .frame(width: 48, height: 48)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            RemoteArtwork(url: coverURL, token: token, size: 48, cornerRadius: 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text(album.title).font(.headline)
                 Text("\(album.artist) · \(album.year)")
