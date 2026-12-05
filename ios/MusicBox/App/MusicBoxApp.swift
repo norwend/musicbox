@@ -282,30 +282,14 @@ final class AppModel {
         }
     }
 
-    /// Перемешать (ui-spec §18, API-3): queueSetTracks(tracks) → mbcoreQueueSetShuffle(on:1)
-    /// → queueNext()/queueCurrent() → player.play(track:queue:). mbcoreQueueSetShuffle —
-    /// чистая обёртка и current не ставит, поэтому стартовый трек берём явным queueNext().
-    /// Перемешанный порядок собираем из mbcore и фиксируем в очереди (shuffle off):
-    /// player.play не пере-наполняет очередь, current/next/upNext совпадают с треком.
+    /// Перемешать (ui-spec §18, API-3, решение владельца C): порядок перемешивается в
+    /// Swift; `PlayerState.play` синхронизирует очередь mbcore (заполнение и переход к
+    /// первому треку), поэтому shuffle-флаг не включается. C-API перемешивания остаётся
+    /// чистой обёрткой и здесь не вызывается.
     func playShuffle(_ tracks: [Track]) async {
-        guard !tracks.isEmpty else { return }
+        let shuffled = tracks.shuffled()
+        guard let track = shuffled.first else { return }
         do {
-            _ = try await client.queueSetTracks(tracks)
-            try await client.queueSetShuffle(on: true)
-            _ = try await client.queueNext()
-            guard let track = try await client.queueCurrent() else { return }
-
-            // Собираем перемешанный порядок: queueNext двигает current по order_.
-            var shuffled = [track]
-            for _ in 1..<tracks.count {
-                guard let next = try await client.queueNext() else { break }
-                shuffled.append(next)
-            }
-            // Фиксируем порядок: shuffle off + tracks = перемешанный список, current — старт.
-            try await client.queueSetShuffle(on: false)
-            _ = try await client.queueSetTracks(shuffled)
-            _ = try await client.queueNext()
-
             let url = try await client.streamUrl(trackId: track.id)
             await player.play(
                 track: track,
@@ -314,8 +298,7 @@ final class AppModel {
                 artworkID: artworkID(forTrack: track),
                 client: client,
                 artworkCacheDir: artworkCacheDir,
-                queue: shuffled,
-                queueAlreadyPrepared: true)
+                queue: shuffled)
         } catch {
             playbackError = L10n.message(for: error)
         }
