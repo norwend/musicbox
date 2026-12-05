@@ -73,6 +73,8 @@ inotify-watch (дебаунс 1 с → автоскан) — отключить:
 | POST/DELETE | `/api/v1/library/albums/{id}/favorite` | добавить/убрать альбом в избранное (204; нет альбома → 404) |
 | POST/DELETE | `/api/v1/playlists/{id}/favorite` | добавить/убрать плейлист в избранное (204; нет плейлиста → 404) |
 | GET | `/api/v1/plays/recent?limit=` | недавние прослушивания `{"items":[{"track", "played_at"}]}` (дедуп по треку; default 20, clamp 1..50) |
+| GET | `/api/v1/profile` | профиль владельца: `{"display_name","actor","instance"}` (display_name по умолчанию — имя актора) |
+| PATCH | `/api/v1/profile` | имя владельца (`{"display_name":"..."}`, непустая строка 1..100 символов; иначе 400) |
 | POST | `/api/v1/upload` | загрузка файлов (multipart, до 512 МБ) → job: staging + скан |
 | POST | `/api/v1/tracks/{id}/scrobble` | событие воспроизведения → аддоны `scrobble` (≥50%) + история прослушиваний |
 | GET | `/api/v1/recommendations` | карточки рекомендаций от аддонов `recommend` |

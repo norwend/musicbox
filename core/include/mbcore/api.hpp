@@ -54,6 +54,13 @@ struct RecentPlay {
     std::string played_at;
 };
 
+// Профиль владельца из GET/PATCH /api/v1/profile.
+struct Profile {
+    std::string display_name;
+    std::string actor;
+    std::string instance;
+};
+
 // Ответ 202 от POST /api/v1/upload: созданная фоновая задача.
 struct UploadJob {
     std::string id;
@@ -98,6 +105,9 @@ public:
     [[nodiscard]] std::expected<void, ApiError> favoriteSet(const std::string& kind,
                                                             const std::string& id, bool on);
     [[nodiscard]] std::expected<std::vector<RecentPlay>, ApiError> playsRecent(int limit);
+    // Профиль владельца: GET, затем PATCH имени (сервер валидирует 1..100 символов).
+    [[nodiscard]] std::expected<Profile, ApiError> profile();
+    [[nodiscard]] std::expected<Profile, ApiError> profileSet(const std::string& display_name);
     // Загрузка файла извне: multipart/form-data, поле "files", 202 → UploadJob.
     [[nodiscard]] std::expected<UploadJob, ApiError> upload(const std::string& filename,
                                                             const std::string& data);

@@ -31,6 +31,6 @@ struct Ctx;
 bool routeCore(Ctx& ctx);              // healthz, library, search, stream, artwork, lyrics, packs
 bool routeMedia(Ctx& ctx);             // providers, playlists, upload/import, jobs, scrobble, enrich
 bool routeFederationPublic(Ctx& ctx);  // webfinger, actor, nodeinfo, inbox (без Bearer)
-bool routeFederationApi(Ctx& ctx);     // /api/v1/federation/*: settings, publish, quotas, gc
+bool routeFederationApi(Ctx& ctx);     // /api/v1/federation/*: settings, publish, quotas, gc; профиль
 
 }  // namespace Mb::httpd

@@ -101,6 +101,14 @@ Provider parse_provider(const nlohmann::json& j) {
     return p;
 }
 
+Profile parse_profile(const nlohmann::json& j) {
+    Profile p;
+    p.display_name = j.value("display_name", "");
+    p.actor = j.value("actor", "");
+    p.instance = j.value("instance", "");
+    return p;
+}
+
 }  // namespace
 
 std::string ApiClient::trimSlash(std::string url) {
@@ -289,6 +297,33 @@ std::expected<std::vector<RecentPlay>, ApiError> ApiClient::playsRecent(int limi
             out.push_back(std::move(play));
         }
         return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<Profile, ApiError> ApiClient::profile() {
+    auto response = get("/api/v1/profile");
+    if (!response) return std::unexpected(response.error());
+    try {
+        return parse_profile(nlohmann::json::parse(response->body));
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<Profile, ApiError> ApiClient::profileSet(const std::string& display_name) {
+    HttpRequest req;
+    req.method = "PATCH";
+    req.url = base_url_ + "/api/v1/profile";
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    req.body = nlohmann::json{{"display_name", display_name}}.dump();
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    try {
+        return parse_profile(nlohmann::json::parse(response->body));
     } catch (const std::exception& e) {
         return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
     }

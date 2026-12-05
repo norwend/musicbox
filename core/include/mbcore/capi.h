@@ -56,6 +56,15 @@ char* mbcoreFavoriteSet(MbcoreClient* client, const char* kind, const char* item
                         char** out_err);
 char* mbcorePlaysRecent(MbcoreClient* client, int limit, char** out_err);
 
+/* ---- MVP: профиль владельца ----
+ * mbcoreProfile → JSON {"display_name","actor","instance"};
+ * mbcoreProfileSet → JSON {"status":"updated"} (PATCH /api/v1/profile,
+ * display_name — непустая строка до 100 символов, иначе сервер отвечает 400).
+ * При ошибке обе возвращают NULL и пишут текст ошибки в *out_err.
+ */
+char* mbcoreProfile(MbcoreClient* client, char** out_err);
+char* mbcoreProfileSet(MbcoreClient* client, const char* display_name, char** out_err);
+
 /* ---- MVP: загрузка файлов извне и статус задачи ----
  * mbcoreUpload → JSON {"id":"...","status":"..."} (ответ 202); data — сырые байты
  * файла длиной data_len (внутри допустим '\0').

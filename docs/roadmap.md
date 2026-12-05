@@ -24,6 +24,14 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 **Готово и проверено (коммиты, сборка, тесты):**
 
+- **Профиль владельца — сервер + mbcore/C-API (инкремент):** `GET/PATCH /api/v1/profile`
+  (`{"display_name","actor","instance"}`); `display_name` живёт в таблице `settings`
+  (ключ `profile.display_name`, default — `--actor`), пустое/длиннее 100 символов → 400.
+  В `mbcore` — `Profile` + `profile()/profileSet()` (PATCH через HttpRequest), в C-API —
+  `mbcoreProfile/mbcoreProfileSet`. Юнит-тесты парсинга, PATCH-тела, 500 и C-API через
+  loopback; E2E `== профиль` (GET → PATCH «DJ Test» → GET → пустая строка 400).
+  Далее: экран профиля в iOS (имя владельца) — отдельным инкрементом.
+
 **MVP-связка клиента с сервером (iOS):** экран «Подключение» (адрес+токен, онбординг),
 TabView (Лента/Избранное/Сервер) с Liquid Glass-мини-плеером над tab bar, библиотека →
 альбом → плеер, избранное с сердечками (треки/альбомы/плейлисты), «Недавно прослушанные»

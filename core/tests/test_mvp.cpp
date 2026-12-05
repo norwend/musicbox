@@ -1,5 +1,5 @@
 // mbcore: юнит-тесты MVP-API (tracks/playlists/providers, PATCH setEnabled,
-// favorites/favoriteSet/playsRecent) + C-API.
+// favorites/favoriteSet/playsRecent, profile/profileSet) + C-API.
 // C-API создаёт PosixHttpClient внутри, поэтому для него — мини-HTTP-сервер на loopback.
 
 #include "fake_http.hpp"
@@ -88,7 +88,27 @@ private:
             if (conn < 0) continue;
             std::string raw;
             char buffer[4096];
-            while (!stop_ && raw.find("\r\n\r\n") == std::string::npos) {
+            // Читаем заголовки и тело по Content-Length (тело PATCH нужно для
+            // проверок; иначе close() с непрочитанным телом шлёт RST).
+            while (!stop_) {
+                const auto header_end = raw.find("\r\n\r\n");
+                if (header_end != std::string::npos) {
+                    std::size_t content_length = 0;
+                    const auto cl = raw.find("Content-Length:");
+                    if (cl != std::string::npos && cl < header_end) {
+                        constexpr std::size_t prefix_len = std::strlen("Content-Length:");
+                        const auto value_end = raw.find("\r\n", cl);
+                        if (value_end != std::string::npos) {
+                            try {
+                                content_length = std::stoul(
+                                    raw.substr(cl + prefix_len, value_end - (cl + prefix_len)));
+                            } catch (...) {
+                                content_length = 0;
+                            }
+                        }
+                    }
+                    if (raw.size() >= header_end + 4 + content_length) break;
+                }
                 const auto got = ::recv(conn, buffer, sizeof buffer, 0);
                 if (got <= 0) break;
                 raw.append(buffer, static_cast<std::size_t>(got));
@@ -301,6 +321,64 @@ void testApiPlaysRecent() {
     CHECK(fake.last.url == "http://x/api/v1/plays/recent?limit=5");
 }
 
+void testApiProfile() {
+    MBCore::FakeHttpClient fake({
+        {"http://x/api/v1/profile",
+         jsonResponse(
+             R"({"display_name":"DJ Me","actor":"me","instance":"music.example.test"})")},
+    });
+    MBCore::ApiClient api(fake, "http://x", "tok");
+    auto profile = api.profile();
+    CHECK(profile.has_value());
+    if (profile) {
+        CHECK(profile->display_name == "DJ Me");
+        CHECK(profile->actor == "me");
+        CHECK(profile->instance == "music.example.test");
+    }
+    CHECK(fake.requests == 1);
+    CHECK(fake.last.method == "GET");
+    CHECK(fake.last.url == "http://x/api/v1/profile");
+    CHECK(fake.last.headers.contains("Authorization"));
+
+    // 500 → ошибка со статусом.
+    MBCore::FakeHttpClient broken({{"http://x/api/v1/profile", jsonResponse("boom", 500)}});
+    MBCore::ApiClient api2(broken, "http://x", "tok");
+    auto bad = api2.profile();
+    CHECK(!bad.has_value());
+    if (!bad) CHECK(bad.error().status == 500);
+}
+
+void testApiProfileSet() {
+    // methodResponse — ловушка именно на PATCH: проверяем тело и Content-Type.
+    MBCore::FakeHttpClient fake({});
+    fake.methodResponse(
+        "PATCH", "http://x/api/v1/profile",
+        jsonResponse(R"({"display_name":"X","actor":"me","instance":"music.example.test"})"));
+    MBCore::ApiClient api(fake, "http://x", "tok");
+
+    auto result = api.profileSet("X");
+    CHECK(result.has_value());
+    if (result) {
+        CHECK(result->display_name == "X");
+        CHECK(result->actor == "me");
+        CHECK(result->instance == "music.example.test");
+    }
+    CHECK(fake.requests == 1);
+    CHECK(fake.last.method == "PATCH");
+    CHECK(fake.last.url == "http://x/api/v1/profile");
+    CHECK(fake.last.body == R"({"display_name":"X"})");
+    CHECK(fake.last.headers.contains("Authorization"));
+    CHECK(fake.last.headers.contains("Content-Type"));
+
+    // HTTP 500 → ошибка со статусом.
+    fake.methodResponse("PATCH", "http://x/api/v1/profile", jsonResponse("boom", 500));
+    auto bad = api.profileSet("Y");
+    CHECK(!bad.has_value());
+    if (!bad) CHECK(bad.error().status == 500);
+    CHECK(fake.requests == 2);
+    CHECK(fake.last.body == R"({"display_name":"Y"})");
+}
+
 void testApiUpload() {
     MBCore::FakeHttpClient fake({});
     fake.methodResponse("POST", "http://x/api/v1/upload",
@@ -426,8 +504,9 @@ void testApiJob() {
 // ---- C-API: mbcoreClientCreate внутри создаёт PosixHttpClient → мини-сервер ----
 
 void testCapiMvp() {
-    std::string captured_upload;   // сырой POST /api/v1/upload (заголовки запроса)
-    std::string captured_job_get;  // сырой GET /api/v1/jobs/job-9
+    std::string captured_upload;         // сырой POST /api/v1/upload (заголовки запроса)
+    std::string captured_job_get;        // сырой GET /api/v1/jobs/job-9
+    std::string captured_profile_patch;  // сырой PATCH /api/v1/profile (заголовки+тело)
     MiniServer server([&](const std::string& request) -> std::pair<int, std::string> {
         if (request.find("Bearer good-token") == std::string::npos) {
             return {401, R"({"error":"bad token"})"};
@@ -461,6 +540,15 @@ void testCapiMvp() {
         if (request.starts_with("GET /api/v1/plays/recent")) {
             return {200, R"({"items":[{"track":{"id":1,"album_id":1,"title":"Alpha","artist":"Test Artist","album":"Test Album","track_no":1,"duration":100,"format":"flac","playable_formats":["original"],"cover_url":null},"played_at":"2024-01-02 03:04:05"}]})"};
         }
+        if (request.starts_with("GET /api/v1/profile")) {
+            return {200,
+                    R"({"display_name":"DJ Me","actor":"me","instance":"music.example.test"})"};
+        }
+        if (request.starts_with("PATCH /api/v1/profile")) {
+            captured_profile_patch = request;
+            return {200,
+                    R"({"display_name":"DJ Test","actor":"me","instance":"music.example.test"})"};
+        }
         if (request.starts_with("POST /api/v1/tracks/1/favorite")) {
             return {204, ""};
         }
@@ -484,6 +572,27 @@ void testCapiMvp() {
         CHECK(text.find("\"capabilities\"") != std::string::npos);
         mbFree(providers);
     }
+
+    char* profile = mbcoreProfile(client, &err);
+    CHECK(profile != nullptr);
+    CHECK(err == nullptr);
+    if (profile) {
+        const std::string text(profile);
+        CHECK(text.find("\"display_name\":\"DJ Me\"") != std::string::npos);
+        CHECK(text.find("\"actor\":\"me\"") != std::string::npos);
+        CHECK(text.find("\"instance\":\"music.example.test\"") != std::string::npos);
+        mbFree(profile);
+    }
+
+    char* profile_set = mbcoreProfileSet(client, "DJ Test", &err);
+    CHECK(profile_set != nullptr);
+    CHECK(err == nullptr);
+    if (profile_set) {
+        CHECK(std::string(profile_set).find("\"status\":\"updated\"") != std::string::npos);
+        mbFree(profile_set);
+    }
+    CHECK(captured_profile_patch.find("PATCH /api/v1/profile") != std::string::npos);
+    CHECK(captured_profile_patch.find("\"display_name\":\"DJ Test\"") != std::string::npos);
 
     char* tracks = mbcoreTracks(client, &err);
     CHECK(tracks != nullptr);
@@ -573,6 +682,15 @@ void testCapiMvp() {
     }
     CHECK(captured_job_get.find("GET /api/v1/jobs/job-9") != std::string::npos);
 
+    // NULL display_name → NULL + текст ошибки (без сетевого запроса).
+    char* profile_no_name = mbcoreProfileSet(client, nullptr, &err);
+    CHECK(profile_no_name == nullptr);
+    CHECK(err != nullptr);
+    if (err) {
+        mbFree(err);
+        err = nullptr;
+    }
+
     // Неверный токен → NULL + текст ошибки в out_err.
     MbcoreClient* bad = mbcoreClientCreate(base.c_str(), "wrong-token");
     CHECK(bad != nullptr);
@@ -596,6 +714,8 @@ int main() {
     testApiFavorites();
     testApiFavoriteSet();
     testApiPlaysRecent();
+    testApiProfile();
+    testApiProfileSet();
     testApiUpload();
     testApiJob();
     testCapiMvp();

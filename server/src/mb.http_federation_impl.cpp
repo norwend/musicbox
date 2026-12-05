@@ -2,7 +2,9 @@
  *
  * Публичная часть (webfinger/actor/nodeinfo/inbox) обрабатывается до проверки
  * /api/v1 и до Bearer-авторизации (routeFederationPublic); API федерации
- * (/api/v1/federation/...) — под Bearer (routeFederationApi).
+ * (/api/v1/federation/...) — под Bearer (routeFederationApi). Там же рядом с
+ * настройками живёт профиль владельца (/api/v1/profile): display_name хранится
+ * в таблице settings, actor/instance берутся из конфига.
  *
  * Implementation unit модуля mb.http; общие помощники — в партиции mb.http:shared.
  */
@@ -46,6 +48,24 @@ int yearFromReleased(const std::string& released) {
     } catch (const std::exception&) {
         return 0;
     }
+}
+
+// Профиль владельца: display_name — из settings (default — имя актора),
+// actor/instance — из конфига сервера.
+json profileJson(const Mb::Config& cfg, const std::string& display_name) {
+    return makeObject({{"display_name", display_name},
+                       {"actor", cfg.actor_name},
+                       {"instance", cfg.instance_host}});
+}
+
+// Длина строки в символах UTF-8: байты продолжения (10xxxxxx) не считаются.
+// Нужно для лимита display_name «≤100 символов» (кириллица занимает 2 байта).
+std::size_t utf8Length(const std::string& text) {
+    std::size_t count = 0;
+    for (const unsigned char byte : text) {
+        if ((byte & 0xC0) != 0x80) ++count;
+    }
+    return count;
 }
 
 void handleInboxRequest(tcp::socket& sock, const http::request<http::string_body>& req,
@@ -479,6 +499,34 @@ bool routeFederationApi(Ctx& ctx) {
         database.setSetting("now_playing_audience", audience);
         sendJson(sock, req, http::status::ok,
                  makeObject({{"now_playing_audience", audience}}));
+        return true;
+    }
+    // Профиль владельца: единственное поле display_name живёт в settings
+    // (default — имя актора из конфига), actor/instance — всегда из конфига.
+    if (seg.size() == 3 && seg[2] == "profile" && req.method() == http::verb::get) {
+        sendJson(sock, req, http::status::ok,
+                 profileJson(cfg, database.setting("profile.display_name", cfg.actor_name)));
+        return true;
+    }
+    if (seg.size() == 3 && seg[2] == "profile" && req.method() == http::verb::patch) {
+        const auto body = parseBody(sock, req);
+        if (!body) return true;
+        if (!body->contains("display_name") || !(*body)["display_name"].is_string()) {
+            sendError(sock, req, http::status::bad_request, "display_name is required");
+            return true;
+        }
+        const std::string display_name = (*body)["display_name"].get<std::string>();
+        if (display_name.empty()) {
+            sendError(sock, req, http::status::bad_request, "display_name must not be empty");
+            return true;
+        }
+        if (utf8Length(display_name) > 100) {
+            sendError(sock, req, http::status::bad_request,
+                      "display_name is too long (max 100 characters)");
+            return true;
+        }
+        database.setSetting("profile.display_name", display_name);
+        sendJson(sock, req, http::status::ok, profileJson(cfg, display_name));
         return true;
     }
     if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "publish" &&

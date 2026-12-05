@@ -481,6 +481,37 @@ RECENT1=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/plays/recent?limit=
 RECENT1_COUNT=$(printf '%s' "$RECENT1" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["items"]))')
 [ "$RECENT1_COUNT" = "1" ] || { echo "$RECENT1"; echo "FAIL: plays/recent limit=1 should return 1 item"; exit 1; }
 
+echo "== профиль"
+PROFILE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/profile")
+echo "$PROFILE"
+case "$PROFILE" in
+    *'"display_name"'*) ;;
+    *) echo "FAIL: profile missing display_name"; exit 1 ;;
+esac
+case "$PROFILE" in
+    *'"actor"'*) ;;
+    *) echo "FAIL: profile missing actor"; exit 1 ;;
+esac
+case "$PROFILE" in
+    *'"instance"'*) ;;
+    *) echo "FAIL: profile missing instance"; exit 1 ;;
+esac
+PROFILE_PATCH_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{"display_name":"DJ Test"}' \
+    "http://127.0.0.1:$PORT/api/v1/profile")
+[ "$PROFILE_PATCH_CODE" = "200" ] || { echo "FAIL: profile PATCH ($PROFILE_PATCH_CODE)"; exit 1; }
+PROFILE2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/profile")
+echo "$PROFILE2"
+case "$PROFILE2" in
+    *'DJ Test'*) ;;
+    *) echo "FAIL: profile display_name not updated"; exit 1 ;;
+esac
+PROFILE_EMPTY_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{"display_name":""}' \
+    "http://127.0.0.1:$PORT/api/v1/profile")
+[ "$PROFILE_EMPTY_CODE" = "400" ] || {
+    echo "FAIL: empty display_name should be 400 ($PROFILE_EMPTY_CODE)"; exit 1; }
+
 echo "== library/tracks"
 LIB_TRACKS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/tracks")
 case "$LIB_TRACKS" in

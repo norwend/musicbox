@@ -91,6 +91,12 @@ json providerJson(const MBCore::Provider& provider) {
                 {"capabilities", capabilities}};
 }
 
+json profileJson(const MBCore::Profile& profile) {
+    return json{{"display_name", profile.display_name},
+                {"actor", profile.actor},
+                {"instance", profile.instance}};
+}
+
 int finishError(const MBCore::ApiError& error, char** out_err) {
     if (out_err) *out_err = dupString(error.message);
     return error.status == 0 ? MBCORE_ERR_TRANSPORT : MBCORE_ERR_HTTP;
@@ -292,6 +298,30 @@ char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, in
     }
     auto* impl = reinterpret_cast<ClientImpl*>(client);
     auto result = impl->api.providerSetEnabled(provider_id, enabled != 0);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"status", "updated"}}, out_err);
+}
+
+char* mbcoreProfile(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.profile();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(profileJson(*result), out_err);
+}
+
+char* mbcoreProfileSet(MbcoreClient* client, const char* display_name, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !display_name) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.profileSet(display_name);
     if (!result) return finishOfflineError(result.error(), out_err);
     return finishJsonOrError(json{{"status", "updated"}}, out_err);
 }
