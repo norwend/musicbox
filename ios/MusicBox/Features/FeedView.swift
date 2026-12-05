@@ -7,6 +7,7 @@ struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var trackNotFound = false
+    @State private var showAllRecent = false
 
     private var isEmpty: Bool {
         model.recentPlays.isEmpty && model.recommendations.isEmpty
@@ -26,6 +27,9 @@ struct FeedView: View {
                 .padding(.bottom, 24)
             }
             .navigationTitle(L10n.feed)
+            .navigationDestination(isPresented: $showAllRecent) {
+                AllRecentView()
+            }
             .statusOverlay(
                 StatusOverlay(
                     state: feedState,
@@ -81,8 +85,8 @@ struct FeedView: View {
 
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            NavigationLink {
-                AllRecentView()
+            Button {
+                showAllRecent = true
             } label: {
                 HStack(spacing: 4) {
                     Text(L10n.recentlyPlayed)
@@ -95,6 +99,7 @@ struct FeedView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(L10n.recentlyPlayed)
 
             VStack(spacing: 0) {
                 ForEach(Array(model.recentPlays.prefix(3))) { play in
