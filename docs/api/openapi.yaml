@@ -796,9 +796,8 @@ paths:
       x-plan: API-1
       summary: Плейлист с треками (детали)
       description: |
-        план API-1 (ui-spec §18): детали отдают треки в поле `items`.
-        Текущая реализация в коде отдаёт то же содержимое в поле `tracks`
-        (дельта зафиксирована; серверная задача API-1 переведёт на `items`).
+        ui-spec §18, API-1: детали плейлиста отдают треки в поле `items`
+        (Track — как в /library/tracks); остальные поля плейлиста сохраняются.
       security: [{ BearerAuth: [] }]
       responses:
         "200":
@@ -809,6 +808,7 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Playlist"
                   - type: object
+                    required: [items]
                     properties:
                       items:
                         type: array

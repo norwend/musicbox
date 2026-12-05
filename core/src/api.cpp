@@ -251,6 +251,23 @@ std::expected<std::vector<Playlist>, ApiError> ApiClient::playlists() {
     }
 }
 
+std::expected<PlaylistDetail, ApiError> ApiClient::playlist(std::int64_t id) {
+    auto response = get("/api/v1/playlists/" + std::to_string(id));
+    if (!response) return std::unexpected(response.error());
+    try {
+        const auto j = nlohmann::json::parse(response->body);
+        PlaylistDetail detail;
+        detail.playlist = parse_playlist(j);
+        // API-1: треки плейлиста — в поле items (Track как в /library/tracks).
+        if (j.contains("items") && j["items"].is_array()) {
+            for (const auto& item : j["items"]) detail.tracks.push_back(parse_track(item));
+        }
+        return detail;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
 std::expected<std::vector<Provider>, ApiError> ApiClient::providers() {
     auto response = get("/api/v1/providers");
     if (!response) return std::unexpected(response.error());

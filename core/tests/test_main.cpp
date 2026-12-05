@@ -246,6 +246,46 @@ void testApiAlbumDetail() {
     }
 }
 
+// API-1: ApiClient::playlist(id) — детали плейлиста, треки в поле items.
+void testApiPlaylistDetail() {
+    MBCore::FakeHttpClient fake({
+        {"http://x/api/v1/playlists/1",
+         jsonResponse(R"({"id":1,"name":"Favourites","description":"best of",
+            "visibility":"private","track_count":2,"cover_url":null,"shared":false,
+            "items":[
+              {"id":1,"album_id":1,"title":"Alpha","artist":"Test Artist","album":"Test Album",
+               "track_no":1,"duration":100,"format":"flac","playable_formats":["original"],"cover_url":null},
+              {"id":2,"album_id":1,"title":"Beta","artist":"Test Artist","album":"Test Album",
+               "track_no":2,"duration":200,"format":"mp3","playable_formats":["original"],"cover_url":null}
+            ]})")},
+        {"http://x/api/v1/playlists/2", jsonResponse("not found", 404)},
+    });
+    MBCore::ApiClient api(fake, "http://x", "tok");
+
+    auto detail = api.playlist(1);
+    CHECK(detail.has_value());
+    if (detail) {
+        CHECK(detail->playlist.id == "1");
+        CHECK(detail->playlist.name == "Favourites");
+        CHECK(detail->playlist.description == "best of");
+        CHECK(detail->playlist.visibility == "private");
+        CHECK(detail->playlist.track_count == 2);
+        CHECK(detail->tracks.size() == 2);
+        if (detail->tracks.size() == 2) {
+            CHECK(detail->tracks[0].title == "Alpha");
+            CHECK(detail->tracks[1].title == "Beta");
+        }
+    }
+    CHECK(fake.requests == 1);
+    CHECK(fake.last.method == "GET");
+    CHECK(fake.last.url == "http://x/api/v1/playlists/1");
+    CHECK(fake.last.headers.contains("Authorization"));
+
+    auto missing = api.playlist(2);
+    CHECK(!missing.has_value());
+    if (!missing) CHECK(missing.error().status == 404);
+}
+
 void testApiSearchEncoding() {
     MBCore::FakeHttpClient fake({
         {"http://x/api/v1/search?q=a%20b%26c",
@@ -512,6 +552,7 @@ int main() {
     testQueueRemove();
     testApiAlbums();
     testApiAlbumDetail();
+    testApiPlaylistDetail();
     testApiSearchEncoding();
     testApiErrorStatus();
     testApiTransportError();

@@ -971,6 +971,62 @@ void testCapiQueueAndExtras() {
     mbcoreClientDestroy(client);
 }
 
+// API-1: mbcorePlaylistDetail — детали плейлиста с items через C-API (MiniServer).
+void testCapiPlaylistDetail() {
+    MiniServer server([](const std::string& request) -> std::pair<int, std::string> {
+        if (request.find("Bearer good-token") == std::string::npos) {
+            return {401, R"({"error":"bad token"})"};
+        }
+        if (request.starts_with("GET /api/v1/playlists/7")) {
+            return {200, R"({"id":7,"name":"Favourites","description":"best of",
+                "visibility":"private","track_count":2,"cover_url":null,"shared":false,
+                "items":[
+                  {"id":1,"album_id":1,"title":"Alpha","artist":"A","album":"Alb",
+                   "track_no":1,"duration":100,"format":"flac","playable_formats":["original"],"cover_url":null},
+                  {"id":2,"album_id":1,"title":"Beta","artist":"A","album":"Alb",
+                   "track_no":2,"duration":200,"format":"flac","playable_formats":["original"],"cover_url":null}
+                ]})"};
+        }
+        return {404, R"({"error":"playlist not found"})"};
+    });
+    const std::string base = "http://127.0.0.1:" + std::to_string(server.port()) + "/";
+    MbcoreClient* client = mbcoreClientCreate(base.c_str(), "good-token");
+    CHECK(client != nullptr);
+    char* err = nullptr;
+
+    char* detail = mbcorePlaylistDetail(client, "7", &err);
+    CHECK(detail != nullptr);
+    CHECK(err == nullptr);
+    if (detail) {
+        const std::string json(detail);
+        CHECK(json.find("\"name\":\"Favourites\"") != std::string::npos);
+        CHECK(json.find("\"track_count\":2") != std::string::npos);
+        CHECK(json.find("\"items\"") != std::string::npos);
+        CHECK(json.find("\"title\":\"Alpha\"") != std::string::npos);
+        CHECK(json.find("\"title\":\"Beta\"") != std::string::npos);
+        mbFree(detail);
+    }
+
+    // 404 → NULL + out_err.
+    char* missing = mbcorePlaylistDetail(client, "8", &err);
+    CHECK(missing == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+
+    // Нечисловой id → NULL + out_err.
+    char* bad_id = mbcorePlaylistDetail(client, "abc", &err);
+    CHECK(bad_id == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+
+    // NULL client → NULL + out_err.
+    CHECK(mbcorePlaylistDetail(nullptr, "7", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) mbFree(err);
+
+    mbcoreClientDestroy(client);
+}
+
 }  // namespace
 
 int main() {
@@ -988,6 +1044,7 @@ int main() {
     testCapiMvp();
     testCapiFavoritesAndExtras();
     testCapiQueueAndExtras();
+    testCapiPlaylistDetail();
 
     if (g_failures == 0) {
         std::cout << "mbcore-mvp-tests: all checks passed\n";

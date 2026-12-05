@@ -6,6 +6,21 @@ struct MBCoreError: LocalizedError, Sendable {
     var errorDescription: String? { message }
 }
 
+/// Детали плейлиста (API-1, GET /api/v1/playlists/{id}): поля плейлиста + items-[Track].
+struct PlaylistDetail: Decodable, Sendable {
+    let id: String
+    let name: String
+    let description: String?
+    let visibility: String
+    let trackCount: Int
+    let items: [Track]
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, description, visibility, items
+        case trackCount = "track_count"
+    }
+}
+
 /// Обёртка над C-API mbcore (core/include/mbcore/capi.h).
 /// Бизнес-логика — в C++ ядре; здесь только вызовы и декодирование JSON.
 ///
@@ -62,6 +77,14 @@ actor CoreClient {
             mbcorePlaylists(handle, error)
         }
         return try JSONDecoder().decode(Items<Playlist>.self, from: data).items
+    }
+
+    /// Детали плейлиста (API-1): поля плейлиста + items-[Track].
+    func playlistDetail(id: String) throws -> PlaylistDetail {
+        let data = try jsonString { error in
+            mbcorePlaylistDetail(handle, id, error)
+        }
+        return try JSONDecoder().decode(PlaylistDetail.self, from: data)
     }
 
     func providers() throws -> [Provider] {

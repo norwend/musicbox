@@ -441,7 +441,7 @@ bool routeMedia(Ctx& ctx) {
                              {"track_count", playlist->track_count},
                              {"cover_url", nullptr},
                              {"shared", false},
-                             {"tracks", tracks}}));
+                             {"items", tracks}}));
         return true;
     }
     if (seg.size() == 4 && seg[2] == "playlists" && req.method() == http::verb::patch) {

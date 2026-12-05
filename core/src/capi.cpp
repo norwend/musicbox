@@ -309,6 +309,29 @@ char* mbcorePlaylists(MbcoreClient* client, char** out_err) {
     return finishJsonOrError(json{{"items", items}}, out_err);
 }
 
+char* mbcorePlaylistDetail(MbcoreClient* client, const char* playlist_id, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !playlist_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    std::int64_t id = 0;
+    try {
+        id = std::stoll(playlist_id);
+    } catch (const std::exception&) {
+        if (out_err) *out_err = dupString("invalid playlist id");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.playlist(id);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    json value = playlistJson(result->playlist);
+    json items = json::array();
+    for (const auto& track : result->tracks) items.push_back(trackJson(track));
+    value["items"] = items;
+    return finishJsonOrError(value, out_err);
+}
+
 char* mbcoreProviders(MbcoreClient* client, char** out_err) {
     if (out_err) *out_err = nullptr;
     if (!client) {

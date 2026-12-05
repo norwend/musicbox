@@ -35,11 +35,13 @@ int mbcoreStreamUrl(MbcoreClient* client, int64_t track_id, char** out_url, char
 
 /* ---- MVP: данные для iOS-клиента ----
  * Возвращают JSON (освобождается mbFree()): {"items":[...]} для списков,
- * {"status":"updated"} для setEnabled. При ошибке возвращают NULL и пишут
- * текст ошибки в *out_err.
+ * {"status":"updated"} для setEnabled. mbcorePlaylistDetail (API-1) отдаёт
+ * объект плейлиста с полем items:[Track…] (Track — как в /library/tracks).
+ * При ошибке возвращают NULL и пишут текст ошибки в *out_err.
  */
 char* mbcoreTracks(MbcoreClient* client, char** out_err);
 char* mbcorePlaylists(MbcoreClient* client, char** out_err);
+char* mbcorePlaylistDetail(MbcoreClient* client, const char* playlist_id, char** out_err);
 char* mbcoreProviders(MbcoreClient* client, char** out_err);
 char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, int enabled,
                                char** out_err);

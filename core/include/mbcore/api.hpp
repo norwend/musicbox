@@ -31,6 +31,12 @@ struct Playlist {
     int track_count{};
 };
 
+// Детали плейлиста (GET /api/v1/playlists/{id}, API-1): поля плейлиста + items-[Track].
+struct PlaylistDetail {
+    Playlist playlist;
+    std::vector<Track> tracks;
+};
+
 // Провайдер (аддон) из GET /api/v1/providers.
 struct Provider {
     std::string id;
@@ -98,6 +104,8 @@ public:
     [[nodiscard]] std::expected<std::vector<Track>, ApiError> search(std::string_view query);
     [[nodiscard]] std::expected<std::vector<Track>, ApiError> tracks();
     [[nodiscard]] std::expected<std::vector<Playlist>, ApiError> playlists();
+    // API-1: детали плейлиста с треками (items).
+    [[nodiscard]] std::expected<PlaylistDetail, ApiError> playlist(std::int64_t id);
     [[nodiscard]] std::expected<std::vector<Provider>, ApiError> providers();
     [[nodiscard]] std::expected<void, ApiError> providerSetEnabled(const std::string& id, bool enabled);
     [[nodiscard]] std::expected<Favorites, ApiError> favorites();
