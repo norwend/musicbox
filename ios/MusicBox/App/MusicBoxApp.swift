@@ -61,6 +61,9 @@ final class AppModel {
     private(set) var playlistsState: LoadState = .idle
     private(set) var providersState: LoadState = .idle
     private(set) var favoritesState: LoadState = .idle
+    /// Ошибка обновления избранного (toggle): показывается баннером, не полноэкранной
+    /// ошибкой и не прячет контент (BUG-4).
+    private(set) var favoriteError: String?
     private(set) var recentPlaysState: LoadState = .idle
     private(set) var recommendationsState: LoadState = .idle
     private(set) var profileState: LoadState = .idle
@@ -180,12 +183,14 @@ final class AppModel {
     }
 
     /// Синхронизация @Observable-биндинга с кэшем избранного mbcore.
+    /// Успешная синхронизация (toggle или loadFavorites) снимает баннер ошибки избранного.
     private func refreshFavoritesMirror() async throws {
         let favorites = try await client.favoritesCached()
         favTracks = favorites.tracks
         favAlbums = favorites.albums
         favPlaylists = favorites.playlists
         favoritesState = .loaded
+        favoriteError = nil
     }
 
     func loadRecentPlays() async {
@@ -319,15 +324,21 @@ final class AppModel {
     }
 
     /// Переключение избранного: оптимистичный toggle + откат и ресинк — в mbcore (U2),
-    /// Swift лишь перечитывает @Observable-зеркало.
+    /// Swift лишь перечитывает @Observable-зеркало. Ошибка не переводит список в
+    /// полноэкранное `.failed` — только баннер `favoriteError` (BUG-4).
     func toggleFavorite(kind: String, id: String) async {
         do {
             let on = !isFavorite(kind: kind, id: id)
             try await client.favoriteToggle(kind: kind, id: id, on: on)
             try await refreshFavoritesMirror()
         } catch {
-            favoritesState = .failed(L10n.message(for: error))
+            favoriteError = L10n.message(for: error)
         }
+    }
+
+    /// Закрыть баннер ошибки обновления избранного (UIX-13).
+    func clearFavoriteError() {
+        favoriteError = nil
     }
 
     // MARK: Импорт

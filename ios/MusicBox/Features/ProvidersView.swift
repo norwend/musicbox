@@ -37,14 +37,15 @@ struct ProvidersView: View {
             }
         }
         .navigationTitle(L10n.addons)
-        .overlay {
+        .statusOverlay(
             StatusOverlay(
                 state: model.providersState,
                 isEmpty: model.providers.isEmpty,
                 emptyTitle: L10n.noAddons,
                 emptySystemImage: "puzzlepiece.extension",
-                emptyDescription: Text(L10n.noAddonsDescription))
-        }
+                emptyDescription: Text(L10n.noAddonsDescription),
+                retry: { Task { await model.loadProviders() } },
+                bannerOnNonEmpty: true))
         .sheet(item: $configProvider) { provider in
             ProviderConfigSheet(provider: provider)
         }

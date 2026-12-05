@@ -466,6 +466,24 @@
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Некорректный запрос" } }
       }
     },
+    "error.retry" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Повторить" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Повторить" } }
+      }
+    },
+    "error.close" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Закрыть" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Закрыть" } }
+      }
+    },
+    "favorites.updateFailed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Не удалось обновить избранное" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Не удалось обновить избранное" } }
+      }
+    },
     "Quotas" : {
       "localizations" : {
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Квоты" } }

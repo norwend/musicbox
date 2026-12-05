@@ -31,15 +31,17 @@ struct SearchView: View {
                     L10n.search,
                     systemImage: "magnifyingglass",
                     description: Text(L10n.noResultsDescription))
-            } else {
-                StatusOverlay(
-                    state: model.searchState,
-                    isEmpty: model.searchResults.isEmpty,
-                    emptyTitle: L10n.noResults,
-                    emptySystemImage: "magnifyingglass",
-                    emptyDescription: Text(L10n.noResultsDescription))
             }
         }
+        .statusOverlay(
+            StatusOverlay(
+                state: trimmed.isEmpty ? .idle : model.searchState,
+                isEmpty: !trimmed.isEmpty && model.searchResults.isEmpty,
+                emptyTitle: L10n.noResults,
+                emptySystemImage: "magnifyingglass",
+                emptyDescription: Text(L10n.noResultsDescription),
+                retry: { Task { await model.search(query) } },
+                bannerOnNonEmpty: true))
         .task(id: query) {
             // Небольшой debounce, чтобы не дёргать сервер на каждый символ.
             try? await Task.sleep(for: .milliseconds(250))

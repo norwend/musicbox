@@ -76,24 +76,26 @@ struct LibraryView: View {
         switch segment {
         case .albums:
             AlbumGrid(albums: model.albums)
-                .overlay {
+                .statusOverlay(
                     StatusOverlay(
                         state: model.albumsState,
                         isEmpty: model.albums.isEmpty,
                         emptyTitle: L10n.noAlbums,
                         emptySystemImage: "opticaldisc",
-                        emptyDescription: Text(L10n.noAlbumsDescription))
-                }
+                        emptyDescription: Text(L10n.noAlbumsDescription),
+                        retry: { Task { await model.loadAlbums() } },
+                        bannerOnNonEmpty: true))
         case .artists:
             artistsGrid
-                .overlay {
+                .statusOverlay(
                     StatusOverlay(
                         state: model.artistsState,
                         isEmpty: model.artists.isEmpty,
                         emptyTitle: L10n.noArtists,
                         emptySystemImage: "music.mic",
-                        emptyDescription: Text(L10n.noArtistsDescription))
-                }
+                        emptyDescription: Text(L10n.noArtistsDescription),
+                        retry: { Task { await model.loadArtists() } },
+                        bannerOnNonEmpty: true))
         case .years:
             yearsGrid
         case .genres:

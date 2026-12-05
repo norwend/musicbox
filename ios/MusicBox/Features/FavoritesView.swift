@@ -5,17 +5,28 @@ import SwiftUI
 struct FavoritesView: View {
     @Environment(AppModel.self) private var model
 
+    private var favoritesAreEmpty: Bool {
+        model.favTracks.isEmpty && model.favAlbums.isEmpty && model.favPlaylists.isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section(L10n.tracksSection) {
-                    if model.favTracks.isEmpty {
-                        ContentUnavailableView(
-                            L10n.noFavoriteTracks,
-                            systemImage: "heart.slash",
-                            description: Text(L10n.noFavoriteTracksDescription))
+                // Ошибка toggle избранного — баннер первой секцией, контент не прячется (BUG-4).
+                if let favoriteError = model.favoriteError {
+                    Section {
+                        ErrorBanner(
+                            message: favoriteError,
+                            onClose: { model.clearFavoriteError() })
+                            .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
-                    } else {
+                            .listRowSeparator(.hidden)
+                    }
+                }
+
+                // Пустой список песен не показывает секцию: единственная надпись — overlay (BUG-4-A).
+                if !model.favTracks.isEmpty {
+                    Section(L10n.tracksSection) {
                         ForEach(model.favTracks) { track in
                             HStack(spacing: 12) {
                                 Button {
@@ -49,16 +60,15 @@ struct FavoritesView: View {
             .navigationDestination(for: Album.self) { album in
                 AlbumView(album: album)
             }
-            .overlay {
+            .statusOverlay(
                 StatusOverlay(
                     state: model.favoritesState,
-                    isEmpty: model.favTracks.isEmpty
-                        && model.favAlbums.isEmpty
-                        && model.favPlaylists.isEmpty,
+                    isEmpty: favoritesAreEmpty,
                     emptyTitle: L10n.noFavoriteTracks,
                     emptySystemImage: "heart",
-                    emptyDescription: Text(L10n.noFavoriteTracksDescription))
-            }
+                    emptyDescription: Text(L10n.noFavoriteTracksDescription),
+                    retry: { Task { await model.loadFavorites() } },
+                    bannerOnNonEmpty: true))
             .task { await model.loadFavorites() }
             .refreshable { await model.loadFavorites() }
         }
@@ -113,13 +123,14 @@ private struct FavoritePlaylistsView: View {
             }
         }
         .navigationTitle(L10n.playlists)
-        .overlay {
+        .statusOverlay(
             StatusOverlay(
                 state: model.favoritesState,
                 isEmpty: model.favPlaylists.isEmpty,
                 emptyTitle: L10n.noFavoritePlaylists,
                 emptySystemImage: "heart.slash",
-                emptyDescription: Text(L10n.noFavoritePlaylistsDescription))
-        }
+                emptyDescription: Text(L10n.noFavoritePlaylistsDescription),
+                retry: { Task { await model.loadFavorites() } },
+                bannerOnNonEmpty: true))
     }
 }

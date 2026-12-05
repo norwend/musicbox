@@ -27,14 +27,15 @@ struct PlaylistsView: View {
             }
         }
         .navigationTitle(L10n.playlists)
-        .overlay {
+        .statusOverlay(
             StatusOverlay(
                 state: model.playlistsState,
                 isEmpty: model.playlists.isEmpty,
                 emptyTitle: L10n.noPlaylists,
                 emptySystemImage: "list.bullet",
-                emptyDescription: Text(L10n.noPlaylistsDescription))
-        }
+                emptyDescription: Text(L10n.noPlaylistsDescription),
+                retry: { Task { await model.loadPlaylists() } },
+                bannerOnNonEmpty: true))
         .task {
             await model.loadPlaylists()
             await model.loadFavorites()

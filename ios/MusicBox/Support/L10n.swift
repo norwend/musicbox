@@ -101,6 +101,7 @@ enum L10n {
     }
     static var removeFromFavorites: String { String(localized: "Remove from Favorites") }
     static var addToFavorites: String { String(localized: "Add to Favorites") }
+    static var favoritesUpdateFailed: String { String(localized: "favorites.updateFailed") }
 
     // MARK: Лента
     static var recentlyPlayed: String { String(localized: "Recently Played") }
@@ -144,6 +145,8 @@ enum L10n {
     static var errorTimeout: String { String(localized: "error.timeout") }
     static var errorInternal: String { String(localized: "error.internal") }
     static var errorInvalidArg: String { String(localized: "error.invalidArg") }
+    static var errorRetry: String { String(localized: "error.retry") }
+    static var errorClose: String { String(localized: "error.close") }
 
     // MARK: Настройки: квоты/паки
     static var quotas: String { String(localized: "Quotas") }

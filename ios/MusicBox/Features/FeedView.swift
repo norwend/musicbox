@@ -62,14 +62,20 @@ struct FeedView: View {
                 }
             }
             .navigationTitle(L10n.feed)
-            .overlay {
+            .statusOverlay(
                 StatusOverlay(
                     state: feedState,
                     isEmpty: isEmpty,
                     emptyTitle: L10n.feedEmpty,
                     emptySystemImage: "sparkles.rectangle.stack",
-                    emptyDescription: Text(L10n.feedEmptyDescription))
-            }
+                    emptyDescription: Text(L10n.feedEmptyDescription),
+                    retry: {
+                        Task {
+                            await model.loadRecentPlays()
+                            await model.loadRecommendations()
+                        }
+                    },
+                    bannerOnNonEmpty: true))
             .task {
                 await model.loadRecentPlays()
                 await model.loadRecommendations()

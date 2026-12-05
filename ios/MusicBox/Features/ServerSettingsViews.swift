@@ -13,14 +13,15 @@ struct QuotasView: View {
                     countStyle: .file))
         }
         .navigationTitle(L10n.quotas)
-        .overlay {
+        .statusOverlay(
             StatusOverlay(
                 state: model.quotasState,
                 isEmpty: model.quotas.isEmpty,
                 emptyTitle: L10n.noQuotas,
                 emptySystemImage: "externaldrive",
-                emptyDescription: Text(L10n.noQuotasDescription))
-        }
+                emptyDescription: Text(L10n.noQuotasDescription),
+                retry: { Task { await model.loadQuotas() } },
+                bannerOnNonEmpty: true))
         .task { await model.loadQuotas() }
         .refreshable { await model.loadQuotas() }
     }
@@ -41,14 +42,15 @@ struct PacksView: View {
             }
         }
         .navigationTitle(L10n.packs)
-        .overlay {
+        .statusOverlay(
             StatusOverlay(
                 state: model.packsState,
                 isEmpty: model.packs.isEmpty,
                 emptyTitle: L10n.noPacks,
                 emptySystemImage: "shippingbox",
-                emptyDescription: Text(L10n.noPacksDescription))
-        }
+                emptyDescription: Text(L10n.noPacksDescription),
+                retry: { Task { await model.loadPacks() } },
+                bannerOnNonEmpty: true))
         .task { await model.loadPacks() }
         .refreshable { await model.loadPacks() }
     }

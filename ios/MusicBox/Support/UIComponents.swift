@@ -106,7 +106,7 @@ struct ErrorBanner: View {
                 .lineLimit(2)
             Spacer()
             if let onRetry {
-                Button(L10n.retry, action: onRetry)
+                Button(L10n.errorRetry, action: onRetry)
                     .font(.footnote.bold())
             }
             if let onClose {
@@ -114,7 +114,7 @@ struct ErrorBanner: View {
                     Image(systemName: "xmark")
                         .font(.footnote)
                 }
-                .accessibilityLabel(L10n.close)
+                .accessibilityLabel(L10n.errorClose)
             }
         }
         .padding(.horizontal, 16)
@@ -133,24 +133,38 @@ struct ErrorBanner: View {
 
 // MARK: - Состояние экрана (загрузка / ошибка / пусто)
 
+/// Состояние экрана по BUG-4/UIX-15:
+/// - загрузка при пустом контенте — `ProgressView`;
+/// - ошибка при пустом контенте — полноэкранный `ContentUnavailableView` + «Повторить»;
+/// - ошибка при непустом контенте и `bannerOnNonEmpty` — баннер UIX-13 (НЕ overlay,
+///   размещается вызывающим через `safeAreaInset(edge: .top)`/секцию, см. `statusOverlay`);
+/// - иначе пусто — `ContentUnavailableView`.
 struct StatusOverlay: View {
     let state: LoadState
     let isEmpty: Bool
     let emptyTitle: String
     let emptySystemImage: String
     let emptyDescription: Text?
+    var retry: (() -> Void)? = nil
+    var bannerOnNonEmpty: Bool = true
 
     var body: some View {
         Group {
             switch state {
             case .loading where isEmpty:
                 ProgressView()
-            case .failed(let message):
+            case .failed(let message) where isEmpty:
                 ContentUnavailableView {
                     Label(L10n.error, systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(message)
+                } actions: {
+                    if let retry {
+                        Button(L10n.errorRetry, action: retry)
+                    }
                 }
+            case .failed(let message) where !isEmpty && bannerOnNonEmpty:
+                ErrorBanner(message: message, onRetry: retry)
             default:
                 if isEmpty {
                     ContentUnavailableView(
@@ -160,5 +174,37 @@ struct StatusOverlay: View {
                 }
             }
         }
+    }
+}
+
+extension View {
+    /// Полный статус экрана: `StatusOverlay` для загрузки/пустоты/полноэкранной ошибки
+    /// кладётся в `overlay`, а баннер ошибки при непустом контенте — в
+    /// `safeAreaInset(edge: .top)`, чтобы не перекрывать строки (BUG-4, UIX-13-2).
+    @MainActor
+    func statusOverlay(_ status: StatusOverlay) -> some View {
+        self
+            .overlay {
+                StatusOverlay(
+                    state: status.state,
+                    isEmpty: status.isEmpty,
+                    emptyTitle: status.emptyTitle,
+                    emptySystemImage: status.emptySystemImage,
+                    emptyDescription: status.emptyDescription,
+                    retry: status.retry,
+                    bannerOnNonEmpty: false)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if status.bannerOnNonEmpty, !status.isEmpty, status.state.errorMessage != nil {
+                    StatusOverlay(
+                        state: status.state,
+                        isEmpty: status.isEmpty,
+                        emptyTitle: status.emptyTitle,
+                        emptySystemImage: status.emptySystemImage,
+                        emptyDescription: status.emptyDescription,
+                        retry: status.retry,
+                        bannerOnNonEmpty: true)
+                }
+            }
     }
 }

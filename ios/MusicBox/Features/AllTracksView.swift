@@ -19,14 +19,15 @@ struct AllTracksView: View {
             }
         }
         .navigationTitle(L10n.tracksSection)
-        .overlay {
+        .statusOverlay(
             StatusOverlay(
                 state: model.tracksState,
                 isEmpty: model.tracks.isEmpty,
                 emptyTitle: L10n.noTracks,
                 emptySystemImage: "music.note.list",
-                emptyDescription: Text(L10n.noAlbumsDescription))
-        }
+                emptyDescription: Text(L10n.noAlbumsDescription),
+                retry: { Task { await model.loadTracks() } },
+                bannerOnNonEmpty: true))
         .task {
             await model.loadTracks()
             await model.loadFavorites()
