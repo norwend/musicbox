@@ -15,17 +15,26 @@ struct MiniPlayerView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "music.note")
-                .foregroundStyle(.secondary)
-            Text(player.currentTrack?.title ?? "Ничего не играет")
-                .font(.subheadline)
-                .lineLimit(1)
+            RoundedRectangle(cornerRadius: 6)
+                .fill(.quaternary)
+                .frame(width: 36, height: 36)
+                .overlay(Image(systemName: "music.note"))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(player.currentTrack?.title ?? "Ничего не играет")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Text(player.currentTrack?.artist ?? "MusicBox")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Spacer()
             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .foregroundStyle(.secondary)
+                .font(.title3)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
+        .padding(10)
+        .glassEffect(.regular, in: .capsule)  // Liquid Glass (iOS 26+)
+        .clipShape(.capsule)
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
     }
 }

@@ -1,44 +1,50 @@
 import SwiftUI
 
-/// Вкладка «Избранное»: три сегмента — Альбомы / Треки / Плейлисты. Пока заглушки.
+/// Вкладка «Избранное»: верхние 2/3 — избранные треки,
+/// нижняя треть — иконки/обложки разделов (Альбомы/Треки/Плейлисты).
 struct FavoritesView: View {
-    private enum FavoritesSection: String, CaseIterable, Identifiable {
-        case albums = "Альбомы"
-        case tracks = "Треки"
-        case playlists = "Плейлисты"
-
-        var id: String { rawValue }
-
-        var icon: String {
-            switch self {
-            case .albums: "opticaldisc"
-            case .tracks: "music.note.list"
-            case .playlists: "list.bullet"
-            }
-        }
-    }
-
-    @State private var section: FavoritesSection = .albums
-
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker("Раздел", selection: $section) {
-                    ForEach(FavoritesSection.allCases) { section in
-                        Text(section.rawValue).tag(section)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
+            GeometryReader { geometry in
+                VStack(spacing: 0) {
+                    ContentUnavailableView(
+                        "Избранные треки",
+                        systemImage: "music.note.list",
+                        description: Text("Здесь будет список любимых треков."))
+                        .frame(height: geometry.size.height * 2 / 3)
 
-                ContentUnavailableView(
-                    "Пока пусто",
-                    systemImage: section.icon,
-                    description: Text("Избранные \(section.rawValue.lowercased()) появятся здесь."))
-                Spacer()
+                    HStack(spacing: 16) {
+                        FavoriteSectionButton(title: "Альбомы", icon: "opticaldisc")
+                        FavoriteSectionButton(title: "Треки", icon: "music.note.list", isActive: true)
+                        FavoriteSectionButton(title: "Плейлисты", icon: "list.bullet")
+                    }
+                    .padding()
+                    .frame(height: geometry.size.height / 3)
+                }
             }
             .navigationTitle("Избранное")
         }
+    }
+}
+
+private struct FavoriteSectionButton: View {
+    let title: String
+    let icon: String
+    var isActive = false
+
+    var body: some View {
+        NavigationLink {
+            PlaceholderScreen(title: title)
+        } label: {
+            VStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(isActive ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.quaternary))
+                    .frame(width: 72, height: 72)
+                    .overlay(Image(systemName: icon).font(.title).foregroundStyle(isActive ? .tint : .secondary))
+                Text(title)
+                    .font(.caption)
+            }
+        }
+        .buttonStyle(.plain)
     }
 }

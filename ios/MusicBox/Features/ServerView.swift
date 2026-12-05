@@ -19,11 +19,6 @@ struct ServerView: View {
                         Label("XMPP", systemImage: "message")
                     }
                 }
-                Section("Пространства (хабы)") {
-                    NavigationLink { PlaceholderScreen(title: "Хабы") } label: {
-                        Label("Мои пространства", systemImage: "square.grid.2x2")
-                    }
-                }
                 Section("Профиль") {
                     NavigationLink { PlaceholderScreen(title: "Профиль") } label: {
                         Label("Профиль", systemImage: "person.crop.circle")
