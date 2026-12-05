@@ -354,4 +354,36 @@ std::expected<Job, ApiError> ApiClient::job(const std::string& id) {
     }
 }
 
+
+std::expected<std::vector<RecommendationCard>, ApiError> ApiClient::recommendations(
+    std::int64_t track_id, int limit) {
+    const auto response = get("/api/v1/recommendations",
+                              "track_id=" + std::to_string(track_id) +
+                                  "&limit=" + std::to_string(limit));
+    if (!response) return std::unexpected(response.error());
+    if (!response->ok()) return std::unexpected(ApiError{response->body, response->status});
+    try {
+        const auto document = nlohmann::json::parse(response->body);
+        std::vector<RecommendationCard> out;
+        if (document.contains("items") && document["items"].is_array()) {
+            for (const auto& item : document["items"]) {
+                RecommendationCard card;
+                card.source = item.value("source", "");
+                card.track = item.value("track", "");
+                card.artist = item.value("artist", "");
+                card.reason = item.value("reason", "");
+                if (item.contains("actions") && item["actions"].is_array()) {
+                    for (const auto& action : item["actions"]) {
+                        card.actions.push_back(action.get<std::string>());
+                    }
+                }
+                out.push_back(std::move(card));
+            }
+        }
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
 }  // namespace mbcore

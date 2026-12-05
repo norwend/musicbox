@@ -60,6 +60,14 @@ struct UploadJob {
     std::string status;
 };
 
+struct RecommendationCard {
+    std::string source;
+    std::string track;
+    std::string artist;
+    std::string reason;
+    std::vector<std::string> actions;
+};
+
 // Задача сервера из GET /api/v1/jobs/{id}.
 struct Job {
     std::string id;
@@ -94,6 +102,10 @@ public:
     [[nodiscard]] std::expected<UploadJob, ApiError> upload(const std::string& filename,
                                                             const std::string& data);
     [[nodiscard]] std::expected<Job, ApiError> job(const std::string& id);
+
+    // Рекомендации от аддонов (посев — локальный трек).
+    std::expected<std::vector<RecommendationCard>, ApiError> recommendations(
+        std::int64_t track_id, int limit = 5);
 
     [[nodiscard]] std::string streamUrl(std::int64_t track_id) const;
     [[nodiscard]] const std::string& baseUrl() const { return base_url_; }

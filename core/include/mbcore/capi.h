@@ -89,3 +89,6 @@ const char* mbcoreVersion(void);
 #endif
 
 #endif /* MBCORE_CAPI_H */
+
+/* Рекомендации от аддонов: {"items":[{"source","track","artist","reason","actions"}]} */
+char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, char** out_err);

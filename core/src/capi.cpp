@@ -421,3 +421,25 @@ void mbFree(char* ptr) { std::free(ptr); }
 const char* mbcoreVersion(void) { return "0.2.0"; }
 
 }  // extern "C"
+
+char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.recommendations(track_id, limit);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    json items = json::array();
+    for (const auto& card : *result) {
+        json item;
+        item["source"] = card.source;
+        item["track"] = card.track;
+        item["artist"] = card.artist;
+        item["reason"] = card.reason;
+        item["actions"] = card.actions;
+        items.push_back(std::move(item));
+    }
+    return finishJsonOrError(json{{"items", items}}, out_err);
+}
