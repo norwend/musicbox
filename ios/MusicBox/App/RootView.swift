@@ -31,8 +31,8 @@ struct RootView: View {
                     // assertionFailure в EnvironmentValues.subscript — см. crash log
                     // EXC_BREAKPOINT / EnvironmentBox.update → MiniPlayerView.
                     .environment(player)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 4)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 8)
             }
         }
         .sheet(isPresented: $showPlayer) {

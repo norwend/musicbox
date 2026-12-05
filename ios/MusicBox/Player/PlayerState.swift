@@ -89,6 +89,18 @@ final class PlayerState {
         updateNowPlayingInfo()
     }
 
+    /// Остановить воспроизведение и убрать мини-плеер (UIX-2, кнопка ✕).
+    /// Код соответствует `PlayerState.stop()` из `specs/bugs.md` §BUG-3-2.
+    func stop() {
+        stopCurrentPlayback()
+        currentTrack = nil
+        isPlaying = false
+        currentTime = 0
+        duration = 0
+        upNext = []
+        updateNowPlayingInfo()
+    }
+
     func seek(to seconds: Double) {
         guard let avPlayer else { return }
         let upperBound = duration > 0 ? duration : max(seconds, 0)
@@ -398,53 +410,76 @@ final class PlayerState {
     }
 }
 
-/// Мини-плеер над таб-баром: обложка + прогресс + управление, системное стекло.
+/// Мини-плеер над таб-баром (UIX-2): ✕, обложка 36×36, название/исполнитель,
+/// Spacer, play/pause; системное стекло-капсула.
+///
+/// Капсула — НЕ внешняя `Button` (вложенные кнопки запрещены): тап по ней
+/// открывает полный плеер через `onTapGesture`, а ✕ и play/pause — отдельные
+/// `Button(.plain)` в HStack, которые перехватывают собственные тапы.
 struct MiniPlayerView: View {
     @Environment(PlayerState.self) private var player
     let onTap: () -> Void
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                Group {
-                    if let artwork = player.artwork {
-                        Image(uiImage: artwork)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(.quaternary)
-                            .overlay(Image(systemName: "music.note").foregroundStyle(.secondary))
-                    }
-                }
-                .frame(width: 36, height: 36)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+        HStack(spacing: 12) {
+            Button {
+                player.stop()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.close)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(player.currentTrack?.title ?? L10n.nothingPlaying)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                    Text(player.currentTrack?.artist ?? "MusicBox")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
+            artwork
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(player.currentTrack?.title ?? L10n.nothingPlaying)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Text(player.currentTrack?.artist ?? "MusicBox")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            Button {
+                player.toggle()
+            } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.title3)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .padding(10)
-            .overlay(alignment: .bottom) {
-                ProgressView(value: player.currentTime, total: max(player.duration, 1))
-                    .progressViewStyle(.linear)
-                    .tint(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 2)
-            }
-            .glassEffect(.regular, in: .capsule)
-            .clipShape(.capsule)
+            .buttonStyle(.plain)
+            .accessibilityLabel(player.isPlaying ? L10n.pause : L10n.play)
         }
-        .buttonStyle(.plain)
+        .padding(10)
+        .contentShape(.capsule)
+        .onTapGesture { onTap() }
+        .glassEffect(.regular, in: .capsule)
+        .clipShape(.capsule)
         .accessibilityLabel(player.currentTrack?.title ?? L10n.nothingPlaying)
+    }
+
+    private var artwork: some View {
+        Group {
+            if let artwork = player.artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(.quaternary)
+                    .overlay(Image(systemName: "music.note").foregroundStyle(.secondary))
+            }
+        }
+        .frame(width: 36, height: 36)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 }
