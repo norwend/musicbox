@@ -358,6 +358,17 @@ final class PlayerState {
         }
     }
 
+    /// Обработчик обложки Now Playing. Обязан быть nonisolated: MediaPlayer вызывает
+    /// его на своей внутренней очереди (*/accessQueue, jpegDataWithSize:), а замыкание,
+    /// созданное внутри @MainActor-метода, наследует изоляцию MainActor и даёт
+    /// Swift-runtime assertion → крэш (см. docs/specs/bugs.md BUG-6,
+    /// крэш-лог LiveContainer-2026-12-05-231145.ips).
+    nonisolated private static func nowPlayingArtworkHandler(
+        _ box: SendableImage
+    ) -> @Sendable (CGSize) -> UIImage {
+        { _ in box.image }
+    }
+
     private func updateNowPlayingInfo() {
         guard let track = currentTrack else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -374,9 +385,9 @@ final class PlayerState {
             info[MPMediaItemPropertyPlaybackDuration] = duration
         }
         if let box = artworkForNowPlaying {
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: box.image.size) { _ in
-                box.image
-            }
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(
+                boundsSize: box.image.size,
+                requestHandler: Self.nowPlayingArtworkHandler(box))
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
