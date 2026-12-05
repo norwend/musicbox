@@ -22,10 +22,15 @@ struct RootView: View {
                 ServerView()
             }
         }
-        .environment(player)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if player.currentTrack != nil {
                 MiniPlayerView(onTap: { showPlayer = true })
+                    // Контент safeAreaInset не наследует окружение, применённое к
+                    // модифицируемому виду: без явного environment(player) первый же
+                    // рендер мини-плеера (момент старта воспроизведения) падает с
+                    // assertionFailure в EnvironmentValues.subscript — см. crash log
+                    // EXC_BREAKPOINT / EnvironmentBox.update → MiniPlayerView.
+                    .environment(player)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
             }
@@ -48,6 +53,10 @@ struct RootView: View {
         .sheet(isPresented: $showSetup) {
             NavigationStack { ConnectionView() }
         }
+        // Окружение для вкладок: PlayerView пушится в NavigationStack внутри Tab.
+        // Применяем после safeAreaInset/sheet — контент этих модификаторов
+        // не наследует environment, навешенный до них.
+        .environment(player)
         .onAppear {
             showSetup = !model.isSetupDone
         }

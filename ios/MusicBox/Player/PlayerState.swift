@@ -149,7 +149,11 @@ final class PlayerState {
         ) { [weak self] time in
             let seconds = time.seconds
             Task { @MainActor in
-                self?.currentTime = seconds
+                // Недоступный/битый источник даёт невалидный CMTime → NaN/∞.
+                // NaN утекает в PlayerView (Int(displayedTime)) и Now Playing,
+                // где Int(Double.nan) — это trap (второй краш того же сценария).
+                guard seconds.isFinite else { return }
+                self?.currentTime = max(0, seconds)
                 self?.updateNowPlayingInfo()
             }
         }
