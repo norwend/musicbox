@@ -5,6 +5,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var player = PlayerState()
+    @State private var showSetup = !UserDefaults.standard.bool(forKey: "serverSetupDone")
 
     var body: some View {
         TabView {
@@ -18,6 +19,9 @@ struct RootView: View {
         .environment(player)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MiniPlayerView()
+        }
+        .sheet(isPresented: $showSetup) {
+            NavigationStack { ConnectionView() }
         }
     }
 }

@@ -17,24 +17,35 @@ struct MusicBoxApp: App {
 @Observable
 @MainActor
 final class AppModel {
-    let client: CoreClient
-    let token: String
-    let baseURL: URL?
+    private(set) var client: CoreClient
+    var token: String {
+        didSet { UserDefaults.standard.set(token, forKey: "serverToken") }
+    }
+    var baseURL: String {
+        didSet { UserDefaults.standard.set(baseURL, forKey: "serverBaseURL") }
+    }
 
     var albums: [Album] = []
     var isLoading = false
     var errorMessage: String?
 
     init(baseURL: String, token: String) {
-        self.client = CoreClient(baseURL: baseURL, token: token)
+        self.baseURL = baseURL
         self.token = token
-        self.baseURL = URL(string: baseURL)
+        self.client = CoreClient(baseURL: baseURL, token: token)
+    }
+
+    /// Переподключение к другому серверу (экран «Подключение»).
+    func updateConnection(baseURL: String, token: String) {
+        self.baseURL = baseURL
+        self.token = token
+        self.client = CoreClient(baseURL: baseURL, token: token)
     }
 
     /// Обложки/артворк приходят относительным путём (/api/v1/artwork/1) — резолвим от baseURL.
     func artworkURL(for path: String?) -> URL? {
-        guard let path, let baseURL else { return nil }
-        return URL(string: path, relativeTo: baseURL)
+        guard let path else { return nil }
+        return URL(string: path, relativeTo: URL(string: baseURL))
     }
 
     func loadAlbums() async {

@@ -6,6 +6,11 @@ struct ServerView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Подключение") {
+                    NavigationLink { ConnectionView() } label: {
+                        Label("Подключение к серверу", systemImage: "network")
+                    }
+                }
                 Section("Мосты") {
                     NavigationLink { PlaceholderScreen(title: "Telegram") } label: {
                         Label("Telegram", systemImage: "paperplane")
