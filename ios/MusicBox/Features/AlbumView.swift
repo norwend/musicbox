@@ -1,65 +1,108 @@
 import SwiftUI
 
-/// Альбом: обложка-герой с параллаксом, заголовок/исполнитель/год, список треков
-/// (docs/ios.md §3, docs/ui-and-shaders.md §2 пп.1,4,5).
+/// Экран альбома (UIX-7): стеклянная кнопка «назад», большая обложка с параллаксом,
+/// название/исполнитель/год, строка действий и треки в варианте UIX-14 «альбом».
 struct AlbumView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let album: Album
 
     @State private var detail: AlbumDetail?
     @State private var loadState: LoadState = .idle
-    @State private var showError = false
     @State private var pushedAlbum: Album?
     @State private var pushedArtist: Artist?
     @State private var actionError: String?
 
-    private let heroHeight: CGFloat = 300
-
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                heroHeader
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 0) {
+                    coverSection(width: geo.size.width)
 
-                // Локальный баннер UIX-13 (например, albumNotFound из меню ⋮).
-                if let actionError {
-                    ErrorBanner(
-                        message: actionError,
-                        onClose: { self.actionError = nil })
-                        .padding(.vertical, 8)
-                }
+                    VStack(spacing: 0) {
+                        Text(album.title)
+                            .font(.title.bold())
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 16)
 
-                if let detail {
-                    actionsRow(detail)
+                        Button {
+                            pushedArtist = artistForAlbum()
+                        } label: {
+                            Text(album.artist)
+                                .font(.body)
+                                .foregroundStyle(.tint)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 4)
 
-                    if detail.tracks.isEmpty {
-                        ContentUnavailableView(
-                            L10n.noTracks,
-                            systemImage: "music.note.list",
-                            description: Text(L10n.noTracksDescription))
-                            .padding(.top, 32)
-                    } else {
-                        tracksSection(detail)
+                        Text(String(album.year))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 2)
+                    }
+
+                    // Локальные баннеры UIX-13 (albumNotFound из меню ⋮ / ошибка загрузки).
+                    if let actionError {
+                        ErrorBanner(
+                            message: actionError,
+                            onClose: { self.actionError = nil })
+                            .padding(.vertical, 8)
+                    }
+                    if let loadError = loadState.errorMessage, detail == nil {
+                        ErrorBanner(
+                            message: loadError,
+                            onRetry: { Task { await load() } })
+                            .padding(.vertical, 8)
+                    }
+
+                    if let detail {
+                        actionsRow(detail)
+
+                        if detail.tracks.isEmpty {
+                            ContentUnavailableView(
+                                L10n.noTracks,
+                                systemImage: "music.note.list",
+                                description: Text(L10n.noTracksDescription))
+                                .padding(.top, 32)
+                        } else {
+                            tracksSection(detail)
+                        }
                     }
                 }
             }
-        }
-        .ignoresSafeArea(edges: .top)
-        .coordinateSpace(name: "album-scroll")
-        .navigationTitle(album.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
-        .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
-        .task { await load() }
-        .overlay {
-            if loadState == .loading && detail == nil {
-                ProgressView()
+            .coordinateSpace(name: "album-scroll")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(true)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                            .glassEffect(.regular, in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.back)
+                    .padding(.leading, 16)
+                    .padding(.top, 8)
+                }
             }
-        }
-        .alert(L10n.error, isPresented: $showError) {
-            Button(L10n.ok, role: .cancel) {}
-        } message: {
-            Text(loadState.errorMessage ?? "")
+            .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
+            .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
+            .task { await load() }
+            .overlay {
+                if loadState == .loading && detail == nil {
+                    ProgressView()
+                }
+            }
         }
     }
 
@@ -68,32 +111,31 @@ struct AlbumView: View {
         return hasCover ? String(album.id) : nil
     }
 
-    private var heroHeader: some View {
-        GeometryReader { geo in
-            let minY = geo.frame(in: .named("album-scroll")).minY
-            ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
-                .frame(width: geo.size.width, height: heroHeight)
-                .offset(y: minY > 0 ? -minY : 0)
-                .scaleEffect(minY > 0 ? 1 + minY / max(heroHeight, 1) : 1, anchor: .top)
-                .clipped()
-                .overlay(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(album.title)
-                            .font(.title.bold())
-                        Text("\(album.artist) · \(album.year)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(.ultraThinMaterial)
-                }
-        }
-        .frame(height: heroHeight)
+    private func artistForAlbum() -> Artist {
+        model.artists.first { $0.name == album.artist }
+            ?? Artist(id: 0, name: album.artist)
     }
 
-    /// Строка действий UIX-7 / REMARK-2 под шапкой: «Играть» (круг 56×56),
-    /// «Перемешать», сердечко альбома. Вся работа — через AppModel/PlayerState.
+    /// Обложка UIX-7: ширина окна − 32, квадрат, r8 continuous, тень; параллакс как
+    /// у прежнего heroHeader (отключается при accessibilityReduceMotion).
+    private func coverSection(width: CGFloat) -> some View {
+        let side = max(width - 32, 1)
+        return GeometryReader { geo in
+            let minY = geo.frame(in: .named("album-scroll")).minY
+            let stretched = !reduceMotion && minY > 0
+            ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(maxWidth: .infinity)
+                .offset(y: stretched ? -minY : 0)
+                .scaleEffect(stretched ? 1 + minY / max(side, 1) : 1, anchor: .top)
+                .clipped()
+                .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
+        }
+        .frame(height: side)
+    }
+
+    /// Строка действий UIX-7: «Играть» (круг 56×56), «Перемешать», сердечко альбома.
     private func actionsRow(_ detail: AlbumDetail) -> some View {
         HStack(spacing: 24) {
             if let first = detail.tracks.first {
@@ -135,7 +177,7 @@ struct AlbumView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(L10n.tracksSection)
-                    .font(.headline)
+                    .font(.title2.weight(.semibold))
                 Spacer()
                 Text(L10n.tracksCount(detail.tracks.count))
                     .font(.subheadline)
@@ -195,7 +237,6 @@ struct AlbumView: View {
             loadState = .loaded
         } catch {
             loadState = .failed(L10n.message(for: error))
-            showError = true
         }
     }
 }

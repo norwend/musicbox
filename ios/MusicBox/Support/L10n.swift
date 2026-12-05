@@ -15,6 +15,7 @@ enum L10n {
     static var error: String { String(localized: "Error") }
     static var retry: String { String(localized: "Retry") }
     static var close: String { String(localized: "Close") }
+    static var back: String { String(localized: "back") }
 
     // MARK: Поиск
     static var searchPlaceholder: String { String(localized: "searchPlaceholder") }
