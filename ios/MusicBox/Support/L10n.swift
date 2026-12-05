@@ -109,6 +109,9 @@ enum L10n {
     static var noFavoritePlaylistsDescription: String {
         String(localized: "Mark playlists with a heart to see them here.")
     }
+    // BUG-12: короткие подписи заглушек нижней половины витрины (UIX-4-4).
+    static var noFavoriteAlbumsShort: String { String(localized: "noFavoriteAlbumsShort") }
+    static var noFavoritePlaylistsShort: String { String(localized: "noFavoritePlaylistsShort") }
     static var removeFromFavorites: String { String(localized: "Remove from Favorites") }
     static var addToFavorites: String { String(localized: "Add to Favorites") }
     static var favoritesUpdateFailed: String { String(localized: "favorites.updateFailed") }

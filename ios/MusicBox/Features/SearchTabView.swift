@@ -43,13 +43,17 @@ struct SearchTabView: View {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
                     TextField(L10n.searchPlaceholder, text: $query)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($isFocused)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .glassEffect(.regular, in: .capsule)
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
 
                 if trimmed.isEmpty {
                     BrowseLibraryView()

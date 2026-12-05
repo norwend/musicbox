@@ -81,27 +81,27 @@ struct PlayerView: View {
         .ignoresSafeArea()
     }
 
-    /// UIX-5-2: обложка maxWidth∞ / aspectRatio 1 / скругление r8 (было 24).
+    /// UIX-5-2: ограниченный квадрат maxWidth∞ / aspectRatio 1 / скругление r8;
+    /// картинка рисуется ВНУТРИ рамки и не влияет на ширину лэйаута (BUG-11).
     private var cover: some View {
-        Group {
-            if let artwork = model.player.artwork {
-                Image(uiImage: artwork)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                ArtworkView(artworkID: model.artworkID(forTrack: track))
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                if let artwork = model.player.artwork {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    ArtworkView(artworkID: model.artworkID(forTrack: track))
+                }
             }
-        }
-        .frame(maxWidth: .infinity)
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .gesture(
-            DragGesture(minimumDistance: 60)
-                .onEnded { value in
-                    if value.translation.height > 80 {
-                        dismiss()
-                    }
-                })
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .gesture(
+                DragGesture(minimumDistance: 60)
+                    .onEnded { value in
+                        if value.translation.height > 80 { dismiss() }
+                    })
     }
 
     /// UIX-5-4: кастомный слайдер — зона 28, дорожка/прогресс 4, точка 12/16.
@@ -123,7 +123,7 @@ struct PlayerView: View {
                             width: isScrubbing ? 16 : 12,
                             height: isScrubbing ? 16 : 12)
                         .shadow(radius: 2)
-                        .position(x: width * fraction, y: 14)
+                        .position(x: min(max(width * fraction, 6), max(width - 6, 6)), y: 14)
                         .animation(reduceMotion ? nil : .snappy, value: isScrubbing)
                 }
                 .frame(width: width, height: 28)
@@ -259,11 +259,6 @@ struct PlayerView: View {
                 }
             }
             .navigationTitle(L10n.queue)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.done) { showQueue = false }
-                }
-            }
         }
     }
 
@@ -327,11 +322,6 @@ struct PlayerView: View {
                 }
             }
             .navigationTitle(L10n.lyrics)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.done) { showLyrics = false }
-                }
-            }
         }
     }
 

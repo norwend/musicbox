@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Вкладка «Избранное» (UIX-4): витрина — до 3 последних треков, последний
-/// альбом и последний плейлист; пустые секции скрываются.
+/// альбом и последний плейлист. Нижняя половина (BUG-12): обе колонки видимы
+/// всегда, пустая — некликабельная заглушка с подписью.
 struct FavoritesView: View {
     @Environment(AppModel.self) private var model
 
@@ -91,18 +92,19 @@ struct FavoritesView: View {
         .padding(.horizontal, 16)
     }
 
-    /// UIX-4-4: две равные колонки — последний альбом и последний плейлист.
+    /// UIX-4-4 (BUG-12): две равные колонки — последний альбом и последний
+    /// плейлист. Обе колонки показываются всегда; пустая — заглушка.
     private var bottomSection: some View {
         HStack(alignment: .top, spacing: 16) {
-            if let album = model.favAlbums.first {
-                VStack(alignment: .leading, spacing: 8) {
-                    Button {
-                        showFavoriteAlbums = true
-                    } label: {
-                        sectionHeader(L10n.albums)
-                    }
-                    .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    showFavoriteAlbums = true
+                } label: {
+                    sectionHeader(L10n.albums)
+                }
+                .buttonStyle(.plain)
 
+                if let album = model.favAlbums.first {
                     NavigationLink {
                         AlbumView(album: album)
                     } label: {
@@ -111,28 +113,32 @@ struct FavoritesView: View {
                             artworkID: model.artworkID(forAlbum: album))
                     }
                     .buttonStyle(.plain)
+                } else {
+                    albumPlaceholderTile
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
 
-            if let playlist = model.favPlaylists.first {
-                VStack(alignment: .leading, spacing: 8) {
-                    Button {
-                        showFavoritePlaylists = true
-                    } label: {
-                        sectionHeader(L10n.playlists)
-                    }
-                    .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    showFavoritePlaylists = true
+                } label: {
+                    sectionHeader(L10n.playlists)
+                }
+                .buttonStyle(.plain)
 
+                if let playlist = model.favPlaylists.first {
                     NavigationLink {
                         PlaylistDetailView(playlist: playlist)
                     } label: {
                         playlistTile(playlist)
                     }
                     .buttonStyle(.plain)
+                } else {
+                    playlistPlaceholderTile
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .padding(.horizontal, 16)
     }
@@ -163,6 +169,39 @@ struct FavoritesView: View {
                 .lineLimit(1)
                 .foregroundStyle(.primary)
             Text(L10n.tracksCount(playlist.trackCount))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// BUG-12: заглушка пустой колонки альбомов — квадрат `.quaternary` с
+    /// `opticaldisc` и подписью «Нет избранных альбомов»; некликабельна.
+    private var albumPlaceholderTile: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Rectangle()
+                .fill(.quaternary)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    Image(systemName: "opticaldisc")
+                        .foregroundStyle(.secondary)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            Text(L10n.noFavoriteAlbumsShort)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// BUG-12: заглушка пустой колонки плейлистов — обычный градиент
+    /// `PlaylistArtwork` (без обложки) и подпись «Нет избранных плейлистов»;
+    /// некликабельна.
+    private var playlistPlaceholderTile: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geo in
+                PlaylistArtwork(size: geo.size.width, cornerRadius: 12)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            Text(L10n.noFavoritePlaylistsShort)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

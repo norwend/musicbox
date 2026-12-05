@@ -1,12 +1,9 @@
 import SwiftUI
-import UIKit
 
-/// Экран альбома (UIX-7): стеклянная кнопка «назад», большая обложка с параллаксом,
+/// Экран альбома (UIX-7): системная кнопка «назад», статичная обложка (BUG-10),
 /// название/исполнитель/год, строка действий и треки в варианте UIX-14 «альбом».
 struct AlbumView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let album: Album
 
     @State private var detail: AlbumDetail?
@@ -75,27 +72,8 @@ struct AlbumView: View {
                     }
                 }
             }
-            .coordinateSpace(name: "album-scroll")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(true)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.title3.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .glassEffect(.regular, in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L10n.back)
-                    .padding(.leading, 16)
-                    .padding(.top, 8)
-                }
-            }
             .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
             .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
             .task { await load() }
@@ -104,12 +82,6 @@ struct AlbumView: View {
                     ProgressView()
                 }
             }
-        }
-        // Возвращаем системный свайп-назад, который сбрасывается при скрытой back-кнопке.
-        .background {
-            SwipeBackEnabler()
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
         }
     }
 
@@ -123,23 +95,15 @@ struct AlbumView: View {
             ?? Artist(id: 0, name: album.artist)
     }
 
-    /// Обложка UIX-7: ширина окна − 32, квадрат, r8 continuous, тень; параллакс как
-    /// у прежнего heroHeader (отключается при accessibilityReduceMotion).
+    /// Обложка UIX-7: статичная (BUG-10), ширина окна − 32, квадрат, r8 continuous, тень.
     private func coverSection(width: CGFloat) -> some View {
         let side = max(width - 32, 1)
-        return GeometryReader { geo in
-            let minY = geo.frame(in: .named("album-scroll")).minY
-            let stretched = !reduceMotion && minY > 0
-            ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
-                .frame(width: side, height: side)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .frame(maxWidth: .infinity)
-                .offset(y: stretched ? -minY : 0)
-                .scaleEffect(stretched ? 1 + minY / max(side, 1) : 1, anchor: .top)
-                .clipped()
-                .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
-        }
-        .frame(height: side)
+        return ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(maxWidth: .infinity)
+            .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
+            .frame(height: side)
     }
 
     /// Строка действий UIX-7: «Играть» (круг 56×56), «Перемешать», сердечко альбома.
@@ -246,32 +210,4 @@ struct AlbumView: View {
             loadState = .failed(L10n.message(for: error))
         }
     }
-}
-
-/// Возвращает системный свайп-назад: при `navigationBarBackButtonHidden(true)` UIKit
-/// отключает `interactivePopGestureRecognizer`; сбрасываем delegate и включаем жест.
-private final class SwipeBackHostController: UIViewController {
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        enableSwipeBack()
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        enableSwipeBack()
-    }
-
-    private func enableSwipeBack() {
-        navigationController?.interactivePopGestureRecognizer?.isEnabled = true
-        navigationController?.interactivePopGestureRecognizer?.delegate = nil
-    }
-}
-
-/// Невидимый мост к UINavigationController для восстановления свайпа-назад (UIX-7).
-private struct SwipeBackEnabler: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UIViewController {
-        SwipeBackHostController()
-    }
-
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }

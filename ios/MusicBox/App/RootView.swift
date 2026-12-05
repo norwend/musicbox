@@ -22,6 +22,28 @@ struct RootView: View {
                 SearchTabView()
             }
         }
+        // BUG-8: системный аксессуар таб-бара iOS 26 (Xcode 26). Система сама размещает
+        // его НАД таб-баром; зазор ≥ 8 pt обеспечивается .padding(.bottom, 8).
+        // Контент аксессуара не наследует окружение, применённое к модифицируемому виду:
+        // без явного environment(model.player) первый рендер мини-плеера падает с
+        // assertionFailure в EnvironmentValues.subscript (crash log EXC_BREAKPOINT /
+        // EnvironmentBox.update → MiniPlayerView).
+        .tabViewBottomAccessory {
+            if model.player.currentTrack != nil || model.toast != nil {
+                VStack(spacing: 8) {
+                    if model.player.currentTrack != nil {
+                        MiniPlayerView(onTap: { showPlayer = true })
+                            .environment(model.player)
+                            .padding(.horizontal, 28)
+                    }
+                    // Тост UIX-10-4 — внизу, ниже мини-плеера (или один, если плеер скрыт).
+                    if let toast = model.toast {
+                        ToastView(message: toast).padding(.horizontal, 28)
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
         // Глобальный баннер ошибки воспроизведения (UIX-13-2 — safeAreaInset сверху).
         // Автозакрытие через 4 с; повторная ошибка перезапускает отсчёт через task(id:).
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -32,28 +54,6 @@ struct RootView: View {
                         guard !Task.isCancelled else { return }
                         await model.clearPlaybackError()
                     }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.player.currentTrack != nil || model.toast != nil {
-                VStack(spacing: 8) {
-                    if model.player.currentTrack != nil {
-                        MiniPlayerView(onTap: { showPlayer = true })
-                        // Контент safeAreaInset не наследует окружение, применённое к
-                        // модифицируемому виду: без явного environment(model.player) первый
-                        // рендер мини-плеера (момент старта воспроизведения) падает с
-                        // assertionFailure в EnvironmentValues.subscript — см. crash log
-                        // EXC_BREAKPOINT / EnvironmentBox.update → MiniPlayerView.
-                        .environment(model.player)
-                        .padding(.horizontal, 28)
-                    }
-                    // Тост UIX-10-4 — внизу, ниже мини-плеера (или один, если плеер скрыт).
-                    if let toast = model.toast {
-                        ToastView(message: toast)
-                            .padding(.horizontal, 28)
-                    }
-                }
-                .padding(.bottom, 8)
             }
         }
         // UIX-5-7: в плеере нет кнопки «Готово» — закрытие свайпом вниз (системный
