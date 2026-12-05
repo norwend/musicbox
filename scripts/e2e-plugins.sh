@@ -429,6 +429,20 @@ GONE_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "$TOKEN" \
     "http://127.0.0.1:$PORT/api/v1/playlists/$PL_ID")
 [ "$GONE_CODE" = "404" ] || { echo "FAIL: deleted playlist should be 404 ($GONE_CODE)"; exit 1; }
 
+echo "== library/tracks"
+LIB_TRACKS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/tracks")
+case "$LIB_TRACKS" in
+    *'"items"'*) ;;
+    *) echo "$LIB_TRACKS"; echo "FAIL: library/tracks missing items"; exit 1 ;;
+esac
+case "$LIB_TRACKS" in
+    *'"title":"Alpha"'*) ;;
+    *) echo "$LIB_TRACKS"; echo "FAIL: library/tracks missing Alpha"; exit 1 ;;
+esac
+LIB_ONE=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/library/tracks?limit=1")
+LIB_ONE_COUNT=$(printf '%s' "$LIB_ONE" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["items"]))')
+[ "$LIB_ONE_COUNT" = "1" ] || { echo "$LIB_ONE"; echo "FAIL: limit=1 should return 1 track"; exit 1; }
+
 echo "== транскодинг (fmt=alac/aac128)"
 AAC_CODE=$(curl -s -o build/out.aac -w '%{http_code}' -H "$TOKEN" \
     "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/stream?fmt=aac128")

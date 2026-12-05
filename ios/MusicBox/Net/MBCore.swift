@@ -47,6 +47,34 @@ final class CoreClient: @unchecked Sendable {
         return try JSONDecoder().decode(Items<Track>.self, from: data).items
     }
 
+    func tracks() throws -> [Track] {
+        let data = try jsonString { error in
+            mbcoreTracks(handle, error)
+        }
+        return try JSONDecoder().decode(Items<Track>.self, from: data).items
+    }
+
+    func playlists() throws -> [Playlist] {
+        let data = try jsonString { error in
+            mbcorePlaylists(handle, error)
+        }
+        return try JSONDecoder().decode(Items<Playlist>.self, from: data).items
+    }
+
+    func providers() throws -> [Provider] {
+        let data = try jsonString { error in
+            mbcoreProviders(handle, error)
+        }
+        return try JSONDecoder().decode(Items<Provider>.self, from: data).items
+    }
+
+    /// Включение/выключение провайдера на сервере. JSON-ответ игнорируется.
+    func setProviderEnabled(id: String, enabled: Bool) throws {
+        _ = try jsonString { error in
+            mbcoreProviderSetEnabled(handle, id, enabled ? 1 : 0, error)
+        }
+    }
+
     func streamUrl(trackId: Int64) throws -> URL {
         guard handle != nil else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
         var urlPointer: UnsafeMutablePointer<CChar>?
@@ -84,6 +112,25 @@ final class CoreClient: @unchecked Sendable {
                 message: errorPointer.map { String(cString: $0) } ?? "mbcore error \(code)",
                 code: code)
         }
+        return Data(String(cString: jsonPointer).utf8)
+    }
+
+    /// Вариант вызова, где C-функция сама возвращает JSON (char*) или NULL + текст ошибки в out_err.
+    private typealias StringCall =
+        (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> UnsafeMutablePointer<CChar>?
+
+    private func jsonString(_ call: StringCall) throws -> Data {
+        guard handle != nil else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
+        var errorPointer: UnsafeMutablePointer<CChar>?
+        defer {
+            if let errorPointer { mbFree(errorPointer) }
+        }
+        guard let jsonPointer = call(&errorPointer) else {
+            throw MBCoreError(
+                message: errorPointer.map { String(cString: $0) } ?? "mbcore internal error",
+                code: MBCORE_ERR_INTERNAL)
+        }
+        defer { mbFree(jsonPointer) }
         return Data(String(cString: jsonPointer).utf8)
     }
 }

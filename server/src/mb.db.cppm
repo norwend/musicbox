@@ -284,6 +284,21 @@ public:
                             std::to_string(album_id));
     }
 
+    // Все треки библиотеки (витрина для iOS-клиента): ORDER BY album_id, track_no,
+    // LIMIT задаёт вызывающий (маршрут клампит 1..500).
+    std::vector<TrackRow> allTracks(int limit) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
+                    "t.duration, t.format, t.path, t.provenance, t.size_bytes, t.external_id "
+                    "FROM tracks t JOIN albums a ON a.id = t.album_id "
+                    "JOIN artists ar ON ar.id = t.artist_id "
+                    "ORDER BY t.album_id, t.track_no LIMIT ?;");
+        s.bindInt64(1, limit);
+        std::vector<TrackRow> rows;
+        while (s.step()) rows.push_back(readTrack(s));
+        return rows;
+    }
+
     std::vector<TrackRow> search(const std::string& q) {
         std::lock_guard lock(mu_);
         const std::string pattern = "%" + q + "%";

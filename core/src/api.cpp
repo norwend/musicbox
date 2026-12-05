@@ -62,6 +62,35 @@ Artist parse_artist(const nlohmann::json& j) {
     return a;
 }
 
+Playlist parse_playlist(const nlohmann::json& j) {
+    Playlist p;
+    // id может быть числом (сервер) или строкой — нормализуем к строке.
+    if (j.contains("id")) {
+        if (j["id"].is_number_integer()) p.id = std::to_string(j["id"].get<std::int64_t>());
+        else if (j["id"].is_string()) p.id = j["id"].get<std::string>();
+    }
+    p.name = j.value("name", "");
+    p.description = j.value("description", "");
+    p.visibility = j.value("visibility", "");
+    p.track_count = j.value("track_count", 0);
+    return p;
+}
+
+Provider parse_provider(const nlohmann::json& j) {
+    Provider p;
+    p.id = j.value("id", "");
+    p.name = j.value("name", "");
+    p.version = j.value("version", "");
+    p.status = j.value("status", "");
+    p.enabled = j.value("enabled", false);
+    if (j.contains("capabilities") && j["capabilities"].is_array()) {
+        for (const auto& item : j["capabilities"]) {
+            if (item.is_string()) p.capabilities.push_back(item.get<std::string>());
+        }
+    }
+    return p;
+}
+
 }  // namespace
 
 std::string ApiClient::trimSlash(std::string url) {
@@ -143,6 +172,58 @@ std::expected<std::vector<Track>, ApiError> ApiClient::search(std::string_view q
 
 std::string ApiClient::streamUrl(std::int64_t track_id) const {
     return base_url_ + "/api/v1/tracks/" + std::to_string(track_id) + "/stream";
+}
+
+std::expected<std::vector<Track>, ApiError> ApiClient::tracks() {
+    auto response = get("/api/v1/library/tracks");
+    if (!response) return std::unexpected(response.error());
+    try {
+        const auto j = nlohmann::json::parse(response->body);
+        std::vector<Track> out;
+        for (const auto& item : j.at("items")) out.push_back(parse_track(item));
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<std::vector<Playlist>, ApiError> ApiClient::playlists() {
+    auto response = get("/api/v1/playlists");
+    if (!response) return std::unexpected(response.error());
+    try {
+        const auto j = nlohmann::json::parse(response->body);
+        std::vector<Playlist> out;
+        for (const auto& item : j.at("items")) out.push_back(parse_playlist(item));
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<std::vector<Provider>, ApiError> ApiClient::providers() {
+    auto response = get("/api/v1/providers");
+    if (!response) return std::unexpected(response.error());
+    try {
+        const auto j = nlohmann::json::parse(response->body);
+        std::vector<Provider> out;
+        for (const auto& item : j.at("items")) out.push_back(parse_provider(item));
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<void, ApiError> ApiClient::providerSetEnabled(const std::string& id, bool enabled) {
+    HttpRequest req;
+    req.method = "PATCH";
+    req.url = base_url_ + "/api/v1/providers/" + urlEncode(id);
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    req.body = nlohmann::json{{"enabled", enabled}}.dump();
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    return {};
 }
 
 }  // namespace mbcore

@@ -28,6 +28,11 @@ add_executable(mbcore-tests tests/test_main.cpp tests/fake_http.hpp)
 target_link_libraries(mbcore-tests PRIVATE mbcore)
 add_test(NAME mbcore-tests COMMAND mbcore-tests)
 
+find_package(Threads REQUIRED)
+add_executable(mbcore-mvp-tests tests/test_mvp.cpp tests/fake_http.hpp)
+target_link_libraries(mbcore-mvp-tests PRIVATE mbcore Threads::Threads)
+add_test(NAME mbcore-mvp-tests COMMAND mbcore-mvp-tests)
+
 add_executable(mbcore-offline-tests tests/test_offline.cpp tests/fake_http.hpp)
 target_link_libraries(mbcore-offline-tests PRIVATE mbcore)
 add_test(NAME mbcore-offline-tests COMMAND mbcore-offline-tests)

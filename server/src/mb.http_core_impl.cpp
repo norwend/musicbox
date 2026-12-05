@@ -221,6 +221,22 @@ bool routeCore(Ctx& ctx) {
             sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
             return true;
         }
+        if (seg.size() == 4 && seg[3] == "tracks" && req.method() == http::verb::get) {
+            // ?limit=N — default 100, максимум 500 (значения вне диапазона клампятся).
+            int limit = 100;
+            if (const auto value = queryParam(r.query, "limit")) {
+                try {
+                    limit = std::clamp(std::stoi(*value), 1, 500);
+                } catch (const std::exception&) {
+                    sendError(sock, req, http::status::bad_request, "limit must be a number");
+                    return true;
+                }
+            }
+            json items = json::array();
+            for (const auto& t : database.allTracks(limit)) items.push_back(trackJson(t));
+            sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
+            return true;
+        }
         if (seg.size() == 4 && seg[3] == "scan" && req.method() == http::verb::post) {
             const auto stats = Mb::scan(database, cfg.library_roots, cfg.data_dir / "split");
             sendJson(sock, req, http::status::ok,

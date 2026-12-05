@@ -22,9 +22,19 @@ public:
     explicit FakeHttpClient(std::map<std::string, HttpResponse> responses)
         : responses_(std::move(responses)) {}
 
+    // Отдельный ответ для PATCH по URL (проверка method/body через last).
+    // Если для PATCH-запроса записи нет — фейк отвечает как раньше, по URL.
+    void patchResponse(std::string url, HttpResponse response) {
+        patch_responses_[std::move(url)] = std::move(response);
+    }
+
     std::expected<HttpResponse, TransportError> send(const HttpRequest& request) override {
         ++requests;
         last = request;
+        if (request.method == "PATCH") {
+            const auto patch = patch_responses_.find(request.url);
+            if (patch != patch_responses_.end()) return patch->second;
+        }
         const auto it = responses_.find(request.url);
         if (it == responses_.end()) {
             return std::unexpected(TransportError{"no fake response for " + request.url});
@@ -37,6 +47,7 @@ public:
 
 private:
     std::map<std::string, HttpResponse> responses_;
+    std::map<std::string, HttpResponse> patch_responses_;
 };
 
 namespace fake_detail {

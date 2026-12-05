@@ -70,6 +70,27 @@ json tracksJson(const std::vector<MBCore::Track>& tracks) {
     return json{{"items", items}};
 }
 
+json playlistJson(const MBCore::Playlist& playlist) {
+    return json{{"id", playlist.id},
+                {"name", playlist.name},
+                {"description", playlist.description},
+                {"visibility", playlist.visibility},
+                {"track_count", playlist.track_count},
+                {"cover_url", nullptr},
+                {"shared", false}};
+}
+
+json providerJson(const MBCore::Provider& provider) {
+    json capabilities = json::array();
+    for (const auto& capability : provider.capabilities) capabilities.push_back(capability);
+    return json{{"id", provider.id},
+                {"name", provider.name},
+                {"version", provider.version},
+                {"status", provider.status},
+                {"enabled", provider.enabled},
+                {"capabilities", capabilities}};
+}
+
 int finishError(const MBCore::ApiError& error, char** out_err) {
     if (out_err) *out_err = dupString(error.message);
     return error.status == 0 ? MBCORE_ERR_TRANSPORT : MBCORE_ERR_HTTP;
@@ -199,6 +220,59 @@ int mbcoreStreamUrl(MbcoreClient* client, int64_t track_id, char** out_url, char
         return MBCORE_ERR_INTERNAL;
     }
     return MBCORE_OK;
+}
+
+char* mbcoreTracks(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.tracks();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(tracksJson(*result), out_err);
+}
+
+char* mbcorePlaylists(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.playlists();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    json items = json::array();
+    for (const auto& playlist : *result) items.push_back(playlistJson(playlist));
+    return finishJsonOrError(json{{"items", items}}, out_err);
+}
+
+char* mbcoreProviders(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.providers();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    json items = json::array();
+    for (const auto& provider : *result) items.push_back(providerJson(provider));
+    return finishJsonOrError(json{{"items", items}}, out_err);
+}
+
+char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, int enabled,
+                               char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !provider_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.providerSetEnabled(provider_id, enabled != 0);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"status", "updated"}}, out_err);
 }
 
 char* mbcoreOfflineDownload(MbcoreClient* client, const char* track_id, const char* title,

@@ -59,3 +59,25 @@ struct AlbumDetail: Decodable {
         case coverUrl = "cover_url"
     }
 }
+
+struct Playlist: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let description: String?
+    let visibility: String
+    let trackCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, description, visibility
+        case trackCount = "track_count"
+    }
+}
+
+struct Provider: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let version: String?
+    let status: String
+    let enabled: Bool
+    let capabilities: [String]
+}

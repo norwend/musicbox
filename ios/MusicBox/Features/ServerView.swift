@@ -25,7 +25,7 @@ struct ServerView: View {
                     }
                 }
                 Section("Сервер") {
-                    NavigationLink { PlaceholderScreen(title: "Аддоны") } label: {
+                    NavigationLink { ProvidersView() } label: {
                         Label("Аддоны", systemImage: "puzzlepiece.extension")
                     }
                     NavigationLink { PlaceholderScreen(title: "Импорт") } label: {

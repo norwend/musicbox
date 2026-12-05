@@ -22,6 +22,25 @@ struct AlbumDetail {
     std::vector<Track> tracks;
 };
 
+// Плейлист: id — строкой (сервер отдаёт число, клиент нормализует), как в API.
+struct Playlist {
+    std::string id;
+    std::string name;
+    std::string description;
+    std::string visibility;
+    int track_count{};
+};
+
+// Провайдер (аддон) из GET /api/v1/providers.
+struct Provider {
+    std::string id;
+    std::string name;
+    std::string version;
+    std::string status;
+    bool enabled{};
+    std::vector<std::string> capabilities;
+};
+
 class ApiClient {
 public:
     ApiClient(HttpClient& http, std::string baseUrl, std::string token)
@@ -31,6 +50,10 @@ public:
     [[nodiscard]] std::expected<AlbumDetail, ApiError> album(std::int64_t id);
     [[nodiscard]] std::expected<std::vector<Artist>, ApiError> artists();
     [[nodiscard]] std::expected<std::vector<Track>, ApiError> search(std::string_view query);
+    [[nodiscard]] std::expected<std::vector<Track>, ApiError> tracks();
+    [[nodiscard]] std::expected<std::vector<Playlist>, ApiError> playlists();
+    [[nodiscard]] std::expected<std::vector<Provider>, ApiError> providers();
+    [[nodiscard]] std::expected<void, ApiError> providerSetEnabled(const std::string& id, bool enabled);
 
     [[nodiscard]] std::string streamUrl(std::int64_t track_id) const;
     [[nodiscard]] const std::string& baseUrl() const { return base_url_; }

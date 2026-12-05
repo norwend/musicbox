@@ -51,6 +51,7 @@ inotify-watch (дебаунс 1 с → автоскан) — отключить:
 | GET | `/api/v1/library/albums?sort=year|artist|title|added` | альбомы |
 | GET | `/api/v1/library/albums/{id}` | альбом с треками |
 | GET | `/api/v1/library/artists` | исполнители |
+| GET | `/api/v1/library/tracks` | все треки (limit, default 100) |
 | GET | `/api/v1/search?q=` | поиск (title/artist/album) |
 | GET | `/api/v1/tracks/{id}/stream` | аудио: Range (206), ETag/If-Range; `?fmt=alac\|aac256\|aac128` — транскод (chunked, без перемотки) |
 | POST | `/api/v1/library/scan` | пересканировать корни |

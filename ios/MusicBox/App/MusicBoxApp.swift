@@ -26,6 +26,9 @@ final class AppModel {
     }
 
     var albums: [Album] = []
+    var tracks: [Track] = []
+    var playlists: [Playlist] = []
+    var providers: [Provider] = []
     var isLoading = false
     var errorMessage: String?
 
@@ -55,6 +58,55 @@ final class AppModel {
         do {
             albums = try await Task.detached { try client.albums(sort: "title") }.value
             errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadTracks() async {
+        let client = self.client
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            tracks = try await Task.detached { try client.tracks() }.value
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadPlaylists() async {
+        let client = self.client
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            playlists = try await Task.detached { try client.playlists() }.value
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadProviders() async {
+        let client = self.client
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            providers = try await Task.detached { try client.providers() }.value
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Включение/выключение провайдера (аддона) на сервере.
+    func setProviderEnabled(id: String, enabled: Bool) async {
+        let client = self.client
+        do {
+            try await Task.detached { try client.setProviderEnabled(id: id, enabled: enabled) }.value
+            if let index = providers.firstIndex(where: { $0.id == id }) {
+                providers[index].enabled = enabled
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

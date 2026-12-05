@@ -82,6 +82,16 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ### Журнал инкрементов
 
+- **MVP: данные для iOS-клиента (tracks/playlists/providers, инкремент):** серверный
+  `GET /api/v1/library/tracks` (Bearer; `?limit=` default 100, clamp 1..500, не-число → 400;
+  `Db::allTracks(limit)` — тот же SELECT, что `tracksOfAlbum`, но без WHERE, `ORDER BY
+  t.album_id, t.track_no LIMIT ?`). В `mbcore`: транспорт PATCH (`HttpRequest::method/body`,
+  `Content-Length`+тело в `http_posix`), `ApiClient::tracks/playlists/providers/
+  providerSetEnabled` (PATCH `/api/v1/providers/{id}` с `{"enabled":bool}`), C-API
+  `mbcoreTracks/mbcorePlaylists/mbcoreProviders/mbcoreProviderSetEnabled` (JSON
+  `{"items":[...]}` / `{"status":"updated"}`, при ошибке NULL + текст в out_err, освобождение
+  через `mbFree`). Тесты: юниты mbcore (FakeHttp + PATCH-ловушка; мини-HTTP-сервер для C-API)
+  и E2E-ассерт `/library/tracks` (`"title":"Alpha"`, `"items"`, `limit=1` → 1 трек).
 - **Подписанный доступ к аудио (инкремент, фаза 3):** `Db::isApprovedFollower(actor)` —
   `SELECT approved FROM followers WHERE actor = ?` (true только при `approved = 1`);
   помощник `httpd::signedApprovedFollower` в federation-TU: требует заголовки

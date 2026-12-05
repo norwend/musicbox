@@ -33,6 +33,17 @@ int mbcoreArtists(MbcoreClient* client, char** out_json, char** out_err);
 int mbcoreSearch(MbcoreClient* client, const char* query, char** out_json, char** out_err);
 int mbcoreStreamUrl(MbcoreClient* client, int64_t track_id, char** out_url, char** out_err);
 
+/* ---- MVP: данные для iOS-клиента ----
+ * Возвращают JSON (освобождается mbFree()): {"items":[...]} для списков,
+ * {"status":"updated"} для setEnabled. При ошибке возвращают NULL и пишут
+ * текст ошибки в *out_err.
+ */
+char* mbcoreTracks(MbcoreClient* client, char** out_err);
+char* mbcorePlaylists(MbcoreClient* client, char** out_err);
+char* mbcoreProviders(MbcoreClient* client, char** out_err);
+char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, int enabled,
+                               char** out_err);
+
 /* ---- Офлайн-менеджер ----
  * OfflineManager создаётся на лету в каталоге dir (квота — MBCORE_OFFLINE_DEFAULT_QUOTA_BYTES).
  * Возвращают JSON (освобождается mbFree()): download — объект трека, list/remove —
