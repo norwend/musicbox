@@ -4,7 +4,6 @@ import SwiftUI
 /// управление, очередь-шит и синхронные тексты (docs/ios.md §3, ui-and-shaders.md §2).
 struct PlayerView: View {
     @Environment(AppModel.self) private var model
-    @Environment(PlayerState.self) private var playerState
     let track: Track
     /// Контекст очереди (например, треки альбома); из него строится up-next.
     var queue: [Track] = []
@@ -63,7 +62,7 @@ struct PlayerView: View {
     private var background: some View {
         ZStack {
             Color(.systemBackground)
-            if let artwork = playerState.artwork {
+            if let artwork = model.player.artwork {
                 Image(uiImage: artwork)
                     .resizable()
                     .scaledToFill()
@@ -77,7 +76,7 @@ struct PlayerView: View {
 
     private var cover: some View {
         Group {
-            if let artwork = playerState.artwork {
+            if let artwork = model.player.artwork {
                 Image(uiImage: artwork)
                     .resizable()
                     .scaledToFill()
@@ -95,7 +94,7 @@ struct PlayerView: View {
             Slider(value: sliderValue, in: 0...sliderMax) { editing in
                 isScrubbing = editing
                 if !editing {
-                    playerState.seek(to: scrubTime)
+                    model.player.seek(to: scrubTime)
                 }
             }
             .accessibilityLabel(L10n.elapsedTime)
@@ -105,7 +104,7 @@ struct PlayerView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(DurationFormat.string(Int(playerState.duration)))
+                Text(DurationFormat.string(Int(model.player.duration)))
                     .monospacedDigit()
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -116,14 +115,14 @@ struct PlayerView: View {
     private var controls: some View {
         HStack(spacing: 48) {
             Button {
-                playerState.toggle()
+                model.player.toggle()
             } label: {
-                Image(systemName: playerState.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                Image(systemName: model.player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: playButtonSize))
                     .symbolRenderingMode(.hierarchical)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(playerState.isPlaying ? L10n.pause : L10n.play)
+            .accessibilityLabel(model.player.isPlaying ? L10n.pause : L10n.play)
             .frame(minWidth: 44, minHeight: 44)
 
             Button {
@@ -152,13 +151,13 @@ struct PlayerView: View {
         NavigationStack {
             List {
                 Section(L10n.nowPlaying) {
-                    if let current = playerState.currentTrack {
+                    if let current = model.player.currentTrack {
                         Label("\(current.title) · \(current.artist)", systemImage: "music.note")
                     }
                 }
-                if !playerState.upNext.isEmpty {
+                if !model.player.upNext.isEmpty {
                     Section(L10n.upNext) {
-                        ForEach(playerState.upNext) { track in
+                        ForEach(model.player.upNext) { track in
                             Label("\(track.title) · \(track.artist)", systemImage: "forward.fill")
                         }
                     }
@@ -176,11 +175,11 @@ struct PlayerView: View {
     private var lyricsSheet: some View {
         NavigationStack {
             Group {
-                if !playerState.syncedLines.isEmpty {
+                if !model.player.syncedLines.isEmpty {
                     ScrollViewReader { proxy in
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 10) {
-                                ForEach(playerState.syncedLines) { line in
+                                ForEach(model.player.syncedLines) { line in
                                     Text(line.text)
                                         .font(.body)
                                         .fontWeight(isCurrent(line) ? .bold : .regular)
@@ -190,13 +189,13 @@ struct PlayerView: View {
                             }
                             .padding()
                         }
-                        .onChange(of: playerState.currentSyncedLine()?.id) { _, newID in
+                        .onChange(of: model.player.currentSyncedLine()?.id) { _, newID in
                             if let newID {
                                 withAnimation { proxy.scrollTo(newID, anchor: .center) }
                             }
                         }
                     }
-                } else if let plain = playerState.lyrics?.plain, !plain.isEmpty {
+                } else if let plain = model.player.lyrics?.plain, !plain.isEmpty {
                     ScrollView {
                         Text(plain)
                             .font(.body)
@@ -216,11 +215,11 @@ struct PlayerView: View {
     }
 
     private var sliderMax: Double {
-        max(playerState.duration, 1)
+        max(model.player.duration, 1)
     }
 
     private var displayedTime: Double {
-        isScrubbing ? scrubTime : playerState.currentTime
+        isScrubbing ? scrubTime : model.player.currentTime
     }
 
     private var sliderValue: Binding<Double> {
@@ -230,17 +229,17 @@ struct PlayerView: View {
     }
 
     private func isCurrent(_ line: SyncedLine) -> Bool {
-        playerState.currentSyncedLine()?.id == line.id
+        model.player.currentSyncedLine()?.id == line.id
     }
 
     private func start() async {
         // Трек уже играет (например, вход с мини-бара) — не перезапускаем с нуля.
-        guard playerState.currentTrack?.id != track.id else { return }
+        guard model.player.currentTrack?.id != track.id else { return }
         do {
             let url = try await model.client.streamUrl(trackId: track.id)
             let fromTapped = Array(queue.drop(while: { $0.id != track.id }))
             let playQueue = fromTapped.isEmpty ? [track] : fromTapped
-            await playerState.play(
+            await model.player.play(
                 track: track,
                 streamUrl: url,
                 token: model.token,

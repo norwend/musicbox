@@ -88,6 +88,49 @@ struct AlbumGrid: View {
     }
 }
 
+// MARK: - Баннер ошибки (UIX-13-1)
+
+/// Глобальный/локальный баннер ошибки по ui-spec §14: иконка, текст, опциональные
+/// «Повторить» и закрытие. Показывается при непустом контенте, не перекрывая строки.
+struct ErrorBanner: View {
+    let message: String
+    var onRetry: (() -> Void)? = nil
+    var onClose: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(.red)
+            Text(message)
+                .font(.footnote)
+                .lineLimit(2)
+            Spacer()
+            if let onRetry {
+                Button(L10n.retry, action: onRetry)
+                    .font(.footnote.bold())
+            }
+            if let onClose {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.footnote)
+                }
+                .accessibilityLabel(L10n.close)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(.red.opacity(0.12))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(.red.opacity(0.25), lineWidth: 1)
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
 // MARK: - Состояние экрана (загрузка / ошибка / пусто)
 
 struct StatusOverlay: View {

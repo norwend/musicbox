@@ -12,11 +12,12 @@ struct SearchView: View {
     var body: some View {
         List(model.searchResults) { track in
             HStack(spacing: 12) {
-                NavigationLink {
-                    PlayerView(track: track, queue: model.searchResults)
+                Button {
+                    Task { await model.play(track: track, queue: model.searchResults) }
                 } label: {
                     TrackRow(track: track)
                 }
+                .buttonStyle(.plain)
                 FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
                     Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
                 }

@@ -18,11 +18,12 @@ struct FavoritesView: View {
                     } else {
                         ForEach(model.favTracks) { track in
                             HStack(spacing: 12) {
-                                NavigationLink {
-                                    PlayerView(track: track, queue: model.favTracks)
+                                Button {
+                                    Task { await model.play(track: track, queue: model.favTracks) }
                                 } label: {
                                     TrackRow(track: track)
                                 }
+                                .buttonStyle(.plain)
                                 FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
                                     Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
                                 }

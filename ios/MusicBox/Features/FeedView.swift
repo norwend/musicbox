@@ -23,8 +23,8 @@ struct FeedView: View {
                 if !model.recentPlays.isEmpty {
                     Section(L10n.recentlyPlayed) {
                         ForEach(model.recentPlays) { play in
-                            NavigationLink {
-                                PlayerView(track: play.track, queue: model.recentPlays.map(\.track))
+                            Button {
+                                Task { await model.play(track: play.track, queue: model.recentPlays.map(\.track)) }
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
@@ -39,6 +39,7 @@ struct FeedView: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }

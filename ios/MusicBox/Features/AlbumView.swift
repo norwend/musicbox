@@ -92,8 +92,8 @@ struct AlbumView: View {
 
             ForEach(detail.tracks) { track in
                 HStack(spacing: 12) {
-                    NavigationLink {
-                        PlayerView(track: track, queue: detail.tracks)
+                    Button {
+                        Task { await model.play(track: track, queue: detail.tracks) }
                     } label: {
                         HStack(spacing: 12) {
                             Text(String(format: "%02d", Int32(track.trackNo)))
@@ -116,6 +116,7 @@ struct AlbumView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
                         Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
                     }

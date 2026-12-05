@@ -25,6 +25,10 @@ final class AppModel {
 
     private(set) var client: CoreClient
 
+    // MARK: Воспроизведение (живёт в модели — BUG-3; переживает закрытие PlayerView и смену вкладок)
+    private(set) var player = PlayerState()
+    private(set) var playbackError: String?
+
     var baseURL: String {
         didSet { UserDefaults.standard.set(baseURL, forKey: Keys.baseURL) }
     }
@@ -250,6 +254,32 @@ final class AppModel {
         } catch {
             recommendationsState = .failed(L10n.message(for: error))
         }
+    }
+
+    // MARK: Воспроизведение
+
+    /// Запуск трека из списка: играет мини-плеер, полный плеер не открывается (BUG-3).
+    func play(track: Track, queue: [Track] = []) async {
+        do {
+            let url = try await client.streamUrl(trackId: track.id)
+            let playQueue = queue.isEmpty ? [track] : Array(queue.drop(while: { $0.id != track.id }))
+            let finalQueue = playQueue.isEmpty ? [track] : playQueue
+            await player.play(
+                track: track,
+                streamUrl: url,
+                token: token,
+                artworkID: artworkID(forTrack: track),
+                client: client,
+                artworkCacheDir: artworkCacheDir,
+                queue: finalQueue)
+        } catch {
+            playbackError = L10n.message(for: error)
+        }
+    }
+
+    /// Закрыть баннер ошибки воспроизведения (UIX-13).
+    func clearPlaybackError() {
+        playbackError = nil
     }
 
     func saveProfile(displayName: String) async -> Bool {
