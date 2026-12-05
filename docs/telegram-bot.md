@@ -71,7 +71,18 @@ Telegram-бот (аддон org.musicbox.telegrambot, capability bot.telegram)
 
 ## 5. Статус
 
-**В работе.** Контракт зафиксирован, реализация — аддон + серверные эндпоинты превью/токена.
-Проверка: сборка аддона (`make -C server/plugins/examples/telegrambot`), E2E сервера
-(аддон в лог-режиме не мешает), ручные curl превью/стрима. Живое тестирование инлайн-поиска
-требует реального бота (@BotFather) и публичного `public_url` (reverse-proxy/tunnel).
+**Реализовано и проверено:**
+- аддон `org.musicbox.telegrambot` (`server/plugins/examples/telegrambot/`): манифест, конфиг через
+  `configure()` из `config_json`, поток long-poll `getUpdates` (offset по `update_id`, backoff 3 с),
+  `inline_query` → `/api/v1/search` → `answerInlineQuery` (`InlineQueryResultAudio`: превью,
+  подпись, кнопка «Открыть на сервере»), graceful shutdown (`shutdown(fd)` + join);
+- HTTPS-транспорт на OpenSSL: TLS 1.2+, SNI, проверка сертификата системными корнями,
+  таймауты, ответ по Content-Length/chunked; лог-режим без токена;
+- функциональный харнесс с фейковыми Telegram Bot API и MusicBox (`build/tmp/telegrambot-test`,
+  в поставку не входит): payload, поиск с Bearer, мгновенный shutdown при висящем long-poll — PASS;
+- сборка `make -C server/plugins/examples/telegrambot` и полный E2E сервера — зелёные;
+- серверная поддержка: `/preview` (10 с, m4a/mp3) и `?token=` для `stream`/`preview` (коммит `c28c6ca`).
+
+**Не проверено вживую:** с машины разработки недоступен `api.telegram.org` (TCP-таймаут), поэтому
+реальный обмен с Bot API не прогонялся; TLS-путь проверен на внешнем HTTPS-хосте. Для живого
+теста нужны бот от @BotFather и публичный `public_url` (reverse-proxy/tunnel).
