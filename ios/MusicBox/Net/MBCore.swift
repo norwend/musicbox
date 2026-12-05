@@ -12,7 +12,7 @@ struct MBCoreError: LocalizedError, Sendable {
 /// `CoreClient` — actor: C-клиент не потокобезопасен (capi.h §«потокобезопасность»),
 /// поэтому все обращения сериализуются на одном акторе (docs/audit/ui.md U1).
 actor CoreClient {
-    private let handle: OpaquePointer?
+    nonisolated(unsafe) private let handle: OpaquePointer?
 
     init(baseURL: String, token: String) {
         handle = mbcoreClientCreate(baseURL, token)

@@ -239,8 +239,10 @@ final class PlayerState {
             object: AVAudioSession.sharedInstance(),
             queue: .main
         ) { [weak self] note in
+            let rawType = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let rawOptions = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
             Task { @MainActor in
-                self?.handleInterruption(note)
+                self?.handleInterruption(rawType: rawType, rawOptions: rawOptions)
             }
         }
         routeChangeObserver = NotificationCenter.default.addObserver(
@@ -248,22 +250,20 @@ final class PlayerState {
             object: AVAudioSession.sharedInstance(),
             queue: .main
         ) { [weak self] note in
+            let rawReason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             Task { @MainActor in
-                self?.handleRouteChange(note)
+                self?.handleRouteChange(rawReason: rawReason)
             }
         }
     }
 
-    private func handleInterruption(_ note: Notification) {
-        guard let info = note.userInfo,
-              let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+    private func handleInterruption(rawType: UInt?, rawOptions: UInt?) {
+        guard let rawType, let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
         switch type {
         case .began:
             pause()
         case .ended:
-            if let rawOptions = info[AVAudioSessionInterruptionOptionKey] as? UInt,
-               AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) {
+            if let rawOptions, AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) {
                 resume()
             }
         @unknown default:
@@ -271,9 +271,8 @@ final class PlayerState {
         }
     }
 
-    private func handleRouteChange(_ note: Notification) {
-        guard let rawReason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-              AVAudioSession.RouteChangeReason(rawValue: rawReason) == .oldDeviceUnavailable else {
+    private func handleRouteChange(rawReason: UInt?) {
+        guard let rawReason, AVAudioSession.RouteChangeReason(rawValue: rawReason) == .oldDeviceUnavailable else {
             return
         }
         pause()
