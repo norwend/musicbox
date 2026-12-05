@@ -24,6 +24,17 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 **Готово и проверено (коммиты, сборка, тесты):**
 
+- **Телеграм-бот (аддон, инкремент фазы 4, вместо XMPP-скрейпера):** `org.musicbox.telegrambot`
+  (capability `bot.telegram`) — инлайн-поиск `@musicbox-server-bot <имя>`: long-poll `getUpdates`,
+  `inline_query` → поиск `/api/v1/search` → `answerInlineQuery` типом `audio` (10-сек превью +
+  кнопка «Открыть на сервере»). Серверная поддержка: `GET /api/v1/tracks/{id}/preview?fmt=m4a|mp3`
+  (ffmpeg-превью 10 с, кэш `data/preview/`) и авторизация `?token=` для `stream`/`preview`.
+  Конфиг провайдера: `token`, `server_url`, `server_token`, `public_url`. Детали — `docs/telegram-bot.md`.
+- **Встроенный CUESHEET (инкремент, фаза 1):** парсер FLAC metadata block 5 в `mb.cue` +
+  пайплайн сплита в сканере (внешний `.cue` приоритетнее); позиции треков stream-relative
+  (CD lead-in ~2 с не входит); тесты генерацией CUESHEET-блока.
+- **bridge.xmpp — реальный транспорт (инкремент, фаза 4):** TCP `host:5222`, SASL PLAIN,
+  resource bind, presence XEP-0118; лог-режим без кредов; STARTTLS/pubsub — TODO. См. `docs/addons.md`.
 - **Профиль владельца — сервер + mbcore/C-API (инкремент):** `GET/PATCH /api/v1/profile`
   (`{"display_name","actor","instance"}`); `display_name` живёт в таблице `settings`
   (ключ `profile.display_name`, default — `--actor`), пустое/длиннее 100 символов → 400.
