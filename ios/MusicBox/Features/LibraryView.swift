@@ -10,6 +10,7 @@ struct LibraryView: View {
                     AlbumRow(
                         album: album,
                         coverURL: model.artworkURL(for: album.coverUrl),
+                        token: model.token,
                         isFavorite: model.isFavorite(kind: "album", id: String(album.id)),
                         toggleFavorite: {
                             Task { await model.toggleFavorite(kind: "album", id: String(album.id)) }
