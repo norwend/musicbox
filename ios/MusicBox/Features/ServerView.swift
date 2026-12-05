@@ -20,7 +20,7 @@ struct ServerView: View {
                     }
                 }
                 Section("Профиль") {
-                    NavigationLink { PlaceholderScreen(title: "Профиль") } label: {
+                    NavigationLink { ProfileView() } label: {
                         Label("Профиль", systemImage: "person.crop.circle")
                     }
                 }

@@ -119,6 +119,21 @@ final class CoreClient: @unchecked Sendable {
         return try JSONDecoder().decode(Items<RecommendationCard>.self, from: data).items
     }
 
+    /// Профиль владельца сервера (mbcoreProfile): имя, actor, instance.
+    func profile() throws -> Profile {
+        let data = try jsonString { error in
+            mbcoreProfile(handle, error)
+        }
+        return try JSONDecoder().decode(Profile.self, from: data)
+    }
+
+    /// Смена отображаемого имени владельца. JSON-ответ игнорируется.
+    func profileSet(displayName: String) throws {
+        _ = try jsonString { error in
+            mbcoreProfileSet(handle, displayName, error)
+        }
+    }
+
     /// Включение/выключение провайдера на сервере. JSON-ответ игнорируется.
     func setProviderEnabled(id: String, enabled: Bool) throws {
         _ = try jsonString { error in

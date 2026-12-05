@@ -34,6 +34,7 @@ final class AppModel {
     var favPlaylists: [Playlist] = []
     var recentPlays: [RecentPlay] = []
     var recommendations: [RecommendationCard] = []
+    var profile: Profile?
     var isLoading = false
     var errorMessage: String?
 
@@ -128,6 +129,34 @@ final class AppModel {
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Профиль владельца сервера (mbcoreProfile); ошибка — в errorMessage.
+    func loadProfile() async {
+        let client = self.client
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            profile = try await Task.detached { try client.profile() }.value
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Смена отображаемого имени владельца. При успехе локальное имя обновляется,
+    /// при ошибке текст кладётся в errorMessage; возвращается результат.
+    func saveProfile(displayName: String) async -> Bool {
+        let client = self.client
+        do {
+            try await Task.detached { try client.profileSet(displayName: displayName) }.value
+            profile?.displayName = displayName
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 

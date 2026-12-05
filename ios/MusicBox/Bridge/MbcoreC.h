@@ -14,4 +14,6 @@ char* mbcorePlaysRecent(MbcoreClient* client, int limit, char** out_err);       
 char* mbcoreUpload(MbcoreClient* client, const char* filename, const char* data, size_t data_len, char** out_err); // {"id","status"} или NULL+err; data — сырые байты, '\0' внутри допустим
 char* mbcoreJobGet(MbcoreClient* client, const char* job_id, char** out_err);                   // полный JSON задачи {id,kind,status,progress,log[],result,error}
 char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, char** out_err); // {"items":[{"source","track","artist","reason","actions"}]}
+char* mbcoreProfile(MbcoreClient* client, char** out_err);                                 // {"display_name","actor","instance"}
+char* mbcoreProfileSet(MbcoreClient* client, const char* display_name, char** out_err);    // {"status":"updated"} или NULL+err
 #endif

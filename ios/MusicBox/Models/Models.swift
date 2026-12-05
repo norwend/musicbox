@@ -124,3 +124,15 @@ struct RecommendationCard: Decodable, Identifiable, Hashable {
 
     var id: String { "\(source)-\(track)-\(artist)" }
 }
+
+/// Профиль владельца сервера (mbcoreProfile). Имя изменяется через mbcoreProfileSet.
+struct Profile: Decodable {
+    var displayName: String
+    let actor: String
+    let instance: String
+
+    enum CodingKeys: String, CodingKey {
+        case displayName = "display_name"
+        case actor, instance
+    }
+}
