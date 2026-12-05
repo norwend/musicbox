@@ -8,7 +8,7 @@ struct AllTracksView: View {
         List(model.tracks) { track in
             HStack(spacing: 12) {
                 NavigationLink {
-                    PlayerView(track: track)
+                    PlayerView(track: track, queue: model.tracks)
                 } label: {
                     TrackRow(track: track)
                 }

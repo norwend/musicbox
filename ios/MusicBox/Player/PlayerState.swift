@@ -10,9 +10,15 @@ private final class SendableImage: @unchecked Sendable {
     init(_ image: UIImage) { self.image = image }
 }
 
-/// Общее состояние плеера: AVPlayer, Now Playing (локскрин/remote), мини-бар.
-/// Живёт в RootView (@State) и переживает закрытие PlayerView — воспроизведение
-/// продолжается в фоне и под мини-баром.
+/// Строка синхронного текста (LRC): момент времени + текст.
+struct SyncedLine: Identifiable, Hashable {
+    let time: Double
+    let text: String
+    var id: Double { time }
+}
+
+/// Общее состояние плеера: AVPlayer, очередь mbcore (next/previous), Now Playing,
+/// тексты. Живёт в RootView (@State) и переживает закрытие PlayerView.
 @Observable
 @MainActor
 final class PlayerState {
@@ -21,6 +27,9 @@ final class PlayerState {
     private(set) var currentTime: Double = 0
     private(set) var duration: Double = 0
     private(set) var artwork: UIImage?
+    private(set) var upNext: [Track] = []
+    private(set) var lyrics: Lyrics?
+    private(set) var syncedLines: [SyncedLine] = []
 
     private var avPlayer: AVPlayer?
     private var timeObserver: Any?
@@ -39,26 +48,80 @@ final class PlayerState {
         observeNotifications()
     }
 
-    /// Запуск трека: аудио-сессия .playback, стрим с Bearer-заголовком,
-    /// периодический observer → прогресс + Now Playing. Обложка и scrobble — через mbcore.
+    /// Запуск трека + наполнение очереди mbcore. `queue` — список начиная с
+    /// текущего трека ([tapped, ...up-next]); mbcore делает tapped-трек текущим.
     func play(
         track: Track,
         streamUrl: URL,
         token: String,
         artworkID: String? = nil,
         client: CoreClient? = nil,
-        artworkCacheDir: String? = nil
-    ) {
+        artworkCacheDir: String? = nil,
+        queue: [Track] = []
+    ) async {
+        self.token = token
+        self.client = client
+        self.artworkCacheDir = artworkCacheDir
+        self.upNext = Array(queue.dropFirst())
+
+        if let client, !queue.isEmpty {
+            try? await client.queueSetTracks(queue)
+            _ = try? await client.queueNext()  // текущим становится queue[0]
+        }
+
+        beginPlayback(track: track, streamUrl: streamUrl, artworkID: artworkID)
+    }
+
+    func toggle() {
+        isPlaying ? pause() : resume()
+    }
+
+    func resume() {
+        guard currentTrack != nil else { return }
+        avPlayer?.play()
+        isPlaying = true
+        updateNowPlayingInfo()
+    }
+
+    func pause() {
+        avPlayer?.pause()
+        isPlaying = false
+        updateNowPlayingInfo()
+    }
+
+    func seek(to seconds: Double) {
+        guard let avPlayer else { return }
+        let upperBound = duration > 0 ? duration : max(seconds, 0)
+        let clamped = max(0, min(seconds, upperBound))
+        let time = CMTime(seconds: clamped, preferredTimescale: 600)
+        avPlayer.seek(to: time)
+        currentTime = clamped
+        updateNowPlayingInfo()
+    }
+
+    func nextTrack() {
+        Task { @MainActor in await self.advanceNext() }
+    }
+
+    func previousTrack() {
+        Task { @MainActor in await self.advancePrevious() }
+    }
+
+    /// Текущая строка синхронного текста по позиции воспроизведения.
+    func currentSyncedLine() -> SyncedLine? {
+        syncedLines.last(where: { $0.time <= currentTime + 0.05 })
+    }
+
+    // MARK: Воспроизведение
+
+    private func beginPlayback(track: Track, streamUrl: URL, artworkID: String?) {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback)
         try? session.setActive(true)
 
         stopCurrentPlayback()
 
-        self.token = token
         self.artworkID = artworkID
-        self.client = client
-        self.artworkCacheDir = artworkCacheDir
         self.artwork = nil
         self.artworkForNowPlaying = nil
 
@@ -95,34 +158,24 @@ final class PlayerState {
         isPlaying = true
         scrobble("play")
         loadArtwork()
+        loadLyrics(for: track)
         updateNowPlayingInfo()
     }
 
-    func toggle() {
-        isPlaying ? pause() : resume()
+    private func advanceNext() async {
+        guard let client else { return }
+        guard let next = try? await client.queueNext() else { return }
+        guard let url = try? await client.streamUrl(trackId: next.id) else { return }
+        if !upNext.isEmpty { upNext.removeFirst() }
+        beginPlayback(track: next, streamUrl: url, artworkID: String(next.albumId))
     }
 
-    func resume() {
-        guard currentTrack != nil else { return }
-        avPlayer?.play()
-        isPlaying = true
-        updateNowPlayingInfo()
-    }
-
-    func pause() {
-        avPlayer?.pause()
-        isPlaying = false
-        updateNowPlayingInfo()
-    }
-
-    func seek(to seconds: Double) {
-        guard let avPlayer else { return }
-        let upperBound = duration > 0 ? duration : max(seconds, 0)
-        let clamped = max(0, min(seconds, upperBound))
-        let time = CMTime(seconds: clamped, preferredTimescale: 600)
-        avPlayer.seek(to: time)
-        currentTime = clamped
-        updateNowPlayingInfo()
+    private func advancePrevious() async {
+        guard let client else { return }
+        guard let previous = try? await client.queuePrevious() else { return }
+        guard let url = try? await client.streamUrl(trackId: previous.id) else { return }
+        if let current = currentTrack { upNext.insert(current, at: 0) }
+        beginPlayback(track: previous, streamUrl: url, artworkID: String(previous.albumId))
     }
 
     private func stopCurrentPlayback() {
@@ -153,10 +206,14 @@ final class PlayerState {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.isPlaying = false
-                self?.currentTime = 0
-                self?.scrobble("complete")
-                self?.updateNowPlayingInfo()
+                guard let self else { return }
+                self.isPlaying = false
+                self.scrobble("complete")
+                await self.advanceNext()
+                if !self.isPlaying {
+                    self.currentTime = 0
+                    self.updateNowPlayingInfo()
+                }
             }
         }
     }
@@ -235,6 +292,37 @@ final class PlayerState {
         }
     }
 
+    private func loadLyrics(for track: Track) {
+        self.lyrics = nil
+        self.syncedLines = []
+        guard let client else { return }
+        Task { @MainActor in
+            guard let lyrics = try? await client.lyrics(trackId: track.id) else { return }
+            self.lyrics = lyrics
+            self.syncedLines = Self.parseLRC(lyrics.synced ?? "")
+        }
+    }
+
+    private static func parseLRC(_ lrc: String) -> [SyncedLine] {
+        var result: [SyncedLine] = []
+        for rawLine in lrc.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { continue }
+            let tag = line[line.index(after: line.startIndex)..<close]
+            let text = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
+            let parts = tag.split(separator: ":")
+            guard parts.count >= 2,
+                  let minutes = Double(parts[0]),
+                  let seconds = Double(parts[1]) else { continue }
+            var time = minutes * 60 + seconds
+            if parts.count >= 3, let fraction = Double(parts[2]) {
+                time += fraction >= 100 ? fraction / 1000 : fraction / 100
+            }
+            result.append(SyncedLine(time: time, text: text))
+        }
+        return result.sorted { $0.time < $1.time }
+    }
+
     /// Скробблинг события воспроизведения через mbcore (U7).
     private func scrobble(_ event: String) {
         guard let track = currentTrack, let client else { return }
@@ -296,10 +384,14 @@ final class PlayerState {
             }
             return .success
         }
-        // Очередь — в mbcore (docs/client-core.md §1); команды next/previous
-        // включаются, когда появится C-API очереди.
-        commandCenter.nextTrackCommand.isEnabled = false
-        commandCenter.previousTrackCommand.isEnabled = false
+        commandCenter.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.nextTrack() }
+            return .success
+        }
+        commandCenter.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.previousTrack() }
+            return .success
+        }
     }
 }
 

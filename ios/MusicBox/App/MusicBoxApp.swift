@@ -47,6 +47,8 @@ final class AppModel {
     private(set) var recommendations: [RecommendationCard] = []
     private(set) var profile: Profile?
     private(set) var searchResults: [Track] = []
+    private(set) var packs: [Pack] = []
+    private(set) var quotas: [Quota] = []
 
     // MARK: Состояния загрузки (per-resource)
     private(set) var albumsState: LoadState = .idle
@@ -59,6 +61,8 @@ final class AppModel {
     private(set) var recommendationsState: LoadState = .idle
     private(set) var profileState: LoadState = .idle
     private(set) var searchState: LoadState = .idle
+    private(set) var packsState: LoadState = .idle
+    private(set) var quotasState: LoadState = .idle
 
     init() {
         let url = UserDefaults.standard.string(forKey: Keys.baseURL) ?? "http://127.0.0.1:18080"
@@ -197,6 +201,26 @@ final class AppModel {
             profileState = .loaded
         } catch {
             profileState = .failed(L10n.message(for: error))
+        }
+    }
+
+    func loadPacks() async {
+        packsState = .loading
+        do {
+            packs = try await client.packs()
+            packsState = .loaded
+        } catch {
+            packsState = .failed(L10n.message(for: error))
+        }
+    }
+
+    func loadQuotas() async {
+        quotasState = .loading
+        do {
+            quotas = try await client.quotas()
+            quotasState = .loaded
+        } catch {
+            quotasState = .failed(L10n.message(for: error))
         }
     }
 
@@ -353,6 +377,8 @@ final class AppModel {
         recommendations = []
         profile = nil
         searchResults = []
+        packs = []
+        quotas = []
 
         albumsState = .idle
         artistsState = .idle
@@ -364,5 +390,7 @@ final class AppModel {
         recommendationsState = .idle
         profileState = .idle
         searchState = .idle
+        packsState = .idle
+        quotasState = .idle
     }
 }

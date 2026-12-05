@@ -19,7 +19,7 @@ struct FavoritesView: View {
                         ForEach(model.favTracks) { track in
                             HStack(spacing: 12) {
                                 NavigationLink {
-                                    PlayerView(track: track)
+                                    PlayerView(track: track, queue: model.favTracks)
                                 } label: {
                                     TrackRow(track: track)
                                 }

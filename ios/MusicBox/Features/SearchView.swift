@@ -13,7 +13,7 @@ struct SearchView: View {
         List(model.searchResults) { track in
             HStack(spacing: 12) {
                 NavigationLink {
-                    PlayerView(track: track)
+                    PlayerView(track: track, queue: model.searchResults)
                 } label: {
                     TrackRow(track: track)
                 }

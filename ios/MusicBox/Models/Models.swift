@@ -7,6 +7,56 @@ struct Items<T: Decodable>: Decodable {
     let items: [T]
 }
 
+/// Универсальное JSON-значение для полиморфных полей (напр. `formSchema`).
+enum JSONValue: Decodable, Sendable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+    case object([String: JSONValue])
+    case array([JSONValue])
+    case null
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() { self = .null; return }
+        if let value = try? container.decode(Bool.self) { self = .bool(value); return }
+        if let value = try? container.decode(Double.self) { self = .number(value); return }
+        if let value = try? container.decode(String.self) { self = .string(value); return }
+        if let value = try? container.decode([JSONValue].self) { self = .array(value); return }
+        if let value = try? container.decode([String: JSONValue].self) { self = .object(value); return }
+        throw DecodingError.dataCorruptedError(
+            in: container, debugDescription: "Unsupported JSON value")
+    }
+
+    /// Компактный JSON-текст (валидный) для показа в редакторе.
+    var serialized: String {
+        switch self {
+        case .null: return "null"
+        case .bool(let value): return value ? "true" : "false"
+        case .number(let value):
+            if value == value.rounded() {
+                return String(Int64(value))
+            }
+            return String(value)
+        case .string(let value):
+            let escaped = value
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+                .replacingOccurrences(of: "\n", with: "\\n")
+                .replacingOccurrences(of: "\r", with: "\\r")
+                .replacingOccurrences(of: "\t", with: "\\t")
+            return "\"\(escaped)\""
+        case .array(let values):
+            return "[\(values.map(\.serialized).joined(separator: ","))]"
+        case .object(let values):
+            let pairs = values
+                .map { "\"\($0.key)\":\($0.value.serialized)" }
+                .sorted()
+            return "{\(pairs.joined(separator: ","))}"
+        }
+    }
+}
+
 struct Artist: Decodable, Identifiable, Hashable, Sendable {
     let id: Int64
     let name: String
@@ -28,7 +78,7 @@ struct Album: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
-struct Track: Decodable, Identifiable, Hashable, Sendable {
+struct Track: Decodable, Encodable, Identifiable, Hashable, Sendable {
     let id: Int64
     let albumId: Int64
     let title: String
@@ -81,6 +131,32 @@ struct Provider: Decodable, Identifiable, Sendable {
     let status: String
     var enabled: Bool
     let capabilities: [String]
+    /// JSON Schema конфиг-формы (объект/массив/строка/null) — нормализован в JSON-текст.
+    let formSchema: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, version, status, enabled, capabilities, formSchema
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        version = try container.decodeIfPresent(String.self, forKey: .version)
+        status = try container.decode(String.self, forKey: .status)
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities) ?? []
+        formSchema = try Self.readFormSchema(container, key: .formSchema)
+    }
+
+    private static func readFormSchema(
+        _ container: KeyedDecodingContainer<CodingKeys>, key: CodingKeys
+    ) throws -> String? {
+        guard container.contains(key) else { return nil }
+        let value = try container.decode(JSONValue.self, forKey: key)
+        if case .null = value { return nil }
+        return value.serialized
+    }
 }
 
 /// Избранное: три списка из одного ответа mbcoreFavorites.
@@ -130,6 +206,34 @@ struct RecommendationCard: Decodable, Identifiable, Hashable, Sendable {
 struct ArtworkFile: Decodable, Sendable {
     let path: String
     let cached: Bool
+}
+
+/// Текст песни из mbcoreLyrics: plain — обычный, synced — LRC.
+struct Lyrics: Decodable, Sendable {
+    let plain: String?
+    let synced: String?
+    let source: String?
+}
+
+/// Пак (клиентский аддон) из mbcorePacks: {items:[{...manifest, dir}]}.
+struct Pack: Decodable, Identifiable, Sendable {
+    let dir: String
+    let name: String?
+
+    var id: String { dir }
+}
+
+/// Квота актора из mbcoreQuotas: {items:[{actor,max_bytes}]}.
+struct Quota: Decodable, Identifiable, Sendable {
+    let actor: String
+    let maxBytes: Int64
+
+    var id: String { actor }
+
+    enum CodingKeys: String, CodingKey {
+        case actor
+        case maxBytes = "max_bytes"
+    }
 }
 
 /// Профиль владельца сервера (mbcoreProfile). Имя изменяется через mbcoreProfileSet.

@@ -24,4 +24,13 @@ int mbcoreIsFavorite(MbcoreClient* client, const char* kind, const char* item_id
 char* mbcoreRecommendationsForLibrary(MbcoreClient* client, int limit, char** out_err);    // {"items":[{"source","track","artist","reason","actions"}]}
 char* mbcoreArtworkFetch(MbcoreClient* client, const char* artwork_id, const char* cache_dir, char** out_err); // {"path","cached"} — диск с кэшем, Bearer внутри mbcore
 char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event, double position, double duration, char** out_err); // {"scrobbled","providers","errors"} или NULL+err
+
+/* Очередь (next/previous), тексты, паки, квоты (capi.h, extern "C"): */
+char* mbcoreQueueSetTracks(MbcoreClient* client, const char* tracks_json, char** out_err); // {"count":N}; tracks_json — массив Track
+char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err);                              // Track JSON или литерал "null"
+char* mbcoreQueueNext(MbcoreClient* client, char** out_err);                                 // Track JSON или "null"; делает его текущим
+char* mbcoreQueuePrevious(MbcoreClient* client, char** out_err);                             // Track JSON или "null"
+char* mbcoreLyrics(MbcoreClient* client, int64_t track_id, char** out_err);                  // {"plain","synced","source"}
+char* mbcorePacks(MbcoreClient* client, char** out_err);                                     // {"items":[...]}
+char* mbcoreQuotas(MbcoreClient* client, char** out_err);                                    // {"items":[{"actor","max_bytes"}]}
 #endif

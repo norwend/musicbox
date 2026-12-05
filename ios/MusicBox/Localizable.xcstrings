@@ -435,6 +435,71 @@
       "localizations" : {
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Внутренняя ошибка." } }
       }
+    },
+    "Quotas" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Квоты" } }
+      }
+    },
+    "Packs" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Паки" } }
+      }
+    },
+    "No Quotas" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет квот" } }
+      }
+    },
+    "No storage quotas are configured." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Квоты хранилища не настроены." } }
+      }
+    },
+    "No Packs" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет паков" } }
+      }
+    },
+    "No client packs are installed." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Клиентские паки не установлены." } }
+      }
+    },
+    "Config" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Конфигурация" } }
+      }
+    },
+    "Config Schema" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Схема конфигурации" } }
+      }
+    },
+    "Provider configuration schema (formSchema)." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Схема конфигурации провайдера (formSchema)." } }
+      }
+    },
+    "Lyrics" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Тексты" } }
+      }
+    },
+    "No Lyrics" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет текста" } }
+      }
+    },
+    "Next" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Следующий" } }
+      }
+    },
+    "Previous" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Предыдущий" } }
+      }
     }
   },
   "version" : "1.0"

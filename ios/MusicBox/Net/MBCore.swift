@@ -196,6 +196,67 @@ actor CoreClient {
         }
     }
 
+    // MARK: Очередь / тексты / паки / квоты
+
+    /// Наполняет очередь mbcore списком треков; возвращает число треков в очереди.
+    func queueSetTracks(_ tracks: [Track]) throws -> Int {
+        let jsonData = try JSONEncoder().encode(tracks)
+        let tracksJSON = String(data: jsonData, encoding: .utf8) ?? "[]"
+        let data = try jsonString { error in
+            mbcoreQueueSetTracks(handle, tracksJSON, error)
+        }
+        struct QueueCount: Decodable { let count: Int }
+        return try JSONDecoder().decode(QueueCount.self, from: data).count
+    }
+
+    func queueCurrent() throws -> Track? {
+        let data = try jsonString { error in
+            mbcoreQueueCurrent(handle, error)
+        }
+        return try Self.trackOrNull(data)
+    }
+
+    func queueNext() throws -> Track? {
+        let data = try jsonString { error in
+            mbcoreQueueNext(handle, error)
+        }
+        return try Self.trackOrNull(data)
+    }
+
+    func queuePrevious() throws -> Track? {
+        let data = try jsonString { error in
+            mbcoreQueuePrevious(handle, error)
+        }
+        return try Self.trackOrNull(data)
+    }
+
+    /// Текст песни: GET /api/v1/tracks/{id}/lyrics → {plain,synced,source}.
+    func lyrics(trackId: Int64) throws -> Lyrics {
+        let data = try jsonString { error in
+            mbcoreLyrics(handle, trackId, error)
+        }
+        return try JSONDecoder().decode(Lyrics.self, from: data)
+    }
+
+    func packs() throws -> [Pack] {
+        let data = try jsonString { error in
+            mbcorePacks(handle, error)
+        }
+        return try JSONDecoder().decode(Items<Pack>.self, from: data).items
+    }
+
+    func quotas() throws -> [Quota] {
+        let data = try jsonString { error in
+            mbcoreQuotas(handle, error)
+        }
+        return try JSONDecoder().decode(Items<Quota>.self, from: data).items
+    }
+
+    private static func trackOrNull(_ data: Data) throws -> Track? {
+        if String(data: data, encoding: .utf8) == "null" { return nil }
+        return try JSONDecoder().decode(Track.self, from: data)
+    }
+
     private typealias JSONCall =
         (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
          UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32

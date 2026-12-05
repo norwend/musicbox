@@ -144,6 +144,31 @@ enum L10n {
     static var errorInvalidArgument: String { String(localized: "Invalid request.") }
     static var errorInternal: String { String(localized: "Internal error.") }
 
+    // MARK: Настройки: квоты/паки
+    static var quotas: String { String(localized: "Quotas") }
+    static var packs: String { String(localized: "Packs") }
+    static var noQuotas: String { String(localized: "No Quotas") }
+    static var noQuotasDescription: String {
+        String(localized: "No storage quotas are configured.")
+    }
+    static var noPacks: String { String(localized: "No Packs") }
+    static var noPacksDescription: String {
+        String(localized: "No client packs are installed.")
+    }
+
+    // MARK: Аддоны: formSchema
+    static var config: String { String(localized: "Config") }
+    static var configSchema: String { String(localized: "Config Schema") }
+    static var configSchemaDescription: String {
+        String(localized: "Provider configuration schema (formSchema).")
+    }
+
+    // MARK: Плеер: тексты и навигация
+    static var lyrics: String { String(localized: "Lyrics") }
+    static var noLyrics: String { String(localized: "No Lyrics") }
+    static var next: String { String(localized: "Next") }
+    static var previous: String { String(localized: "Previous") }
+
     /// Человекочитаемое сообщение по коду ошибки mbcore / NSError.
     static func message(for error: Error) -> String {
         if let mb = error as? MBCoreError {

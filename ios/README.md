@@ -47,20 +47,14 @@ macOS-джоба (xcodegen + xcodebuild) включается переменно
 ## Ограничения текущего каркаса
 
 Реализовано (см. `docs/audit/report.md` §5 §ui): библиотека/альбом/артист/поиск, плеер с
-обложкой/прогрессом/Now Playing/scrobble, избранное через кэш mbcore, обложки через дисковый
-кэш mbcore, Keychain-токен, локализация ru/en. Ниже — осознанные дельты, ждущие C-API в
-`mbcore`/сервере (вне `ios/`):
+обложкой/прогрессом/Now Playing/scrobble, очередь up-next и автопереход (mbcore C-API
+`next`/`previous`), синхронные тексты (LRC) с подсветкой, избранное через кэш mbcore,
+обложки через дисковый кэш mbcore, Keychain-токен, локализация ru/en, настройки квот/паков
+и конфиг-форма аддона из `formSchema`.
 
-- **Очередь / up-next / автопереход.** В `mbcore` есть `mbcore::Queue`, но в C-API не
-  экспортированы `next`/`previous`; шит очереди показывает только «сейчас играет», автоперехода
-  нет. Нужно: C-API очереди в `core/`.
-- **Синхронные тексты (LRC).** Сервер отдаёт `/api/v1/tracks/{id}/lyrics` (`plain`/`synced`),
-  но в mbcore нет C-API текстов; плеер их не показывает. Нужно: `mbcoreLyrics` в `core/`.
-- **Настройки: квоты/приватность/паки.** Серверные эндпоинты `/api/v1/packs`,
-  `/api/v1/federation/quotas` и `/api/v1/profile` существуют, но mbcore экспонирует только
-  профиль. Нужно: C-API `mbcorePacks`/`mbcoreQuotas` (+приватность) в `core/`.
-- **Форма конфигурации аддона (`formSchema`).** Сервер пока не отдаёт `formSchema` (задача
-  ядра C22/t12); экран «Аддоны» ограничен вкл/выкл + статус/версия/возможности.
+Оставшиеся дельты (не блокируют прослушивание):
 
 - Дизайн-спецификация экранов — [docs/ios.md](../docs/ios.md), правила стекла —
   [docs/ui-and-shaders.md](../docs/ui-and-shaders.md).
+- Шейдеры/CustomEngine/HLS/Funkwhale/хабы/DSL — feature-freeze (фазы 5–7, см.
+  [docs/roadmap.md](../docs/roadmap.md)).

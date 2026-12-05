@@ -93,7 +93,7 @@ struct AlbumView: View {
             ForEach(detail.tracks) { track in
                 HStack(spacing: 12) {
                     NavigationLink {
-                        PlayerView(track: track)
+                        PlayerView(track: track, queue: detail.tracks)
                     } label: {
                         HStack(spacing: 12) {
                             Text(String(format: "%02d", Int32(track.trackNo)))

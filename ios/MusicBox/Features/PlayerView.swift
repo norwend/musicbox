@@ -1,15 +1,18 @@
 import SwiftUI
 
 /// Полноэкранный плеер: обложка, blur-фон-расширение, слайдер прогресса,
-/// управление и очередь-шит (docs/ios.md §3, docs/ui-and-shaders.md §2).
+/// управление, очередь-шит и синхронные тексты (docs/ios.md §3, ui-and-shaders.md §2).
 struct PlayerView: View {
     @Environment(AppModel.self) private var model
     @Environment(PlayerState.self) private var playerState
     let track: Track
+    /// Контекст очереди (например, треки альбома); из него строится up-next.
+    var queue: [Track] = []
 
     @State private var errorMessage: String?
     @State private var showError = false
     @State private var showQueue = false
+    @State private var showLyrics = false
     @State private var scrubTime: Double = 0
     @State private var isScrubbing = false
 
@@ -45,8 +48,10 @@ struct PlayerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await start() }
         .sheet(isPresented: $showQueue) {
-            queueSheet
-                .presentationDetents([.medium])
+            queueSheet.presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showLyrics) {
+            lyricsSheet.presentationDetents([.medium, .large])
         }
         .alert(L10n.playbackError, isPresented: $showError) {
             Button(L10n.ok, role: .cancel) {}
@@ -109,7 +114,7 @@ struct PlayerView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 56) {
+        HStack(spacing: 48) {
             Button {
                 playerState.toggle()
             } label: {
@@ -119,6 +124,16 @@ struct PlayerView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(playerState.isPlaying ? L10n.pause : L10n.play)
+            .frame(minWidth: 44, minHeight: 44)
+
+            Button {
+                showLyrics = true
+            } label: {
+                Image(systemName: "text.bubble")
+                    .font(.title2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.lyrics)
             .frame(minWidth: 44, minHeight: 44)
 
             Button {
@@ -141,11 +156,60 @@ struct PlayerView: View {
                         Label("\(current.title) · \(current.artist)", systemImage: "music.note")
                     }
                 }
+                if !playerState.upNext.isEmpty {
+                    Section(L10n.upNext) {
+                        ForEach(playerState.upNext) { track in
+                            Label("\(track.title) · \(track.artist)", systemImage: "forward.fill")
+                        }
+                    }
+                }
             }
             .navigationTitle(L10n.queue)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(L10n.done) { showQueue = false }
+                }
+            }
+        }
+    }
+
+    private var lyricsSheet: some View {
+        NavigationStack {
+            Group {
+                if !playerState.syncedLines.isEmpty {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 10) {
+                                ForEach(playerState.syncedLines) { line in
+                                    Text(line.text)
+                                        .font(.body)
+                                        .fontWeight(isCurrent(line) ? .bold : .regular)
+                                        .foregroundStyle(isCurrent(line) ? Color.primary : Color.secondary)
+                                        .id(line.id)
+                                }
+                            }
+                            .padding()
+                        }
+                        .onChange(of: playerState.currentSyncedLine()?.id) { _, newID in
+                            if let newID {
+                                withAnimation { proxy.scrollTo(newID, anchor: .center) }
+                            }
+                        }
+                    }
+                } else if let plain = playerState.lyrics?.plain, !plain.isEmpty {
+                    ScrollView {
+                        Text(plain)
+                            .font(.body)
+                            .padding()
+                    }
+                } else {
+                    ContentUnavailableView(L10n.noLyrics, systemImage: "text.bubble")
+                }
+            }
+            .navigationTitle(L10n.lyrics)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.done) { showLyrics = false }
                 }
             }
         }
@@ -165,18 +229,25 @@ struct PlayerView: View {
             set: { scrubTime = $0 })
     }
 
+    private func isCurrent(_ line: SyncedLine) -> Bool {
+        playerState.currentSyncedLine()?.id == line.id
+    }
+
     private func start() async {
         // Трек уже играет (например, вход с мини-бара) — не перезапускаем с нуля.
         guard playerState.currentTrack?.id != track.id else { return }
         do {
             let url = try await model.client.streamUrl(trackId: track.id)
-            playerState.play(
+            let fromTapped = Array(queue.drop(while: { $0.id != track.id }))
+            let playQueue = fromTapped.isEmpty ? [track] : fromTapped
+            await playerState.play(
                 track: track,
                 streamUrl: url,
                 token: model.token,
                 artworkID: model.artworkID(forTrack: track),
                 client: model.client,
-                artworkCacheDir: model.artworkCacheDir)
+                artworkCacheDir: model.artworkCacheDir,
+                queue: playQueue)
         } catch {
             errorMessage = L10n.message(for: error)
             showError = true

@@ -24,7 +24,7 @@ struct FeedView: View {
                     Section(L10n.recentlyPlayed) {
                         ForEach(model.recentPlays) { play in
                             NavigationLink {
-                                PlayerView(track: play.track)
+                                PlayerView(track: play.track, queue: model.recentPlays.map(\.track))
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
