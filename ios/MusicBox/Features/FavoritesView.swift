@@ -40,7 +40,8 @@ private struct FavoriteSectionButton: View {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(isActive ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.quaternary))
                     .frame(width: 72, height: 72)
-                    .overlay(Image(systemName: icon).font(.title).foregroundStyle(isActive ? .tint : .secondary))
+                    .overlay(Image(systemName: icon).font(.title)
+                    .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)))
                 Text(title)
                     .font(.caption)
             }
