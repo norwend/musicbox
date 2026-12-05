@@ -160,29 +160,38 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
     if (ec) return;
     const auto req = parser.release();
 
-    // WebSocket-шина событий: GET /ws, токен в query (?token=...).
-    if (beast::websocket::is_upgrade(req)) {
-        const Route ws_route = parseTarget(req.target());
-        if (ws_route.segments.size() != 1 || ws_route.segments[0] != "ws") {
-            return sendError(sock, req, http::status::not_found, "unknown endpoint");
-        }
-        if (cfg.auth_required) {
-            const auto token = queryParam(ws_route.query, "token");
-            if (!token || *token != cfg.token) {
-                return sendError(sock, req, http::status::unauthorized, "bad ws token");
-            }
-        }
-        handleWebSocketSession(std::move(sock), req);
-        return;
-    }
-
+    // BUG-17: защита по периметру — любое исключение после чтения запроса
+    // (включая запись ответа на уже оборванный клиентом сокет) не должно
+    // выходить из detached-потока и приводить к std::terminate.
     try {
-        routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins, jobs);
+        // WebSocket-шина событий: GET /ws, токен в query (?token=...).
+        if (beast::websocket::is_upgrade(req)) {
+            const Route ws_route = parseTarget(req.target());
+            if (ws_route.segments.size() != 1 || ws_route.segments[0] != "ws") {
+                return sendError(sock, req, http::status::not_found, "unknown endpoint");
+            }
+            if (cfg.auth_required) {
+                const auto token = queryParam(ws_route.query, "token");
+                if (!token || *token != cfg.token) {
+                    return sendError(sock, req, http::status::unauthorized, "bad ws token");
+                }
+            }
+            handleWebSocketSession(std::move(sock), req);
+            return;
+        }
+
+        try {
+            routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins, jobs);
+        } catch (const std::exception& e) {
+            std::cerr << "[http] route error: " << e.what() << '\n';
+            sendError(sock, req, http::status::internal_server_error, e.what());
+        }
+        sock.shutdown(tcp::socket::shutdown_send, ec);
     } catch (const std::exception& e) {
-        std::cerr << "[http] route error: " << e.what() << '\n';
-        sendError(sock, req, http::status::internal_server_error, e.what());
+        std::cerr << "[http] connection error: " << e.what() << '\n';
+    } catch (...) {
+        std::cerr << "[http] connection error: unknown\n";
     }
-    sock.shutdown(tcp::socket::shutdown_send, ec);
 }
 
 }  // namespace Mb::httpd
@@ -208,7 +217,12 @@ void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& 
         ::setsockopt(socket.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
         ::setsockopt(socket.native_handle(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
         std::thread([sock = std::move(socket), cfg, &database, &plugins, &jobs]() mutable {
-            Mb::httpd::handleConnection(std::move(sock), cfg, database, plugins, jobs);
+            // BUG-17, второй рубеж: исключение не должно убить процесс.
+            try {
+                Mb::httpd::handleConnection(std::move(sock), cfg, database, plugins, jobs);
+            } catch (...) {
+                std::cerr << "[http] connection thread error\n";
+            }
         }).detach();
     }
 }

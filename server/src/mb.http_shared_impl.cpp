@@ -99,7 +99,8 @@ void sendJson(tcp::socket& sock, const http::request<http::string_body>& req,
     res.body() = body.dump();
     res.prepare_payload();
     res.keep_alive(false);
-    http::write(sock, res);
+    beast::error_code ec;
+    http::write(sock, res, ec);  // разрыв соединения — штатная ситуация, не исключение
 }
 
 void sendTypedJson(tcp::socket& sock, const http::request<http::string_body>& req,
@@ -110,7 +111,8 @@ void sendTypedJson(tcp::socket& sock, const http::request<http::string_body>& re
     res.body() = body;
     res.prepare_payload();
     res.keep_alive(false);
-    http::write(sock, res);
+    beast::error_code ec;
+    http::write(sock, res, ec);  // разрыв соединения — штатная ситуация, не исключение
 }
 
 void sendError(tcp::socket& sock, const http::request<http::string_body>& req,
@@ -126,7 +128,8 @@ void sendEmpty(tcp::socket& sock, const http::request<http::string_body>& req,
                http::status status) {
     http::response<http::empty_body> res{status, req.version()};
     res.keep_alive(false);
-    http::write(sock, res);
+    beast::error_code ec;
+    http::write(sock, res, ec);  // разрыв соединения — штатная ситуация, не исключение
 }
 
 void sendBytes(tcp::socket& sock, const http::request<http::string_body>& req,
@@ -137,7 +140,8 @@ void sendBytes(tcp::socket& sock, const http::request<http::string_body>& req,
     res.body() = body;
     res.prepare_payload();
     res.keep_alive(false);
-    http::write(sock, res);
+    beast::error_code ec;
+    http::write(sock, res, ec);  // разрыв соединения — штатная ситуация, не исключение
 }
 
 bool authorized(const Mb::Config& cfg, const http::request<http::string_body>& req) {
