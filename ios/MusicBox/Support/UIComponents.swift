@@ -76,7 +76,9 @@ struct AlbumGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: 20) {
             ForEach(albums) { album in
-                NavigationLink(value: album) {
+                NavigationLink {
+                    AlbumView(album: album)
+                } label: {
                     AlbumTile(
                         album: album,
                         artworkID: model.artworkID(forAlbum: album))

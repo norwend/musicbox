@@ -82,7 +82,9 @@ struct BrowseLibraryView: View {
     private var artistsGrid: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 16)], spacing: 20) {
             ForEach(model.artists) { artist in
-                NavigationLink(value: artist) {
+                NavigationLink {
+                    ArtistView(artist: artist)
+                } label: {
                     VStack(spacing: 8) {
                         Circle()
                             .fill(.quaternary)

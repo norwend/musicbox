@@ -58,12 +58,6 @@ struct SearchTabView: View {
                 }
             }
             .navigationTitle(L10n.search)
-            .navigationDestination(for: Album.self) { album in
-                AlbumView(album: album)
-            }
-            .navigationDestination(for: Artist.self) { artist in
-                ArtistView(artist: artist)
-            }
         }
         .onAppear { isFocused = true }
         .task(id: query) {

@@ -57,9 +57,6 @@ struct FavoritesView: View {
                 }
             }
             .navigationTitle(L10n.favorites)
-            .navigationDestination(for: Album.self) { album in
-                AlbumView(album: album)
-            }
             .statusOverlay(
                 StatusOverlay(
                     state: model.favoritesState,
