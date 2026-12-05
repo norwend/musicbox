@@ -18,6 +18,8 @@ struct AlbumView: View {
                 heroHeader
 
                 if let detail {
+                    actionsRow(detail)
+
                     if detail.tracks.isEmpty {
                         ContentUnavailableView(
                             L10n.noTracks,
@@ -75,6 +77,45 @@ struct AlbumView: View {
                 }
         }
         .frame(height: heroHeight)
+    }
+
+    /// Строка действий UIX-7 / REMARK-2 под шапкой: «Играть» (круг 56×56),
+    /// «Перемешать», сердечко альбома. Вся работа — через AppModel/PlayerState.
+    private func actionsRow(_ detail: AlbumDetail) -> some View {
+        HStack(spacing: 24) {
+            if let first = detail.tracks.first {
+                Button {
+                    Task { await model.play(track: first, queue: detail.tracks) }
+                } label: {
+                    Circle()
+                        .fill(.tint)
+                        .frame(width: 56, height: 56)
+                        .overlay {
+                            Image(systemName: "play.fill")
+                                .foregroundStyle(.white)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.play)
+            }
+
+            Button {
+                Task { await model.playShuffle(detail.tracks) }
+            } label: {
+                Image(systemName: "shuffle")
+                    .font(.title2)
+            }
+            .buttonStyle(.plain)
+            .frame(minWidth: 44, minHeight: 44)
+
+            Spacer()
+
+            FavoriteButton(isFavorite: model.isFavorite(kind: "album", id: String(album.id))) {
+                Task { await model.toggleFavorite(kind: "album", id: String(album.id)) }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private func tracksSection(_ detail: AlbumDetail) -> some View {
