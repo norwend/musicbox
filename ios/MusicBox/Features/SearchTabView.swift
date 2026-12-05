@@ -125,14 +125,13 @@ struct SearchTabView: View {
                 .font(.title2.weight(.semibold))
             VStack(spacing: 0) {
                 ForEach(trackResults) { track in
-                    Button {
-                        Task { await model.play(track: track, queue: model.searchResults) }
-                    } label: {
-                        SearchTrackRow(
-                            track: track,
-                            artworkID: model.artworkID(forTrack: track))
-                    }
-                    .buttonStyle(.plain)
+                    TrackRow(
+                        track: track,
+                        showsArtwork: true,
+                        showsDuration: true,
+                        playAction: {
+                            Task { await model.play(track: track, queue: model.searchResults) }
+                        })
                 }
             }
         }
@@ -177,35 +176,5 @@ struct SearchTabView: View {
                 }
             }
         }
-    }
-}
-
-/// Строка трека UIX-14 «компакт» для результатов поиска: обложка + название +
-/// исполнитель + длительность, БЕЗ сердечка и ⋮.
-private struct SearchTrackRow: View {
-    let track: Track
-    let artworkID: String?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ArtworkView(artworkID: artworkID, placeholderIcon: "music.note")
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.title)
-                    .font(.body)
-                    .lineLimit(1)
-                Text(track.artist)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-            Text(DurationFormat.string(track.duration))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
     }
 }

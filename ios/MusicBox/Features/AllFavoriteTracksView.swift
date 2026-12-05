@@ -1,27 +1,32 @@
 import SwiftUI
 
-/// Все избранные песни (UIX-4-3): `List` строк UIX-4-2, refresh, пусто/ошибка.
+/// Все избранные песни (UIX-4-3): `List` строк UIX-14-v2, refresh, пусто/ошибка.
 struct AllFavoriteTracksView: View {
     @Environment(AppModel.self) private var model
+    @State private var pushedAlbum: Album?
+    @State private var pushedArtist: Artist?
 
     var body: some View {
         List {
             ForEach(model.favTracks) { track in
-                HStack(spacing: 12) {
-                    Button {
+                TrackRow(
+                    track: track,
+                    showsArtwork: true,
+                    showsDuration: true,
+                    showsFavorite: true,
+                    showsMenu: true,
+                    playAction: {
                         Task { await model.play(track: track, queue: model.favTracks) }
-                    } label: {
-                        FavoriteTrackRow(track: track)
-                    }
-                    .buttonStyle(.plain)
-                    FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
-                        Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
-                    }
-                }
+                    },
+                    onOpenAlbum: { pushedAlbum = $0 },
+                    onOpenArtist: { pushedArtist = $0 })
             }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle(L10n.tracksSection)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
+        .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
         .statusOverlay(
             StatusOverlay(
                 state: model.favoritesState,

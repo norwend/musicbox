@@ -9,6 +9,8 @@ struct FavoritesView: View {
     @State private var showAllTracks = false
     @State private var showFavoriteAlbums = false
     @State private var showFavoritePlaylists = false
+    @State private var pushedAlbum: Album?
+    @State private var pushedArtist: Artist?
 
     private var favoritesAreEmpty: Bool {
         model.favTracks.isEmpty && model.favAlbums.isEmpty && model.favPlaylists.isEmpty
@@ -49,6 +51,8 @@ struct FavoritesView: View {
             .navigationDestination(isPresented: $showFavoritePlaylists) {
                 FavoritePlaylistsView()
             }
+            .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
+            .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
             .statusOverlay(
                 StatusOverlay(
                     state: model.favoritesState,
@@ -75,17 +79,17 @@ struct FavoritesView: View {
 
             VStack(spacing: 8) {
                 ForEach(recentTracks) { track in
-                    HStack(spacing: 12) {
-                        Button {
+                    TrackRow(
+                        track: track,
+                        showsArtwork: true,
+                        showsDuration: true,
+                        showsFavorite: true,
+                        showsMenu: true,
+                        playAction: {
                             Task { await model.play(track: track, queue: model.favTracks) }
-                        } label: {
-                            FavoriteTrackRow(track: track)
-                        }
-                        .buttonStyle(.plain)
-                        FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
-                            Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
-                        }
-                    }
+                        },
+                        onOpenAlbum: { pushedAlbum = $0 },
+                        onOpenArtist: { pushedArtist = $0 })
                 }
             }
         }
@@ -205,35 +209,6 @@ struct FavoritesView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-    }
-}
-
-/// Строка избранного трека (UIX-4-2): обложка 44×44 (r6), название `.body`,
-/// исполнитель `.caption .secondary`, `Spacer`; длительность не показывается.
-struct FavoriteTrackRow: View {
-    @Environment(AppModel.self) private var model
-    let track: Track
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ArtworkView(
-                artworkID: model.artworkID(forTrack: track),
-                placeholderIcon: "music.note")
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.title)
-                    .font(.body)
-                    .lineLimit(1)
-                Text(track.artist)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
     }
 }
 

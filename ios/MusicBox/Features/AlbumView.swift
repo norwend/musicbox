@@ -14,64 +14,46 @@ struct AlbumView: View {
 
     var body: some View {
         GeometryReader { geo in
-            ScrollView {
-                VStack(spacing: 0) {
-                    coverSection(width: geo.size.width)
+            List {
+                // UIX-14-v2: шапка — отдельная Section с прозрачным фоном и без
+                // строковых инсетов; список треков — следующая Section.
+                Section {
+                    header(width: geo.size.width)
+                        .listRowSeparator(.hidden)
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
 
-                    VStack(spacing: 0) {
-                        Text(album.title)
-                            .font(.title.bold())
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 16)
-
-                        Button {
-                            pushedArtist = artistForAlbum()
-                        } label: {
-                            Text(album.artist)
-                                .font(.body)
-                                .foregroundStyle(.tint)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
+                if let detail, !detail.tracks.isEmpty {
+                    Section {
+                        ForEach(detail.tracks) { track in
+                            TrackRow(
+                                track: track,
+                                showsNumber: true,
+                                showsDuration: true,
+                                showsFavorite: true,
+                                showsMenu: true,
+                                playAction: {
+                                    Task { await model.play(track: track, queue: detail.tracks) }
+                                },
+                                onOpenAlbum: { pushedAlbum = $0 },
+                                onOpenArtist: { pushedArtist = $0 },
+                                onError: { actionError = $0 })
                         }
-                        .buttonStyle(.plain)
-                        .padding(.top, 4)
-
-                        Text(String(album.year))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 2)
-                    }
-
-                    // Локальные баннеры UIX-13 (albumNotFound из меню ⋮ / ошибка загрузки).
-                    if let actionError {
-                        ErrorBanner(
-                            message: actionError,
-                            onClose: { self.actionError = nil })
-                            .padding(.vertical, 8)
-                    }
-                    if let loadError = loadState.errorMessage, detail == nil {
-                        ErrorBanner(
-                            message: loadError,
-                            onRetry: { Task { await load() } })
-                            .padding(.vertical, 8)
-                    }
-
-                    if let detail {
-                        actionsRow(detail)
-
-                        if detail.tracks.isEmpty {
-                            ContentUnavailableView(
-                                L10n.noTracks,
-                                systemImage: "music.note.list",
-                                description: Text(L10n.noTracksDescription))
-                                .padding(.top, 32)
-                        } else {
-                            tracksSection(detail)
+                    } header: {
+                        HStack {
+                            Text(L10n.tracksSection)
+                                .font(.title2.weight(.semibold))
+                            Spacer()
+                            Text(L10n.tracksCount(detail.tracks.count))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
+                        .textCase(nil)
                     }
                 }
             }
+            .listStyle(.insetGrouped)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
@@ -80,6 +62,66 @@ struct AlbumView: View {
             .overlay {
                 if loadState == .loading && detail == nil {
                     ProgressView()
+                }
+            }
+        }
+    }
+
+    /// Шапка UIX-7 (в List — Section с прозрачным фоном): обложка, название,
+    /// исполнитель, год, баннеры и строка действий.
+    @ViewBuilder
+    private func header(width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            coverSection(width: width)
+
+            VStack(spacing: 0) {
+                Text(album.title)
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+
+                Button {
+                    pushedArtist = artistForAlbum()
+                } label: {
+                    Text(album.artist)
+                        .font(.body)
+                        .foregroundStyle(.tint)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+
+                Text(String(album.year))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
+            }
+
+            // Локальные баннеры UIX-13 (albumNotFound из меню ⋮ / ошибка загрузки).
+            if let actionError {
+                ErrorBanner(
+                    message: actionError,
+                    onClose: { self.actionError = nil })
+                    .padding(.vertical, 8)
+            }
+            if let loadError = loadState.errorMessage, detail == nil {
+                ErrorBanner(
+                    message: loadError,
+                    onRetry: { Task { await load() } })
+                    .padding(.vertical, 8)
+            }
+
+            if let detail {
+                actionsRow(detail)
+
+                if detail.tracks.isEmpty {
+                    ContentUnavailableView(
+                        L10n.noTracks,
+                        systemImage: "music.note.list",
+                        description: Text(L10n.noTracksDescription))
+                        .padding(.top, 32)
                 }
             }
         }
@@ -142,62 +184,6 @@ struct AlbumView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-    }
-
-    private func tracksSection(_ detail: AlbumDetail) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(L10n.tracksSection)
-                    .font(.title2.weight(.semibold))
-                Spacer()
-                Text(L10n.tracksCount(detail.tracks.count))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-
-            ForEach(detail.tracks) { track in
-                HStack(spacing: 12) {
-                    Button {
-                        Task { await model.play(track: track, queue: detail.tracks) }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(String(format: "%02d", Int32(track.trackNo)))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .frame(width: 28, alignment: .trailing)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(track.title)
-                                    .font(.body)
-                                    .foregroundStyle(.primary)
-                                Text(track.artist)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(DurationFormat.string(track.duration))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
-                        Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
-                    }
-                    TrackMenuButton(
-                        track: track,
-                        onOpenAlbum: { pushedAlbum = $0 },
-                        onOpenArtist: { pushedArtist = $0 },
-                        onError: { actionError = $0 })
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 4)
-            }
-        }
-        .padding(.top, 8)
     }
 
     private func load() async {

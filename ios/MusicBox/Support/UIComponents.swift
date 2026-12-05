@@ -18,29 +18,86 @@ struct FavoriteButton: View {
     }
 }
 
-// MARK: - Строка трека (контент для NavigationLink; сердечко добавляется рядом)
+// MARK: - Строка трека (единое семейство, UIX-14-v2)
 
+/// Единая строка трека для всех списков (UIX-14-v2, BUG-16): состав задаётся
+/// флагами по таблице `docs/specs/ui-spec.md` §15. Тап по строке — `playAction`;
+/// `onOpenAlbum`/`onOpenArtist`/`onError` — для пунктов меню ⋮ (экраны-владельцы
+/// передают свои `navigationDestination`/баннеры).
 struct TrackRow: View {
+    @Environment(AppModel.self) private var model
     let track: Track
+    var showsNumber: Bool = false
+    var showsArtwork: Bool = false
+    var showsDuration: Bool = false
+    var showsFavorite: Bool = false
+    var showsMenu: Bool = false
+    var trailingText: String? = nil
+    var playAction: (() -> Void)? = nil
+    var onOpenAlbum: ((Album) -> Void)? = nil
+    var onOpenArtist: ((Artist) -> Void)? = nil
+    var onError: ((String) -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
+            if showsNumber {
+                Text(String(format: "%02d", track.trackNo))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, alignment: .trailing)
+            }
+            if showsArtwork {
+                ArtworkView(
+                    artworkID: model.artworkID(forTrack: track),
+                    placeholderIcon: "music.note")
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+                    .font(.body)
+                    .lineLimit(1)
                 Text(track.artist)
-                    .font(.subheadline)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(track.title), \(track.artist)")
+            Spacer()
+            if let trailingText {
+                Text(trailingText)
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
-            Text(DurationFormat.string(track.duration))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(DurationFormat.string(track.duration))
+            if showsDuration {
+                Text(DurationFormat.string(track.duration))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            // Сердечко придвинуто к ⋮ (UIX-14-v2): расстояние в паре — 4 pt.
+            if showsFavorite || showsMenu {
+                HStack(spacing: 4) {
+                    if showsFavorite {
+                        FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
+                            Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
+                        }
+                    }
+                    if showsMenu {
+                        TrackMenuButton(
+                            track: track,
+                            font: .subheadline,
+                            onOpenAlbum: onOpenAlbum,
+                            onOpenArtist: onOpenArtist,
+                            onError: onError)
+                    }
+                }
+            }
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+        .onTapGesture { playAction?() }
     }
 }
 
@@ -262,6 +319,9 @@ struct ToastView: View {
 struct TrackMenuButton: View {
     @Environment(AppModel.self) private var model
     let track: Track
+    /// Шрифт иконки ⋮: в строках списков `.subheadline`, в полном плеере `.title2`
+    /// (UIX-14-v2/UIX-5-5).
+    var font: Font = .subheadline
     /// Пуш альбома; экран-владелец стека передаёт свой @State + navigationDestination.
     var onOpenAlbum: ((Album) -> Void)?
     /// Пуш артиста; экран-владелец стека передаёт свой @State + navigationDestination.
@@ -303,7 +363,7 @@ struct TrackMenuButton: View {
             // «Дополнительно» (UIX-10-1 п.7) заполнится в фазе PLUG; пока пункт скрыт.
         } label: {
             Image(systemName: "ellipsis")
-                .font(.subheadline)
+                .font(font)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
