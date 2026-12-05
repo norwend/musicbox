@@ -17,17 +17,11 @@ enum LoadState: Equatable {
     }
 }
 
-/// Единый форматер длительности (часы:минуты:секунды) — docs/audit/ui.md G7.
+/// Единый форматер длительности (строго mm:ss, часы не показываются) —
+/// docs/audit/ui.md G7, BUG-14.
 enum DurationFormat {
-    private static let formatter: DateComponentsFormatter = {
-        let formatter = DateComponentsFormatter()
-        formatter.unitsStyle = .positional
-        formatter.allowedUnits = [.hour, .minute, .second]
-        formatter.zeroFormattingBehavior = .pad
-        return formatter
-    }()
-
     static func string(_ seconds: Int) -> String {
-        formatter.string(from: TimeInterval(max(0, seconds))) ?? "0:00"
+        let s = max(0, seconds)
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 }
