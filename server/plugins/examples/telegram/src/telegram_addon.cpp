@@ -38,7 +38,7 @@ public:
   "name": "Telegram bridge",
   "version": "0.1.0",
   "capabilities": ["bridge.telegram"],
-  "configSchema": {
+  "formSchema": {
     "type": "object",
     "properties": {
       "token": {"type": "string"},

@@ -45,7 +45,6 @@ last.fm · bridge-аддоны mb.authz (RBAC, квоты, GC)                  
 | `mb.plugins` | реестр аддонов: dlopen, манифесты, конфиги, lifecycle, изоляция | см. [addons.md](addons.md) |
 | `mb.library` | сканирование, теги, cue-разделение, дедуп, индекс, плейлисты | TagLib, ffprobe, [library.md](library.md) |
 | `mb.http` | HTTP-сервер/клиент (Beast+Asio), роутер, middleware (auth/логи/rate-limit), WebSocket | Boost, OpenSSL |
-| `mb.media` | оркестрация ffmpeg: транскод ALAC/AAC, cue, обложки, LRU-кэш производных | ffmpeg (сабпроцесс) |
 | `mb.federation` | WebFinger/Actor/NodeInfo, HTTP Signatures, inbox/outbox (подписи/верификация) | [federation.md](federation.md) |
 | аддоны `metadata.*` | поиск метаданных, обложки и тексты — через провайдеров (ядро — только конвейер) | [addons.md](addons.md) |
 | `mb.plugins` + staging | конвейер импорта: аддон пишет в staging → `mb.library` сканирует | [ingestion.md](ingestion.md) |
@@ -56,6 +55,11 @@ last.fm · bridge-аддоны mb.authz (RBAC, квоты, GC)                  
 **Граница `mb.federation`:** модуль проектируется как библиотека — публичный API (`mb.federation.*`), ноль
 зависимостей от внутренностей ядра (только события из `mb.events` и контракты). В фазе 7
 выделяется в отдельный проект без переписывания ([ADR-0006](decisions/0006-federation.md)).
+
+**`mb.media` (фактическое состояние):** отдельного модуля нет — оркестрация ffmpeg живёт в
+`mb.http` (транскод ALAC/AAC с кэшем `data/cache/transcode`, превью с кэшем `data/preview`) и
+`mb.library` (cue-разделение в `data/split`). Запуск — fork/execv (модуль `mb.proc`), без shell;
+кэши производных — tmp+rename + LRU/квота.
 
 **Модульная политика:** сторонние библиотеки потребляются классическими заголовками, обёрнутыми
 в приватные partition-модули. `import std;` включается `try_compile`-пробой с автоматическим
@@ -91,7 +95,7 @@ POST в inbox'ы подписчиков → их обработка → их WS 
 | `data/art/` | обложки (`<release-mbid>.jpg` + локальные) | бессрочно |
 | `data/split/` | результаты cue-разделения | hardlink/copy по политике ([library.md](library.md)) |
 | `data/cache/transcode/` | транскод-кэш (ALAC/AAC), атомарный tmp+rename | LRU, квота 2 ГБ по умолчанию |
-| `data/preview/` | 10-сек превью (m4a/mp3) | LRU/квота `mb.media` (см. ниже) |
+| `data/preview/` | 10-сек превью (m4a/mp3), атомарный tmp+rename | без квоты (см. `mb.media` выше) |
 | `data/staging/` | загрузки до валидации | очищается после импорта |
 | `data/musicbox.db` | SQLite (WAL) | бэкап файлом |
 

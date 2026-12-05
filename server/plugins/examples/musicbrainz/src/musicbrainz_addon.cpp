@@ -42,7 +42,7 @@ public:
   "name": "MusicBrainz",
   "version": "0.1.0",
   "capabilities": ["metadata.lookup"],
-  "configSchema": {"type": "object", "properties": {"endpoint": {"type": "string"}}},
+  "formSchema": {"type": "object", "properties": {"endpoint": {"type": "string"}}},
   "permissions": ["network"],
   "runtime": "shared",
   "defaultEnabled": true

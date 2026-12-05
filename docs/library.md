@@ -4,6 +4,13 @@
 > часть отсортирована по исполнителям/альбомам, часть вперемешку; форматы разные
 > (FLAC, MP3, WAV, OGG и др.). Отсюда — индексация **на месте**, группировка **по тегам, не по путям**.
 
+> **Фактическое состояние (фаза 1, дельта к целевой модели):**
+> - формат определяется **по расширению** (`mb.library.cppm::hasAudioExtension`), не по содержимому;
+> - дедуп — **по пути** (`Db::trackExists(path)`), без SHA-256/содержимого;
+> - поиск — `LIKE` по `title/artist/album`, **FTS5 не используется**;
+> - группировка альбомов — `(artist_id, title, year, genre)` через `getOrCreateAlbum`, без `musicbrainz_release_id`;
+> - транскод-кэш `data/cache/transcode` — LRU-квота **2 ГБ** (не 20 ГБ).
+
 ## 1. Матрица форматов
 
 Определение формата — **по содержимому** (проба TagLib, ffprobe для WAV/экзотики), расширение
@@ -20,7 +27,7 @@
 | ALAC | да | оригинал | `original` | passthrough |
 
 Итого `fmt`: `original` (только MP3/AAC/ALAC), `alac` (lossless для всех), `aac256`, `aac128`
-(мобильно). Транскод — ffmpeg-сабпроцесс в `data/cache/`, LRU-квота 20 ГБ (см. [architecture.md](architecture.md) §5, [ADR-0002](decisions/0002-storage-and-delivery.md)).
+(мобильно). Транскод — ffmpeg-сабпроцесс в `data/cache/transcode/`, LRU-квота 2 ГБ (см. [architecture.md](architecture.md) §5, [ADR-0002](decisions/0002-storage-and-delivery.md)).
 
 ## 2. Сканирование «хаоса»
 

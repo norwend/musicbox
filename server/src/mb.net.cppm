@@ -23,4 +23,10 @@ GetResult httpGet(const std::string& url,
 GetResult httpPost(const std::string& url, const std::string& body,
                    const std::vector<std::pair<std::string, std::string>>& headers = {});
 
+// Общий HTTP-запрос (method/url/headers/body) с таймаутом; используется
+// аддонами через ABI httpRequest (POST + заголовки без собственного TLS).
+GetResult httpRequest(const std::string& method, const std::string& url, const std::string& body,
+                      const std::vector<std::pair<std::string, std::string>>& headers = {},
+                      std::chrono::seconds timeout = std::chrono::seconds(60));
+
 }  // namespace Mb

@@ -40,7 +40,7 @@ namespace {
 using nlohmann::json;
 
 /* Таймаут одного шага рукопожатия (соединение/чтение/запись). */
-constexpr int kStepTimeoutMs = 5000;
+constexpr int STEP_TIMEOUT_MS = 5000;
 
 std::string xmlEscape(const std::string& value) {
     std::string out;
@@ -58,7 +58,7 @@ std::string xmlEscape(const std::string& value) {
 
 /* base64 (RFC 4648) — SASL PLAIN передаёт \0jid\0password только в base64. */
 std::string base64Encode(const std::string& data) {
-    static constexpr char kTable[] =
+    static constexpr char BASE64_TABLE[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
     out.reserve((data.size() + 2) / 3 * 4);
@@ -67,24 +67,24 @@ std::string base64Encode(const std::string& data) {
         const auto b0 = static_cast<std::uint8_t>(data[i]);
         const auto b1 = static_cast<std::uint8_t>(data[i + 1]);
         const auto b2 = static_cast<std::uint8_t>(data[i + 2]);
-        out.push_back(kTable[b0 >> 2]);
-        out.push_back(kTable[((b0 & 0x03U) << 4) | (b1 >> 4)]);
-        out.push_back(kTable[((b1 & 0x0FU) << 2) | (b2 >> 6)]);
-        out.push_back(kTable[b2 & 0x3FU]);
+        out.push_back(BASE64_TABLE[b0 >> 2]);
+        out.push_back(BASE64_TABLE[((b0 & 0x03U) << 4) | (b1 >> 4)]);
+        out.push_back(BASE64_TABLE[((b1 & 0x0FU) << 2) | (b2 >> 6)]);
+        out.push_back(BASE64_TABLE[b2 & 0x3FU]);
         i += 3;
     }
     const std::size_t rest = data.size() - i;
     if (rest == 1) {
         const auto b0 = static_cast<std::uint8_t>(data[i]);
-        out.push_back(kTable[b0 >> 2]);
-        out.push_back(kTable[(b0 & 0x03U) << 4]);
+        out.push_back(BASE64_TABLE[b0 >> 2]);
+        out.push_back(BASE64_TABLE[(b0 & 0x03U) << 4]);
         out += "==";
     } else if (rest == 2) {
         const auto b0 = static_cast<std::uint8_t>(data[i]);
         const auto b1 = static_cast<std::uint8_t>(data[i + 1]);
-        out.push_back(kTable[b0 >> 2]);
-        out.push_back(kTable[((b0 & 0x03U) << 4) | (b1 >> 4)]);
-        out.push_back(kTable[(b1 & 0x0FU) << 2]);
+        out.push_back(BASE64_TABLE[b0 >> 2]);
+        out.push_back(BASE64_TABLE[((b0 & 0x03U) << 4) | (b1 >> 4)]);
+        out.push_back(BASE64_TABLE[(b1 & 0x0FU) << 2]);
         out.push_back('=');
     }
     return out;
@@ -134,7 +134,7 @@ public:
     std::string readUntilAny(std::initializer_list<std::string> markers,
                              const std::string& what) {
         const auto deadline =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(kStepTimeoutMs);
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(STEP_TIMEOUT_MS);
         while (true) {
             for (const auto& marker : markers) {
                 if (buffer_.find(marker) != std::string::npos) {
@@ -201,7 +201,7 @@ private:
             pollfd p{fd, POLLOUT, 0};
             int rc = 0;
             do {
-                rc = ::poll(&p, 1, kStepTimeoutMs);
+                rc = ::poll(&p, 1, STEP_TIMEOUT_MS);
             } while (rc < 0 && errno == EINTR);
             if (rc == 0) {
                 last_error = "connect timeout";
@@ -260,7 +260,7 @@ private:
             pollfd p{fd_, POLLOUT, 0};
             int rc = 0;
             do {
-                rc = ::poll(&p, 1, kStepTimeoutMs);
+                rc = ::poll(&p, 1, STEP_TIMEOUT_MS);
             } while (rc < 0 && errno == EINTR);
             if (rc == 0) throw std::runtime_error("xmpp: write timeout");
             if (rc < 0) {
@@ -370,7 +370,7 @@ public:
   "name": "XMPP bridge",
   "version": "0.2.0",
   "capabilities": ["bridge.xmpp"],
-  "configSchema": {
+  "formSchema": {
     "type": "object",
     "properties": {
       "jid": {"type": "string"},

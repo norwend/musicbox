@@ -22,6 +22,13 @@ export struct MbCtxV1 {
        либо -1 и malloc-текст ошибки в err. */
     int (*httpGet)(MbCtxV1* ctx, const char* url, const char* user_agent,
                    char** body, size_t* body_len, int* status, char** err);
+    /* Общий HTTP-запрос: method, url, headers_json (JSON-объект "Name":"value"),
+       body (body_len байт), timeout_seconds. Возвращает 0 + malloc-тело/status
+       либо -1 + malloc-err. Тело/err освобождает аддон (free). */
+    int (*httpRequest)(MbCtxV1* ctx, const char* method, const char* url,
+                       const char* headers_json, const char* body, size_t body_len,
+                       int timeout_seconds,
+                       char** out_body, size_t* out_body_len, int* status, char** err);
     void (*log)(MbCtxV1* ctx, int level, const char* msg);   /* 0=info 1=warn 2=error */
     int (*jsonEmit)(MbCtxV1* ctx, const char* json);         /* событие в mb.events */
     const char* (*getParam)(MbCtxV1* ctx, const char* key);  /* параметр job (nullptr если нет) */

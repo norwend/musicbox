@@ -40,7 +40,7 @@ public:
   "name": "URL Import",
   "version": "0.1.0",
   "capabilities": ["import.source"],
-  "configSchema": {"type": "object", "properties": {"urls": {"type": "array"}}},
+  "formSchema": {"type": "object", "properties": {"urls": {"type": "array"}}},
   "permissions": ["network"],
   "runtime": "shared",
   "defaultEnabled": false

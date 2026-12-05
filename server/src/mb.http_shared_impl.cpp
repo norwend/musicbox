@@ -184,6 +184,9 @@ json trackJson(const Mb::TrackRow& t) {
     const bool needs_enrich = (t.artist.empty() || t.artist == "Unknown Artist") ||
                               (t.album.empty() || t.album == "Unknown Album");
     const bool remote = !t.external_id.empty();
+    // Поле "favorite" здесь не заполняется: trackJson не имеет доступа к таблице
+    // favorites. Состояние избранного — через GET /api/v1/favorites (дельта
+    // задокументирована; см. docs/api/openapi.yaml).
     return makeObject({{"id", t.id}, {"album_id", t.album_id}, {"title", t.title},
                         {"artist", t.artist}, {"album", t.album}, {"track_no", t.track_no},
                         {"duration", t.duration}, {"format", t.format},
@@ -238,12 +241,21 @@ bool parseRange(const std::string& header, std::uint64_t total,
 json providerJson(const Mb::PluginInfo& p) {
     json caps = json::array();
     for (const auto& cap : p.capabilities) caps.push_back(cap);
+    json form_schema = nullptr;
+    if (!p.formSchema.empty()) {
+        try {
+            form_schema = json::parse(p.formSchema);
+        } catch (const std::exception&) {
+            form_schema = p.formSchema;  // не-JSON — отдаём строкой
+        }
+    }
     return makeObject({{"id", p.id},
                         {"name", p.name},
                         {"version", p.version},
                         {"capabilities", caps},
                         {"enabled", p.enabled},
-                        {"status", p.status}});
+                        {"status", p.status},
+                        {"formSchema", form_schema}});
 }
 
 json jobJson(const Mb::Job& job) {

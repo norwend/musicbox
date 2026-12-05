@@ -90,8 +90,61 @@ public:
         return result;
     }
 
+    /* Общий HTTP-запрос через ядро (метод/url/заголовки/тело) — без собственного
+       TLS в аддоне. Бросает std::runtime_error при сетевой ошибке. */
+    struct HttpRequestResult {
+        int status = 0;
+        std::string body;
+    };
+    HttpRequestResult httpRequest(const std::string& method, const std::string& url,
+                                  const std::string& body = {},
+                                  const std::vector<std::pair<std::string, std::string>>& headers = {},
+                                  int timeout_seconds = 60) {
+        if (!ctx_ || !ctx_->httpRequest) throw std::runtime_error("no network in addon ctx");
+        std::string headers_json = "{}";
+        if (!headers.empty()) {
+            std::string out = "{";
+            for (std::size_t i = 0; i < headers.size(); ++i) {
+                if (i) out += ',';
+                out += '"';
+                out += escapeJson(headers[i].first);
+                out += "\":\"";
+                out += escapeJson(headers[i].second);
+                out += '"';
+            }
+            out += '}';
+            headers_json = std::move(out);
+        }
+        char* out_body = nullptr;
+        std::size_t out_len = 0;
+        int status = 0;
+        char* err = nullptr;
+        const int rc = ctx_->httpRequest(ctx_, method.c_str(), url.c_str(), headers_json.c_str(),
+                                         body.empty() ? nullptr : body.data(), body.size(),
+                                         timeout_seconds, &out_body, &out_len, &status, &err);
+        if (rc != 0) {
+            const std::string message = err ? err : "httpRequest failed rc=" + std::to_string(rc);
+            if (err) std::free(err);
+            throw std::runtime_error(message);
+        }
+        HttpRequestResult result{status, out_body ? std::string(out_body, out_len) : std::string{}};
+        if (out_body) std::free(out_body);
+        if (err) std::free(err);
+        return result;
+    }
+
 protected:
     MbCtxV1* ctx_ = nullptr;
+
+private:
+    static std::string escapeJson(const std::string& value) {
+        std::string out;
+        for (const char c : value) {
+            if (c == '"' || c == '\\') out.push_back('\\');
+            out.push_back(c);
+        }
+        return out;
+    }
 };
 
 /* Мост класс → vtable: исключения конвертируются в коды + текст err. */

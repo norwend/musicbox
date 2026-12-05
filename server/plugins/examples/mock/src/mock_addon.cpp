@@ -20,7 +20,7 @@ public:
   "name": "Mock Source",
   "version": "0.1.0",
   "capabilities": ["import.source", "metadata.lookup"],
-  "configSchema": {
+  "formSchema": {
     "type": "object",
     "properties": {
       "greeting": {"type": "string", "default": "hello"}

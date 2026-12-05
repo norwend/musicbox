@@ -53,7 +53,7 @@ public:
   "name": "last.fm",
   "version": "0.1.0",
   "capabilities": ["scrobble", "recommend"],
-  "configSchema": {
+  "formSchema": {
     "type": "object",
     "properties": {
       "api_key": {"type": "string"},

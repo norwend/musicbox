@@ -19,7 +19,7 @@ public:
   "name": "Cover Art Archive",
   "version": "0.1.0",
   "capabilities": ["metadata.artwork"],
-  "configSchema": {"type": "object", "properties": {"endpoint": {"type": "string"}}},
+  "formSchema": {"type": "object", "properties": {"endpoint": {"type": "string"}}},
   "permissions": ["network"],
   "runtime": "shared",
   "defaultEnabled": true

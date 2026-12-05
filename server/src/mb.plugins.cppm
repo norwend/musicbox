@@ -16,8 +16,9 @@ struct PluginInfo {
     std::string version;
     std::vector<std::string> capabilities;
     bool enabled = false;
-    std::string status;  // "active" | "disabled" | "error"
+    std::string status;  // "active" | "crashed" | "disabled"
     std::string manifestJson;
+    std::string formSchema;  // JSON Schema для динамической конфиг-формы (манифест formSchema)
 };
 
 class PluginHost {

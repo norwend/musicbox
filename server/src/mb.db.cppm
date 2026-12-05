@@ -195,6 +195,10 @@ public:
         tryAlter("ALTER TABLE tracks ADD COLUMN provenance TEXT NOT NULL DEFAULT 'local';");
         tryAlter("ALTER TABLE tracks ADD COLUMN size_bytes INTEGER NOT NULL DEFAULT 0;");
         tryAlter("ALTER TABLE tracks ADD COLUMN external_id TEXT NOT NULL DEFAULT '';");
+        // metadata_source: 'scan' (теги при скане), 'auto' (аддон-обогащение),
+        // 'manual' (ручной PATCH). Ручные правки автообогащение не перезаписывает.
+        tryAlter("ALTER TABLE tracks ADD COLUMN metadata_source TEXT NOT NULL DEFAULT 'scan';");
+        tryAlter("ALTER TABLE albums ADD COLUMN metadata_source TEXT NOT NULL DEFAULT 'scan';");
     }
 
     ~Db() { sqlite3_close(db_); }
@@ -504,17 +508,46 @@ public:
         return rows;
     }
 
+    // Ручная правка (PATCH /tracks/{id}/metadata): применяет поля и помечает
+    // трек+альбом metadata_source='manual' — автообогащение их не перезапишет.
+    void markManualMetadata(std::int64_t track_id) {
+        std::lock_guard lock(mu_);
+        Stmt t(db_, "UPDATE tracks SET metadata_source = 'manual' WHERE id = ?;");
+        t.bindInt64(1, track_id);
+        t.exec();
+        Stmt a(db_, "UPDATE albums SET metadata_source = 'manual' "
+                    "WHERE id = (SELECT album_id FROM tracks WHERE id = ?);");
+        a.bindInt64(1, track_id);
+        a.exec();
+    }
+
+    bool isManualTrack(std::int64_t track_id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT metadata_source FROM tracks WHERE id = ?;");
+        s.bindInt64(1, track_id);
+        return s.step() && s.colText(0) == "manual";
+    }
+
+    bool isManualAlbum(std::int64_t album_id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT metadata_source FROM albums WHERE id = ?;");
+        s.bindInt64(1, album_id);
+        return s.step() && s.colText(0) == "manual";
+    }
+
     // Авто-теги: применяет метаданные внешнего источника к треку.
     // Название трека пишется в tracks.title; исполнитель — в tracks.artist_id;
     // альбомные поля (title/artist/year/genre) — в существующую строку albums
     // через updateAlbumMetadata (альбом не пересоздаётся, чтобы не рвать связь
     // с остальными треками). overwrite=false — заполняем только пустые/служебные
     // поля (scope:"missing"), true — перезаписываем непустые (scope:"all").
+    // respect_manual=true — ручные правки (metadata_source='manual') не трогаем.
     // Пустая строка/0 во входе означает «провайдер не дал данных» — не стирает.
     TagUpdate updateTrackMetadata(std::int64_t track_id, const std::string& title,
                                   const std::string& artist, const std::string& album,
                                   int year, const std::string& genre,
-                                  bool overwrite = true) {
+                                  bool overwrite = true, bool respect_manual = true) {
+        if (respect_manual && isManualTrack(track_id)) return {};  // ручное — не трогаем
         std::string current_title;
         std::string current_artist;
         std::int64_t album_id = 0;
@@ -548,7 +581,7 @@ public:
             changed.artist = true;
         }
         const TagUpdate album_changed =
-            updateAlbumMetadata(album_id, album, artist, year, genre, overwrite);
+            updateAlbumMetadata(album_id, album, artist, year, genre, overwrite, respect_manual);
         changed.album = album_changed.album;
         changed.year = album_changed.year;
         changed.genre = album_changed.genre;
@@ -560,7 +593,9 @@ public:
     // Пустые значения не применяются; overwrite=false — только пустые/служебные поля.
     TagUpdate updateAlbumMetadata(std::int64_t album_id, const std::string& title,
                                   const std::string& artist, int year,
-                                  const std::string& genre, bool overwrite = false) {
+                                  const std::string& genre, bool overwrite = false,
+                                  bool respect_manual = true) {
+        if (respect_manual && isManualAlbum(album_id)) return {};  // ручное — не трогаем
         std::string current_title;
         std::string current_artist;
         std::string current_genre;

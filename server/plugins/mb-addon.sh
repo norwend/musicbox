@@ -33,7 +33,7 @@ public:
   "name": "${name}",
   "version": "0.1.0",
   "capabilities": [],
-  "configSchema": {"type": "object", "properties": {}},
+  "formSchema": {"type": "object", "properties": {}},
   "permissions": ["network"],
   "runtime": "shared",
   "defaultEnabled": false

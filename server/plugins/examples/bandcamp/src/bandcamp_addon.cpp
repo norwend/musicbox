@@ -25,7 +25,7 @@ using nlohmann::json;
 
 // UA важен: Bandcamp отдаёт разную версию страницы. С этим UA на странице трека
 // присутствует classic-разметка data-tralbum с trackinfo[0].file["mp3-128"].
-constexpr const char* kUserAgent = "MusicBox/0.1 (bandcamp import addon)";
+constexpr const char* USER_AGENT = "MusicBox/0.1 (bandcamp import addon)";
 
 // ---------------------------------------------------------------------------
 // Разбор HTML (строковый поиск, без внешних зависимостей)
@@ -351,13 +351,13 @@ std::string makeUuid() {
     for (auto& b : bytes) b = static_cast<unsigned char>(byte(generator));
     bytes[6] = static_cast<unsigned char>((bytes[6] & 0x0F) | 0x40);  // версия 4
     bytes[8] = static_cast<unsigned char>((bytes[8] & 0x3F) | 0x80);  // вариант RFC 4122
-    static constexpr char kHex[] = "0123456789abcdef";
+    static constexpr char HEX_CHARS[] = "0123456789abcdef";
     std::string out;
     out.reserve(36);
     for (int i = 0; i < 16; ++i) {
         if (i == 4 || i == 6 || i == 8 || i == 10) out.push_back('-');
-        out.push_back(kHex[bytes[i] >> 4]);
-        out.push_back(kHex[bytes[i] & 0x0F]);
+        out.push_back(HEX_CHARS[bytes[i] >> 4]);
+        out.push_back(HEX_CHARS[bytes[i] & 0x0F]);
     }
     return out;
 }
@@ -396,7 +396,7 @@ public:
   "name": "Bandcamp",
   "version": "0.1.0",
   "capabilities": ["import.source"],
-  "configSchema": {
+  "formSchema": {
     "type": "object",
     "properties": {
       "enabled": {"type": "boolean", "default": true}
@@ -433,7 +433,7 @@ public:
         // 1) Страница трека/альбома.
         HttpResult response;
         try {
-            response = httpGet(url, kUserAgent);
+            response = httpGet(url, USER_AGENT);
         } catch (const std::exception& e) {
             return errorJson(std::string("network error: ") + e.what());
         }
@@ -469,7 +469,7 @@ public:
         std::size_t body_size = 0;
         for (const auto& [audio_url, kind] : candidates) {
             try {
-                const HttpResult audio = httpGet(audio_url, kUserAgent);
+                const HttpResult audio = httpGet(audio_url, USER_AGENT);
                 if (audio.status != 200) {
                     failures.push_back(kind + ": HTTP " + std::to_string(audio.status));
                     continue;

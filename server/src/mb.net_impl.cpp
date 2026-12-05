@@ -110,8 +110,13 @@ std::string absoluteLocation(const ParsedUrl& base, const std::string& location)
 
 namespace {
 
-Mb::GetResult request(http::verb method, const std::string& url, const std::string& body,
-                      const std::vector<std::pair<std::string, std::string>>& headers) {
+Mb::GetResult request(const std::string& method, const std::string& url, const std::string& body,
+                      const std::vector<std::pair<std::string, std::string>>& headers,
+                      std::chrono::seconds timeout) {
+    const http::verb verb = http::string_to_verb(method);
+    if (verb == http::verb::unknown) {
+        throw std::runtime_error("unsupported HTTP method: " + method);
+    }
     // TODO: добавить таймаут DNS-резолва (asio::async_resolve + таймер) —
     // в некоторых окружениях getaddrinfo может висеть дольше IO-таймаутов.
     std::string current = url;
@@ -125,23 +130,23 @@ Mb::GetResult request(http::verb method, const std::string& url, const std::stri
         InternalResult result;
         if (!parsed.https) {
             beast::tcp_stream socket{io};
-            socket.expires_after(std::chrono::seconds(10));
+            socket.expires_after(timeout);
             socket.connect(endpoints);
-            result = doRequest(socket, method, host_header, parsed.target, body, headers);
+            result = doRequest(socket, verb, host_header, parsed.target, body, headers);
         } else {
             asio::ssl::context ctx{asio::ssl::context::tls_client};
             ctx.set_default_verify_paths();
             ctx.set_verify_mode(asio::ssl::verify_peer);
 
             beast::ssl_stream<beast::tcp_stream> stream{io, ctx};
-            stream.next_layer().expires_after(std::chrono::seconds(10));
+            stream.next_layer().expires_after(timeout);
             stream.next_layer().connect(endpoints);
             if (SSL_set_tlsext_host_name(stream.native_handle(), parsed.host.c_str()) != 1) {
                 throw std::runtime_error("TLS SNI failed");
             }
             stream.set_verify_callback(asio::ssl::host_name_verification(parsed.host));
             stream.handshake(asio::ssl::stream_base::client);
-            result = doRequest(stream, method, host_header, parsed.target, body, headers);
+            result = doRequest(stream, verb, host_header, parsed.target, body, headers);
         }
 
         if (result.status >= 300 && result.status < 400 && !result.location.empty()) {
@@ -157,12 +162,19 @@ Mb::GetResult request(http::verb method, const std::string& url, const std::stri
 
 Mb::GetResult Mb::httpGet(const std::string& url,
                           const std::vector<std::pair<std::string, std::string>>& headers) {
-    return request(http::verb::get, url, {}, headers);
+    return request("GET", url, {}, headers, std::chrono::seconds(60));
 }
 
 Mb::GetResult Mb::httpPost(const std::string& url, const std::string& body,
                            const std::vector<std::pair<std::string, std::string>>& headers) {
     auto with_type = headers;
     with_type.emplace_back("Content-Type", "application/activity+json");
-    return request(http::verb::post, url, body, with_type);
+    return request("POST", url, body, with_type, std::chrono::seconds(60));
+}
+
+Mb::GetResult Mb::httpRequest(const std::string& method, const std::string& url,
+                              const std::string& body,
+                              const std::vector<std::pair<std::string, std::string>>& headers,
+                              std::chrono::seconds timeout) {
+    return request(method, url, body, headers, timeout);
 }

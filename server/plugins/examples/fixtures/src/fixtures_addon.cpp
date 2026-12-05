@@ -21,10 +21,10 @@ std::string jsonString(const std::string& json, const std::string& key) {
 }
 
 bool isAudio(const std::filesystem::path& path) {
-    static constexpr std::array<std::string_view, 6> kExtensions = {
+    static constexpr std::array<std::string_view, 6> EXTENSIONS = {
         ".flac", ".mp3", ".wav", ".ogg", ".m4a", ".opus"};
     const auto ext = path.extension().string();
-    for (const auto& candidate : kExtensions) {
+    for (const auto& candidate : EXTENSIONS) {
         if (ext == candidate) return true;
     }
     return false;
@@ -42,7 +42,7 @@ public:
   "name": "Fixtures Source",
   "version": "0.1.0",
   "capabilities": ["import.source"],
-  "configSchema": {"type": "object", "properties": {}},
+  "formSchema": {"type": "object", "properties": {}},
   "permissions": ["fs-ro"],
   "runtime": "shared",
   "defaultEnabled": true

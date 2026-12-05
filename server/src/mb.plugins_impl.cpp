@@ -142,6 +142,13 @@ struct Mb::PluginHost::Impl {
         }
         plugin->info.manifestJson = manifest.dump();
 
+        // formSchema — JSON Schema конфиг-формы (манифест formSchema, объект или строка).
+        if (manifest.contains("formSchema") && manifest["formSchema"].is_string()) {
+            plugin->info.formSchema = manifest["formSchema"].get<std::string>();
+        } else if (manifest.contains("formSchema") && manifest["formSchema"].is_object()) {
+            plugin->info.formSchema = manifest["formSchema"].dump();
+        }
+
         plugin->ctx.user_data = plugin.get();
         plugin->ctx.log = [](MbCtxV1*, int level, const char* msg) {
             std::cerr << "[plugin:" << (level >= 2 ? "error" : level == 1 ? "warn" : "info") << "] "
@@ -164,6 +171,45 @@ struct Mb::PluginHost::Impl {
                     if (!*body) return -1;
                     std::memcpy(*body, response.body.data(), response.body.size());
                     (*body)[response.body.size()] = '\0';
+                }
+                return 0;
+            } catch (const std::exception& e) {
+                if (err) *err = copyString(e.what());
+                return -1;
+            }
+        };
+        // Общий HTTP-запрос (method/url/headers/body) через сетевой клиент ядра
+        // с таймаутами и проверкой сертификатов — аддону не нужен свой TLS.
+        plugin->ctx.httpRequest = [](MbCtxV1*, const char* method, const char* url,
+                                     const char* headers_json, const char* body,
+                                     size_t body_len, int timeout_seconds,
+                                     char** out_body, size_t* out_body_len, int* status,
+                                     char** err) -> int {
+            try {
+                if (!method || !url) throw std::runtime_error("httpRequest: method/url required");
+                std::vector<std::pair<std::string, std::string>> headers;
+                if (headers_json && *headers_json) {
+                    const json document = json::parse(headers_json);
+                    if (!document.is_object()) {
+                        throw std::runtime_error("httpRequest: headers must be a json object");
+                    }
+                    for (auto it = document.begin(); it != document.end(); ++it) {
+                        if (it.value().is_string()) {
+                            headers.emplace_back(it.key(), it.value().get<std::string>());
+                        }
+                    }
+                }
+                const int timeout = timeout_seconds > 0 ? timeout_seconds : 60;
+                const std::string body_text = body ? std::string(body, body_len) : std::string{};
+                const auto response = Mb::httpRequest(method, url, body_text, headers,
+                                                      std::chrono::seconds(timeout));
+                if (status) *status = response.status;
+                if (out_body_len) *out_body_len = response.body.size();
+                if (out_body) {
+                    *out_body = static_cast<char*>(std::malloc(response.body.size() + 1));
+                    if (!*out_body) return -1;
+                    std::memcpy(*out_body, response.body.data(), response.body.size());
+                    (*out_body)[response.body.size()] = '\0';
                 }
                 return 0;
             } catch (const std::exception& e) {
@@ -195,13 +241,13 @@ struct Mb::PluginHost::Impl {
             try {
                 const int rc = plugin->vtable->init(&plugin->ctx);
                 plugin->initialized = rc == 0;
-                plugin->info.status = plugin->initialized ? "active" : "error";
+                plugin->info.status = plugin->initialized ? "active" : "crashed";
                 // Конфиг применяется сразу после init, если он сохранён в БД.
                 if (plugin->initialized && !applyConfig(*plugin)) {
-                    plugin->info.status = "error";
+                    plugin->info.status = "crashed";
                 }
             } catch (const std::exception& e) {
-                plugin->info.status = "error";
+                plugin->info.status = "crashed";
                 std::cerr << "[plugins] init failed for " << plugin->info.id << ": " << e.what() << '\n';
             }
         } else {
@@ -244,6 +290,14 @@ struct Mb::PluginHost::Impl {
         }
     }
 
+    // Безопасная запись статуса аддона из потоков операций: list/get читают
+    // PluginInfo под mu, поэтому статус меняем тоже под mu (без гонки между
+    // «crashed»-записью и снимком в list/get).
+    void setStatus(Loaded* p, const std::string& status) {
+        std::lock_guard lock(mu);
+        p->info.status = status;
+    }
+
     // Общий вызов операции ABI: проверка enabled/наличия op + перехват ошибок.
     // Исключения из чужого vtable не должны покидать поток (H2/C22): помечаем
     // аддон crashed и возвращаем текстовую ошибку.
@@ -258,12 +312,12 @@ struct Mb::PluginHost::Impl {
         try {
             rc = op(&p->ctx, input.c_str(), &out, &err);
         } catch (const std::exception& e) {
-            p->info.status = "crashed";
+            setStatus(p, "crashed");
             if (out) std::free(out);
             if (err) std::free(err);
             return std::unexpected(std::string("provider crashed: ") + e.what());
         } catch (...) {
-            p->info.status = "crashed";
+            setStatus(p, "crashed");
             if (out) std::free(out);
             if (err) std::free(err);
             return std::unexpected("provider crashed: unknown error");
@@ -363,10 +417,10 @@ bool Mb::PluginHost::setEnabled(const std::string& id, bool enabled) {
     if (enabled && !p->initialized) {
         const int rc = p->vtable->init(&p->ctx);
         p->initialized = rc == 0;
-        p->info.status = p->initialized ? "active" : "error";
+        p->info.status = p->initialized ? "active" : "crashed";
         // Сохранённый конфиг применяется при включении (как и при загрузке).
         if (p->initialized && !Impl::applyConfig(*p)) {
-            p->info.status = "error";
+            p->info.status = "crashed";
         }
     } else if (!enabled && p->initialized) {
         Impl::shutdown(*p);
@@ -435,12 +489,12 @@ bool Mb::PluginHost::scrobble(const std::string& id, const std::string& event_js
     try {
         rc = p->vtable->ops.scrobble(&p->ctx, event_json.c_str(), &err);
     } catch (const std::exception& e) {
-        p->info.status = "crashed";
+        impl_->setStatus(p, "crashed");
         error = std::string("provider crashed: ") + e.what();
         if (err) std::free(err);
         return false;
     } catch (...) {
-        p->info.status = "crashed";
+        impl_->setStatus(p, "crashed");
         error = "provider crashed: unknown error";
         if (err) std::free(err);
         return false;
@@ -481,12 +535,12 @@ void Mb::PluginHost::notifyAll(const std::string& event_json) {
         } catch (const std::exception& e) {
             std::cerr << "[bridge] " << plugin->info.id
                       << " crashed: " << e.what() << '\n';
-            plugin->info.status = "crashed";
+            impl_->setStatus(plugin, "crashed");
             if (err) std::free(err);
             continue;
         } catch (...) {
             std::cerr << "[bridge] " << plugin->info.id << " crashed: unknown\n";
-            plugin->info.status = "crashed";
+            impl_->setStatus(plugin, "crashed");
             if (err) std::free(err);
             continue;
         }
@@ -517,12 +571,12 @@ std::expected<std::string, std::string> Mb::PluginHost::importSubmit(
         rc = p->vtable->ops.importSubmit(&p->ctx, params_json.c_str(), staging_dir.c_str(), &out,
                                          &err);
     } catch (const std::exception& e) {
-        p->info.status = "crashed";
+        impl_->setStatus(p, "crashed");
         if (out) std::free(out);
         if (err) std::free(err);
         return std::unexpected(std::string("provider crashed: ") + e.what());
     } catch (...) {
-        p->info.status = "crashed";
+        impl_->setStatus(p, "crashed");
         if (out) std::free(out);
         if (err) std::free(err);
         return std::unexpected("provider crashed: unknown error");

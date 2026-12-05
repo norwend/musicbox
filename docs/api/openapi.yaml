@@ -311,11 +311,14 @@ paths:
                 genre: { type: [string, "null"] }
                 mbids:
                   type: object
+                  description: "дельта: принимается как no-op (не сохраняется в схеме фазы 1)"
                   properties:
                     recording: { type: string }
                     release: { type: string }
                     artist: { type: string }
-                artwork_url: { type: [string, "null"] }
+                artwork_url:
+                  type: [string, "null"]
+                  description: "дельта: принимается как no-op (обложка задаётся через enrich/artwork)"
       responses:
         "200":
           description: Обновлённый трек
@@ -812,10 +815,10 @@ components:
         playable_formats: { type: array, items: { type: string }, example: [alac, aac256, aac128] }
         artwork_id: { type: [string, "null"] }
         mbid: { type: [string, "null"] }
-        favorite: { type: boolean }
+        favorite: { type: boolean, description: "дельта: не заполняется в Track; избранное — GET /favorites" }
         needs_enrich: { type: boolean }
         import_warnings: { type: array, items: { type: string } }
-        provenance: { type: string, enum: [owner, friend, remote], description: "кто загрузил (для GC)" }
+        provenance: { type: string, description: "источник: local или federated:<actor>" }
 
     Playlist:
       type: object
@@ -835,8 +838,8 @@ components:
       properties:
         id: { type: string }
         kind: { type: string, example: import.bandcamp }
-        status: { type: string, enum: [queued, downloading, processing, done, failed] }
-        progress: { type: number, minimum: 0, maximum: 1 }
+        status: { type: string, enum: [queued, running, done, failed] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
         log:
           type: array
           items:

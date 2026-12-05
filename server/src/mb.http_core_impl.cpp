@@ -561,8 +561,20 @@ bool routeCore(Ctx& ctx) {
         if (seg.size() == 4 && seg[3] == "albums" && req.method() == http::verb::get) {
             std::string sort = "year";
             if (const auto s = queryParam(r.query, "sort")) sort = *s;
+            int limit = 500;
+            if (const auto value = queryParam(r.query, "limit")) {
+                try {
+                    limit = std::clamp(std::stoi(*value), 1, 500);
+                } catch (const std::exception&) {
+                    // не число — дефолт
+                }
+            }
             json items = json::array();
-            for (const auto& a : database.albums(sort)) items.push_back(albumJson(a));
+            int count = 0;
+            for (const auto& a : database.albums(sort)) {
+                if (count++ >= limit) break;
+                items.push_back(albumJson(a));
+            }
             sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
             return true;
         }
@@ -582,9 +594,20 @@ bool routeCore(Ctx& ctx) {
             return true;
         }
         if (seg.size() == 4 && seg[3] == "artists" && req.method() == http::verb::get) {
+            int limit = 500;
+            if (const auto value = queryParam(r.query, "limit")) {
+                try {
+                    limit = std::clamp(std::stoi(*value), 1, 500);
+                } catch (const std::exception&) {
+                    // не число — дефолт
+                }
+            }
             json items = json::array();
-            for (const auto& [id, name] : database.artists())
+            int count = 0;
+            for (const auto& [id, name] : database.artists()) {
+                if (count++ >= limit) break;
                 items.push_back(makeObject({{"id", id}, {"name", name}}));
+            }
             sendJson(sock, req, http::status::ok, makeObject({{"items", items}}));
             return true;
         }
@@ -740,6 +763,12 @@ bool routeCore(Ctx& ctx) {
         if (body->contains("artist") && (*body)["artist"].is_string()) {
             artist = (*body)["artist"].get<std::string>();
         }
+        // openapi-поле "artists": массив — берём первый элемент (де-факто один
+        // исполнитель на трек в схеме фазы 1).
+        if (!artist && body->contains("artists") && (*body)["artists"].is_array() &&
+            !(*body)["artists"].empty() && (*body)["artists"][0].is_string()) {
+            artist = (*body)["artists"][0].get<std::string>();
+        }
         if (body->contains("album") && (*body)["album"].is_string()) {
             album = (*body)["album"].get<std::string>();
         }
@@ -750,9 +779,14 @@ bool routeCore(Ctx& ctx) {
             genre = (*body)["genre"].get<std::string>();
         }
         // Полный PATCH: artist/album тоже применяются (раньше молча игнорировались).
+        // mbids/artwork_url не сохраняются в схеме фазы 1 — принимаем как no-op
+        // (см. docs/metadata.md §6, дельта задокументирована). Ручные правки
+        // помечаются metadata_source='manual' и не перезаписываются автообогащением.
         database.updateTrackMetadata(*id, title.value_or(""), artist.value_or(""),
                                      album.value_or(""), year.value_or(0),
-                                     genre.value_or(""), /*overwrite=*/true);
+                                     genre.value_or(""), /*overwrite=*/true,
+                                     /*respect_manual=*/false);
+        database.markManualMetadata(*id);
         const auto updated = database.track(*id);
         if (!updated) {
             sendError(sock, req, http::status::not_found, "track not found");
@@ -765,6 +799,8 @@ bool routeCore(Ctx& ctx) {
     if (seg.size() == 4 && seg[2] == "artwork" && req.method() == http::verb::get) {
         const auto id = pathId(sock, req, seg[3]);
         if (!id) return true;
+        // ?size=128|256|512|1200 принимается, но варианты не генерируются:
+        // отдаём сохранённый JPEG целиком (дельта задокументирована в openapi).
         const auto album = database.album(*id);
         if (!album || album->cover_path.empty()) {
             sendError(sock, req, http::status::not_found, "artwork not found");

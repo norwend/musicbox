@@ -8,6 +8,9 @@
 
 module;
 
+#include <sys/socket.h>
+#include <sys/time.h>
+
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -198,6 +201,12 @@ void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& 
             Mb::logError("accept: " + ec.message());
             continue;
         }
+        // Таймауты чтения/записи на соединение: молчащий/медленный клиент не
+        // держит поток вечно (M3). 30 c достаточно для long-poll-подобных
+        // медиа-потоков; WS-сессия дальше работает через async + run_for().
+        timeval timeout{30, 0};
+        ::setsockopt(socket.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+        ::setsockopt(socket.native_handle(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
         std::thread([sock = std::move(socket), cfg, &database, &plugins, &jobs]() mutable {
             Mb::httpd::handleConnection(std::move(sock), cfg, database, plugins, jobs);
         }).detach();
