@@ -216,7 +216,7 @@ extension View {
 /// Плейлист-заглушка: только системный accent-градиент + белая иконка.
 struct PlaylistArtwork: View {
     var size: CGFloat = 56
-    var cornerRadius: CGFloat = 6
+    var cornerRadius: CGFloat = 12
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)

@@ -104,6 +104,9 @@ final class AppModel {
     private(set) var favoriteError: String?
     /// Ошибка операций с плейлистами (создание/добавление трека) — UIX-9-4/UIX-10-3.
     private(set) var playlistError: String?
+    /// Детали плейлиста с треками (UIX-9-3, API-1).
+    private(set) var playlistDetail: PlaylistDetail?
+    private(set) var playlistDetailState: LoadState = .idle
     private(set) var recentPlaysState: LoadState = .idle
     private(set) var recommendationsState: LoadState = .idle
     private(set) var profileState: LoadState = .idle
@@ -420,6 +423,41 @@ final class AppModel {
             try await client.playlistAddTrack(playlistID: playlistID, trackID: trackID)
             playlistError = nil
             await loadPlaylists()
+            return true
+        } catch {
+            playlistError = L10n.message(for: error)
+            return false
+        }
+    }
+
+    /// Детали плейлиста с треками (API-1) — источник данных PlaylistDetailView.
+    func loadPlaylist(id: String) async -> PlaylistDetail? {
+        playlistDetailState = .loading
+        do {
+            let detail = try await client.playlistDetail(id: id)
+            playlistDetail = detail
+            playlistDetailState = .loaded
+            return detail
+        } catch {
+            playlistDetailState = .failed(L10n.message(for: error))
+            return nil
+        }
+    }
+
+    /// Перегрузка для числового id (серверные идентификаторы — строки).
+    func loadPlaylist(id: Int64) async -> PlaylistDetail? {
+        await loadPlaylist(id: String(id))
+    }
+
+    /// Удалить трек из плейлиста (API-5) и обновить список/счётчики (UIX-9-3).
+    func playlistRemoveTrack(playlistId: String, trackId: Int64) async -> Bool {
+        do {
+            try await client.playlistRemoveTrack(playlistID: playlistId, trackID: String(trackId))
+            playlistError = nil
+            await loadPlaylists()
+            if playlistDetail?.id == playlistId {
+                playlistDetail = try? await client.playlistDetail(id: playlistId)
+            }
             return true
         } catch {
             playlistError = L10n.message(for: error)
