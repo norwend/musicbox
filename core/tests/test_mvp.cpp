@@ -736,6 +736,12 @@ void testCapiFavoritesAndExtras() {
         if (request.starts_with("GET /api/v1/recommendations")) {
             return {200, R"({"items":[{"source":"lastfm","track":"Similar One","artist":"A","reason":"similar","actions":[]}]})"};
         }
+        if (request.starts_with("GET /api/v1/artwork/404")) {
+            return {404, R"({"error":"not found"})"};
+        }
+        if (request.starts_with("GET /api/v1/artwork/500")) {
+            return {500, R"({"error":"boom"})"};
+        }
         if (request.starts_with("GET /api/v1/artwork/5")) {
             return {200, std::string("\xff\xd8\xffstub-jpeg", 12)};
         }
@@ -800,6 +806,7 @@ void testCapiFavoritesAndExtras() {
         CHECK(std::string(art).find("\"cached\":false") != std::string::npos);
         mbFree(art);
     }
+    CHECK(std::filesystem::exists(art_dir / "5.jpg"));
     char* art2 = mbcoreArtworkFetch(client, "5", art_dir.c_str(), &err);
     CHECK(art2 != nullptr);
     if (art2) {
@@ -807,6 +814,24 @@ void testCapiFavoritesAndExtras() {
         mbFree(art2);
     }
     std::filesystem::remove_all(art_dir, rm_ec);
+
+    // BUG-5 C1: HTTP ≠ 2xx → NULL+out_err, cacheDir и файл {id}.jpg не создаются.
+    const auto miss_dir = std::filesystem::temp_directory_path() / "mbcore-art-missing-test";
+    std::filesystem::remove_all(miss_dir, rm_ec);
+    char* missing = mbcoreArtworkFetch(client, "404", miss_dir.c_str(), &err);
+    CHECK(missing == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(!std::filesystem::exists(miss_dir));
+    CHECK(!std::filesystem::exists(miss_dir / "404.jpg"));
+
+    char* server_error = mbcoreArtworkFetch(client, "500", miss_dir.c_str(), &err);
+    CHECK(server_error == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(!std::filesystem::exists(miss_dir));
+    CHECK(!std::filesystem::exists(miss_dir / "500.jpg"));
+    std::filesystem::remove_all(miss_dir, rm_ec);
 
     // U7: scrobble.
     char* scrobble = mbcoreScrobble(client, 1, "complete", 4.0, 4.0, &err);
@@ -928,6 +953,20 @@ void testCapiQueueAndExtras() {
     CHECK(bad_packs == nullptr);
     CHECK(bad_err != nullptr);
     if (bad_err) mbFree(bad_err);
+
+    // lyrics/quotas идут тем же getBytes: non-2xx — ошибка, а не тело.
+    bad_err = nullptr;
+    char* bad_lyrics = mbcoreLyrics(bad, 7, &bad_err);
+    CHECK(bad_lyrics == nullptr);
+    CHECK(bad_err != nullptr);
+    if (bad_err) mbFree(bad_err);
+
+    bad_err = nullptr;
+    char* bad_quotas = mbcoreQuotas(bad, &bad_err);
+    CHECK(bad_quotas == nullptr);
+    CHECK(bad_err != nullptr);
+    if (bad_err) mbFree(bad_err);
+
     mbcoreClientDestroy(bad);
     mbcoreClientDestroy(client);
 }

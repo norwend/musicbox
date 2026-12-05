@@ -275,6 +275,46 @@ void testApiTransportError() {
     if (!albums) CHECK(albums.error().status == 0);
 }
 
+// BUG-5 C1: getBytes отдаёт тело только при 2xx; иначе — ApiError{body|http <status>, status}.
+void testApiGetBytesHttpStatus() {
+    MBCore::FakeHttpClient fake({
+        {"http://x/api/v1/artwork/5", jsonResponse(R"({"error":"not found"})", 404)},
+        {"http://x/api/v1/artwork/6", jsonResponse(std::string("\xff\xd8\xffjpeg", 8), 200)},
+        {"http://x/api/v1/artwork/7", jsonResponse("", 500)},
+    });
+    MBCore::ApiClient api(fake, "http://x", "tok");
+
+    auto missing = api.getBytes("/api/v1/artwork/5");
+    CHECK(!missing.has_value());
+    if (!missing) {
+        CHECK(missing.error().status == 404);
+        CHECK(missing.error().message == R"({"error":"not found"})");
+    }
+
+    auto ok = api.getBytes("/api/v1/artwork/6");
+    CHECK(ok.has_value());
+    if (ok) CHECK(ok->size() == 8);
+
+    // Пустое тело ошибки → синтетический текст "http <status>".
+    auto empty = api.getBytes("/api/v1/artwork/7");
+    CHECK(!empty.has_value());
+    if (!empty) {
+        CHECK(empty.error().status == 500);
+        CHECK(empty.error().message == "http 500");
+    }
+
+    // lyrics/packs/quotas ходят тем же getBytes: 2xx по-прежнему отдаёт тело.
+    MBCore::FakeHttpClient bytes({
+        {"http://x/api/v1/tracks/7/lyrics", jsonResponse(R"({"plain":"hello"})", 200)},
+        {"http://x/api/v1/packs", jsonResponse(R"({"items":[]})", 200)},
+        {"http://x/api/v1/federation/quotas", jsonResponse(R"({"items":[]})", 200)},
+    });
+    MBCore::ApiClient api2(bytes, "http://x", "");
+    CHECK(api2.getBytes("/api/v1/tracks/7/lyrics").has_value());
+    CHECK(api2.getBytes("/api/v1/packs").has_value());
+    CHECK(api2.getBytes("/api/v1/federation/quotas").has_value());
+}
+
 // API-3 (repair, t18 API3-1/API3-3): mbcoreQueueSetShuffle — чистая обёртка
 // Queue::setShuffle: точный JSON, ошибки NULL+out_err и НЕТ side effect на current.
 void testCapiQueueSetShuffle() {
@@ -475,6 +515,7 @@ int main() {
     testApiSearchEncoding();
     testApiErrorStatus();
     testApiTransportError();
+    testApiGetBytesHttpStatus();
     testCapiQueueSetShuffle();
     testCapiQueueUpcoming();
     testCapiQueueShufflePlayChain();

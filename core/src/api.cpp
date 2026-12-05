@@ -141,7 +141,13 @@ std::expected<HttpResponse, ApiError> ApiClient::send(const HttpRequest& request
         if (attempts > 1) message += " (после 1 повтора)";
         return std::unexpected(ApiError{std::move(message), 0});
     }
-    if (!response->ok()) return std::unexpected(ApiError{response->body, response->status});
+    if (!response->ok()) {
+        // BUG-5 C1: пустое тело ошибки не оставляем пустым сообщением.
+        const std::string message = response->body.empty()
+                                        ? "http " + std::to_string(response->status)
+                                        : response->body;
+        return std::unexpected(ApiError{message, response->status});
+    }
     return std::move(*response);
 }
 
@@ -478,6 +484,13 @@ std::expected<std::string, ApiError> ApiClient::getBytes(std::string_view path) 
     req.headers["Accept"] = "*/*";
     auto response = send(req);
     if (!response) return std::unexpected(response.error());
+    // BUG-5 C1: тело отдаём только при 2xx; ответ-ошибку не маскируем телом.
+    if (!response->ok()) {
+        const std::string message = response->body.empty()
+                                        ? "http " + std::to_string(response->status)
+                                        : response->body;
+        return std::unexpected(ApiError{message, response->status});
+    }
     return std::move(response->body);
 }
 

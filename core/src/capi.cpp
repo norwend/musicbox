@@ -599,6 +599,7 @@ char* mbcoreArtworkFetch(MbcoreClient* client, const char* artwork_id, const cha
         return finishJsonOrError(json{{"path", path.string()}, {"cached", true}}, out_err);
     }
     auto body = impl->api.getBytes("/api/v1/artwork/" + std::string(artwork_id));
+    // BUG-5 C1: при HTTP ≠ 2xx getBytes возвращает ошибку — файл/каталог не создаём.
     if (!body) return finishOfflineError(body.error(), out_err);
     std::filesystem::create_directories(dir, ec);
     if (ec) return finishOfflineError(MBCore::ApiError{"cannot create cache dir: " + ec.message(), 0},
