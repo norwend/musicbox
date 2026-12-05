@@ -23,6 +23,16 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 ## Статус реализации
 
 **Готово и проверено (коммиты, сборка, тесты):**
+
+**MVP-связка клиента с сервером (iOS):** экран «Подключение» (адрес+токен, онбординг),
+TabView (Лента/Избранное/Сервер) с Liquid Glass-мини-плеером над tab bar, библиотека →
+альбом → плеер, избранное с сердечками (треки/альбомы/плейлисты), «Недавно прослушанные»
+и «Рекомендации» в Ленте, импорт файлов извне (fileImporter → upload → job-поллинг),
+управление аддонами (тумблеры + конфиги), Now Playing (локскрин/фон/кнопки наушников).
+Для этого в mbcore/C-API добавлены: tracks/playlists/providers/setEnabled, favorites/
+favoriteSet/playsRecent, upload/job, recommendations; на сервере — /library/tracks,
+favorites, plays/recent. Сборка Swift — в macOS-CI (unsigned .ipa в артефактах).
+
 - **Фаза 1** ✅ — сервер: модули `mb.core/db/library/http`, скан TagLib, SQLite, REST,
   Range-стриминг (бит-в-бит, sha256 в E2E), ETag/If-Range, upload; `mbcore` (API/очередь/транспорт)
   + C-API; SwiftUI-каркас (библиотека/альбом/плеер, буферизация 15 с, обложки AsyncImage).
