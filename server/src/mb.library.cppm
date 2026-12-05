@@ -175,7 +175,7 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
         }
     }
 
-    // 2) Обычный импорт; файлы, описанные в cue, целиком не импортируем.
+    // 2) Обычный импорт; файлы, описанные в cue (внешнем или встроенном), целиком не импортируем.
     for (const auto& root : roots) {
         std::error_code ec;
         if (!std::filesystem::exists(root, ec)) continue;
@@ -187,6 +187,20 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
             if (!hasAudioExtension(path)) continue;
             ++stats.files;
             if (claimed.contains(path.string())) continue;  // обработает cue-пайплайн
+
+            // Встроенный CUESHEET (FLAC metadata block type 5). Внешний .cue имеет
+            // приоритет: если файл им описан, он уже в claimed и сюда не попадёт.
+            // Без split_dir разбиения нет — файл импортируется целиком, как раньше.
+            if (!split_dir.empty() && formatOf(path) == "flac") {
+                if (auto embedded = Mb::readEmbeddedCuesheet(path)) {
+                    for (auto& track : embedded->tracks) {
+                        track.file = path.filename().string();  // источник — сам FLAC
+                    }
+                    claimed.insert(path.string());
+                    cues.push_back(CueEntry{path, std::move(*embedded)});
+                    continue;
+                }
+            }
             indexFile(database, path, stats, provenance);
         }
     }

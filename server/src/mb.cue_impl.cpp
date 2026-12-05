@@ -36,6 +36,24 @@ std::optional<double> timecode(const std::string& value) {
     return minutes * 60.0 + seconds + frames / 75.0;
 }
 
+// Структура встроенного CUESHEET (FLAC metadata block type 5, RFC 9639 §8.7):
+//   128 байт — media catalog number; 8 — lead-in (сэмплы);
+//   1+258 — флаг CD + reserved; 1 — число треков;
+//   трек: 8 offset, 1 number, 12 ISRC, 1 type/pre-emphasis/reserved,
+//         13 reserved, 1 число index points;
+//   index point: 8 offset, 1 number, 3 reserved.
+// TITLE/PERFORMER в блоке отсутствуют — только ISRC и номера.
+constexpr std::size_t kFlacCuesheetFixed = 128 + 8 + 1 + 258 + 1;  // 396
+constexpr std::size_t kFlacTrackFixed = 8 + 1 + 12 + 1 + 13 + 1;    // 36
+constexpr std::size_t kFlacIndexPointFixed = 8 + 1 + 3;             // 12
+constexpr std::uint8_t kFlacLeadOutTrack = 170;                     // 0xAA
+
+std::uint64_t readBigEndian(const std::uint8_t* data, std::size_t bytes) {
+    std::uint64_t value = 0;
+    for (std::size_t i = 0; i < bytes; ++i) value = (value << 8) | data[i];
+    return value;
+}
+
 }  // namespace
 
 std::optional<CueSheet> Mb::parseCue(const std::string& text) {
@@ -99,4 +117,116 @@ std::optional<CueSheet> Mb::parseCue(const std::string& text) {
     if (sheet.tracks.empty()) return std::nullopt;
     sheet.warnings = warnings;
     return sheet;
+}
+
+std::optional<CueSheet> Mb::parseFlacCuesheet(const std::uint8_t* data, std::size_t size,
+                                             int sample_rate, const std::string& file_name) {
+    if (data == nullptr || sample_rate <= 0 || size < kFlacCuesheetFixed) return std::nullopt;
+
+    std::size_t pos = 0;
+    pos += 128;  // media catalog number — не используется
+    const std::uint64_t lead_in = readBigEndian(data + pos, 8);
+    pos += 8;
+    pos += 1 + 258;  // флаг CD (1 бит) + reserved (7 бит) + 258 байт reserved
+    const std::uint8_t track_count = data[pos];
+    ++pos;
+    if (track_count == 0) return std::nullopt;
+
+    const double rate = static_cast<double>(sample_rate);
+    CueSheet sheet;
+    for (std::uint8_t i = 0; i < track_count; ++i) {
+        if (pos + kFlacTrackFixed > size) return std::nullopt;
+        const std::uint64_t offset = readBigEndian(data + pos, 8);
+        pos += 8;
+        const std::uint8_t number = data[pos];
+        ++pos;
+        pos += 12;  // ISRC
+        ++pos;      // type (1 бит) + pre-emphasis (1 бит) + reserved (6 бит)
+        pos += 13;  // reserved
+        const std::uint8_t index_count = data[pos];
+        ++pos;
+
+        // Индексные точки для разбиения не нужны, но должны уместиться в блок.
+        const std::size_t index_bytes =
+            static_cast<std::size_t>(index_count) * kFlacIndexPointFixed;
+        if (pos + index_bytes > size) return std::nullopt;
+        pos += index_bytes;
+        if (number == kFlacLeadOutTrack) continue;  // lead-out — не музыкальный трек
+
+        CueTrack track;
+        track.number = number;
+        track.file = file_name;  // аудиоисточник встроенного cue — сам FLAC-файл
+        // По спецификации FLAC CUESHEET offset'ы треков относительны началу
+        // аудиопотока: leadIn (обычно 2 с пре-гап CD) в позицию трека не входит.
+        // Иначе сплит реальных CD-рипов сдвигался бы на +leadIn.
+        (void)lead_in;
+        track.start = static_cast<double>(offset) / rate;
+        sheet.tracks.push_back(std::move(track));
+    }
+
+    if (sheet.tracks.empty()) return std::nullopt;
+
+    // Длительности: до следующего трека, последний — до конца файла (-1).
+    for (std::size_t i = 0; i + 1 < sheet.tracks.size(); ++i) {
+        const double delta = sheet.tracks[i + 1].start - sheet.tracks[i].start;
+        if (delta > 0.0) sheet.tracks[i].duration = delta;
+    }
+    return sheet;
+}
+
+std::optional<CueSheet> Mb::readEmbeddedCuesheet(const std::filesystem::path& flac_path) {
+    std::ifstream in(flac_path, std::ios::binary);
+    if (!in) return std::nullopt;
+
+    std::array<char, 4> magic{};
+    if (!in.read(magic.data(), static_cast<std::streamsize>(magic.size()))) return std::nullopt;
+    if (std::string_view(magic.data(), magic.size()) != "fLaC") return std::nullopt;
+
+    std::optional<int> sample_rate;
+    std::optional<std::vector<std::uint8_t>> cuesheet;
+
+    // Обход блоков метаданных: 1 байт (last-flag в старшем бите + тип в 7 младших)
+    // и 3 байта длины BE. Читаем только STREAMINFO (0) и CUESHEET (5), остальные пропускаем.
+    bool last = false;
+    while (!last) {
+        std::array<std::uint8_t, 4> header{};
+        if (!in.read(reinterpret_cast<char*>(header.data()),
+                     static_cast<std::streamsize>(header.size()))) {
+            return std::nullopt;
+        }
+        last = (header[0] & 0x80u) != 0;
+        const std::uint8_t type = header[0] & 0x7fu;
+        const std::size_t length = (static_cast<std::size_t>(header[1]) << 16) |
+                                   (static_cast<std::size_t>(header[2]) << 8) |
+                                   static_cast<std::size_t>(header[3]);
+
+        if (type == 0) {  // STREAMINFO: sample_rate — 20 бит, байты 10..12 блока
+            if (length < 34) return std::nullopt;
+            std::vector<std::uint8_t> block(length);
+            if (!in.read(reinterpret_cast<char*>(block.data()),
+                         static_cast<std::streamsize>(length))) {
+                return std::nullopt;
+            }
+            const int rate = (static_cast<int>(block[10]) << 12) |
+                             (static_cast<int>(block[11]) << 4) |
+                             (static_cast<int>(block[12]) >> 4);
+            if (rate > 0) sample_rate = rate;
+        } else if (type == 5) {  // CUESHEET
+            if (length < kFlacCuesheetFixed) return std::nullopt;
+            std::vector<std::uint8_t> block(length);
+            if (!in.read(reinterpret_cast<char*>(block.data()),
+                         static_cast<std::streamsize>(length))) {
+                return std::nullopt;
+            }
+            cuesheet = std::move(block);
+        } else {
+            // APIC/PADDING могут быть большими — пропускаем без чтения в память.
+            in.seekg(static_cast<std::streamoff>(length), std::ios::cur);
+            if (!in) return std::nullopt;
+        }
+    }
+
+    if (!cuesheet || !sample_rate) return std::nullopt;
+    return Mb::parseFlacCuesheet(cuesheet->data(), cuesheet->size(), *sample_rate,
+                                 flac_path.filename().string());
 }
