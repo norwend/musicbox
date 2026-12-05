@@ -14,8 +14,9 @@ SwiftUI-приложение поверх C++-ядра [`mbcore`](../core/README
 | `MusicBox/App/MusicBoxApp.swift` | точка входа + `AppModel` (сервер, токен, альбомы) |
 | `MusicBox/Features/*.swift` | LibraryView, AlbumView, PlayerView (AVPlayer + Range) |
 
-Сервер задаётся в `UserDefaults` ключами `serverBaseURL`/`serverToken` (по умолчанию —
-`http://127.0.0.1:18080` и `musicbox-dev`; для устройства — LAN-адрес сервера).
+Сервер задаётся адресом `serverBaseURL` в `UserDefaults` и токеном `serverToken` в
+**Keychain** (по умолчанию — `http://127.0.0.1:18080` и `musicbox-dev`; для устройства —
+LAN-адрес сервера).
 
 ## Сборка (macOS)
 
@@ -45,6 +46,21 @@ macOS-джоба (xcodegen + xcodebuild) включается переменно
 
 ## Ограничения текущего каркаса
 
-- Плеер — минимальный AVPlayer (без очереди/кроссфейда; очередь живёт в `mbcore::Queue`).
-- Liquid Glass/Liquid-эффекты и шейдеры — следующая итерация ([docs/ui-and-shaders.md](../docs/ui-and-shaders.md)).
-- Дизайн-спецификация экранов — [docs/ios.md](../docs/ios.md).
+Реализовано (см. `docs/audit/report.md` §5 §ui): библиотека/альбом/артист/поиск, плеер с
+обложкой/прогрессом/Now Playing/scrobble, избранное через кэш mbcore, обложки через дисковый
+кэш mbcore, Keychain-токен, локализация ru/en. Ниже — осознанные дельты, ждущие C-API в
+`mbcore`/сервере (вне `ios/`):
+
+- **Очередь / up-next / автопереход.** В `mbcore` есть `mbcore::Queue`, но в C-API не
+  экспортированы `next`/`previous`; шит очереди показывает только «сейчас играет», автоперехода
+  нет. Нужно: C-API очереди в `core/`.
+- **Синхронные тексты (LRC).** Сервер отдаёт `/api/v1/tracks/{id}/lyrics` (`plain`/`synced`),
+  но в mbcore нет C-API текстов; плеер их не показывает. Нужно: `mbcoreLyrics` в `core/`.
+- **Настройки: квоты/приватность/паки.** Серверные эндпоинты `/api/v1/packs`,
+  `/api/v1/federation/quotas` и `/api/v1/profile` существуют, но mbcore экспонирует только
+  профиль. Нужно: C-API `mbcorePacks`/`mbcoreQuotas` (+приватность) в `core/`.
+- **Форма конфигурации аддона (`formSchema`).** Сервер пока не отдаёт `formSchema` (задача
+  ядра C22/t12); экран «Аддоны» ограничен вкл/выкл + статус/версия/возможности.
+
+- Дизайн-спецификация экранов — [docs/ios.md](../docs/ios.md), правила стекла —
+  [docs/ui-and-shaders.md](../docs/ui-and-shaders.md).
