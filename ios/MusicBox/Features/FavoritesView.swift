@@ -1,101 +1,204 @@
 import SwiftUI
 
-/// Вкладка «Избранное»: избранные треки + переходы к избранным альбомам/плейлистам.
-/// Стандартная компоновка `List` вместо хрупкого GeometryReader (docs/audit/ui.md F2).
+/// Вкладка «Избранное» (UIX-4): витрина — до 3 последних треков, последний
+/// альбом и последний плейлист; пустые секции скрываются.
 struct FavoritesView: View {
     @Environment(AppModel.self) private var model
 
-    @State private var pushedAlbum: Album?
-    @State private var pushedArtist: Artist?
-    @State private var actionError: String?
+    @State private var showAllTracks = false
+    @State private var showFavoriteAlbums = false
+    @State private var showFavoritePlaylists = false
 
     private var favoritesAreEmpty: Bool {
         model.favTracks.isEmpty && model.favAlbums.isEmpty && model.favPlaylists.isEmpty
     }
 
+    private var recentTracks: [Track] {
+        Array(model.favTracks.prefix(3))
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                // Локальный баннер UIX-13 (например, albumNotFound из меню ⋮).
-                if let actionError {
-                    Section {
-                        ErrorBanner(
-                            message: actionError,
-                            onClose: { self.actionError = nil })
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
-                }
-
-                // Ошибка toggle избранного — баннер первой секцией, контент не прячется (BUG-4).
-                if let favoriteError = model.favoriteError {
-                    Section {
+            ScrollView {
+                VStack(spacing: 24) {
+                    // Ошибка toggle избранного — баннером, контент не прячется (BUG-4).
+                    if let favoriteError = model.favoriteError {
                         ErrorBanner(
                             message: favoriteError,
                             onClose: { model.clearFavoriteError() })
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
                     }
-                }
 
-                // Пустой список песен не показывает секцию: единственная надпись — overlay (BUG-4-A).
-                if !model.favTracks.isEmpty {
-                    Section(L10n.tracksSection) {
-                        ForEach(model.favTracks) { track in
-                            HStack(spacing: 12) {
-                                Button {
-                                    Task { await model.play(track: track, queue: model.favTracks) }
-                                } label: {
-                                    TrackRow(track: track)
-                                }
-                                .buttonStyle(.plain)
-                                TrackMenuButton(
-                                    track: track,
-                                    onOpenAlbum: { pushedAlbum = $0 },
-                                    onOpenArtist: { pushedArtist = $0 },
-                                    onError: { actionError = $0 })
-                                FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
-                                    Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
-                                }
-                            }
-                        }
+                    if !model.favTracks.isEmpty {
+                        tracksSection
                     }
-                }
 
-                Section {
-                    NavigationLink {
-                        FavoriteAlbumsView()
-                    } label: {
-                        Label(L10n.albums, systemImage: "opticaldisc")
-                    }
-                    NavigationLink {
-                        FavoritePlaylistsView()
-                    } label: {
-                        Label(L10n.playlists, systemImage: "list.bullet")
+                    if !model.favAlbums.isEmpty || !model.favPlaylists.isEmpty {
+                        bottomSection
                     }
                 }
+                .padding(.bottom, 24)
             }
             .navigationTitle(L10n.favorites)
-            .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
-            .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
+            .navigationDestination(isPresented: $showAllTracks) {
+                AllFavoriteTracksView()
+            }
+            .navigationDestination(isPresented: $showFavoriteAlbums) {
+                FavoriteAlbumsView()
+            }
+            .navigationDestination(isPresented: $showFavoritePlaylists) {
+                FavoritePlaylistsView()
+            }
             .statusOverlay(
                 StatusOverlay(
                     state: model.favoritesState,
                     isEmpty: favoritesAreEmpty,
-                    emptyTitle: L10n.noFavoriteTracks,
+                    emptyTitle: L10n.noFavorites,
                     emptySystemImage: "heart",
-                    emptyDescription: Text(L10n.noFavoriteTracksDescription),
+                    emptyDescription: Text(L10n.noFavoritesDescription),
                     retry: { Task { await model.loadFavorites() } },
                     bannerOnNonEmpty: true))
             .task { await model.loadFavorites() }
             .refreshable { await model.loadFavorites() }
         }
     }
+
+    /// UIX-4-2: заголовок «Песни ›» + первые 3 трека из favTracks (порядок не меняем).
+    private var tracksSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                showAllTracks = true
+            } label: {
+                sectionHeader(L10n.tracksSection)
+            }
+            .buttonStyle(.plain)
+
+            VStack(spacing: 8) {
+                ForEach(recentTracks) { track in
+                    HStack(spacing: 12) {
+                        Button {
+                            Task { await model.play(track: track, queue: model.favTracks) }
+                        } label: {
+                            FavoriteTrackRow(track: track)
+                        }
+                        .buttonStyle(.plain)
+                        FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
+                            Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// UIX-4-4: две равные колонки — последний альбом и последний плейлист.
+    private var bottomSection: some View {
+        HStack(alignment: .top, spacing: 16) {
+            if let album = model.favAlbums.first {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        showFavoriteAlbums = true
+                    } label: {
+                        sectionHeader(L10n.albums)
+                    }
+                    .buttonStyle(.plain)
+
+                    NavigationLink {
+                        AlbumView(album: album)
+                    } label: {
+                        AlbumTile(
+                            album: album,
+                            artworkID: model.artworkID(forAlbum: album))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+
+            if let playlist = model.favPlaylists.first {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        showFavoritePlaylists = true
+                    } label: {
+                        sectionHeader(L10n.playlists)
+                    }
+                    .buttonStyle(.plain)
+
+                    NavigationLink {
+                        PlaylistDetailView(playlist: playlist)
+                    } label: {
+                        playlistTile(playlist)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// Заголовок секции по §1: `.title2.semibold` + `chevron.right`, кликабельный.
+    private func sectionHeader(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.title2.weight(.semibold))
+            Image(systemName: "chevron.right")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    /// Плитка плейлиста UIX-4-4: квадрат-градиент (UIX-9-2) + имя и «N треков».
+    private func playlistTile(_ playlist: Playlist) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geo in
+                PlaylistArtwork(size: geo.size.width, cornerRadius: 12)
+            }
+            .aspectRatio(1, contentMode: .fit)
+            Text(playlist.name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .foregroundStyle(.primary)
+            Text(L10n.tracksCount(playlist.trackCount))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
 }
 
-/// Избранные альбомы.
+/// Строка избранного трека (UIX-4-2): обложка 44×44 (r6), название `.body`,
+/// исполнитель `.caption .secondary`, `Spacer`; длительность не показывается.
+struct FavoriteTrackRow: View {
+    @Environment(AppModel.self) private var model
+    let track: Track
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ArtworkView(
+                artworkID: model.artworkID(forTrack: track),
+                placeholderIcon: "music.note")
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .font(.body)
+                    .lineLimit(1)
+                Text(track.artist)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Избранные альбомы (UIX-4-5): сетка альбомов, пусто — CUV, ошибка — баннер.
 private struct FavoriteAlbumsView: View {
     @Environment(AppModel.self) private var model
 
@@ -114,35 +217,55 @@ private struct FavoriteAlbumsView: View {
         }
         .navigationTitle(L10n.albums)
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top, spacing: 8) { errorBanner }
+    }
+
+    @ViewBuilder
+    private var errorBanner: some View {
+        if let message = model.favoritesState.errorMessage {
+            ErrorBanner(
+                message: message,
+                onRetry: { Task { await model.loadFavorites() } })
+        }
     }
 }
 
-/// Избранные плейлисты.
+/// Избранные плейлисты (UIX-4-5): строки с градиент-квадратом, тап → детали.
 private struct FavoritePlaylistsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        List(model.favPlaylists) { playlist in
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(playlist.name)
-                        .font(.headline)
-                    if let description = playlist.description, !description.isEmpty {
-                        Text(description)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        List {
+            ForEach(model.favPlaylists) { playlist in
+                HStack(spacing: 12) {
+                    NavigationLink {
+                        PlaylistDetailView(playlist: playlist)
+                    } label: {
+                        HStack(spacing: 12) {
+                            PlaylistArtwork(size: 56, cornerRadius: 6)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(playlist.name)
+                                    .font(.headline)
+                                if let description = playlist.description, !description.isEmpty {
+                                    Text(description)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                }
-                Spacer()
-                Text(L10n.tracksCount(playlist.trackCount))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                FavoriteButton(isFavorite: model.isFavorite(kind: "playlist", id: playlist.id)) {
-                    Task { await model.toggleFavorite(kind: "playlist", id: playlist.id) }
+                    .buttonStyle(.plain)
+                    FavoriteButton(isFavorite: model.isFavorite(kind: "playlist", id: playlist.id)) {
+                        Task { await model.toggleFavorite(kind: "playlist", id: playlist.id) }
+                    }
                 }
             }
         }
         .navigationTitle(L10n.playlists)
+        .navigationBarTitleDisplayMode(.inline)
         .statusOverlay(
             StatusOverlay(
                 state: model.favoritesState,

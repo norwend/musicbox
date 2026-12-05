@@ -280,6 +280,24 @@
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Выключено" } }
       }
     },
+    "emptyPlaylist" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Playlist is Empty" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Плейлист пуст" } }
+      }
+    },
+    "noFavorites" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No Favorites" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранного" } }
+      }
+    },
+    "noFavoritesDescription" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add tracks, albums and playlists to favorites with the heart." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Добавляйте треки, альбомы и плейлисты в избранное сердечком" } }
+      }
+    },
     "No Favorite Tracks" : {
       "localizations" : {
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных треков" } }

@@ -95,6 +95,8 @@ enum L10n {
     static var disabled: String { String(localized: "Disabled") }
 
     // MARK: Избранное
+    static var noFavorites: String { String(localized: "noFavorites") }
+    static var noFavoritesDescription: String { String(localized: "noFavoritesDescription") }
     static var noFavoriteTracks: String { String(localized: "No Favorite Tracks") }
     static var noFavoriteTracksDescription: String {
         String(localized: "Mark tracks with a heart to see them here.")
