@@ -145,6 +145,10 @@ enum L10n {
     static var account: String { String(localized: "Account") }
     static var instance: String { String(localized: "Instance") }
     static var profileLoadFailed: String { String(localized: "Could not load profile.") }
+    static var appearance: String { String(localized: "appearance") }
+    static var appearanceAuto: String { String(localized: "appearance.auto") }
+    static var appearanceLight: String { String(localized: "appearance.light") }
+    static var appearanceDark: String { String(localized: "appearance.dark") }
 
     // MARK: Ошибки
     static var errorGeneric: String { String(localized: "Something went wrong.") }

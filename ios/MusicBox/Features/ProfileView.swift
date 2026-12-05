@@ -1,45 +1,56 @@
 import SwiftUI
 import UIKit
 
-/// Экран «Профиль»: отображаемое имя владельца сервера и данные аккаунта/инстанса.
+/// Экран «Профиль» (UIX-11-2): аватар с инициалами, отображаемое имя (шит
+/// редактирования), тема оформления. Секции «Безопасность»/«Выход» появятся
+/// в фазе AUTH (AUTH-8).
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
 
-    @State private var displayName = ""
+    @State private var showNameEditor = false
+    @State private var nameDraft = ""
     @State private var saving = false
     @State private var saveMessage: String?
     @State private var saveSucceeded = false
 
     var body: some View {
+        @Bindable var bindableModel = model
+
         Form {
             Section {
-                TextField(L10n.displayName, text: $displayName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .onChange(of: displayName) { _, newValue in
-                        if newValue.count > 100 {
-                            displayName = String(newValue.prefix(100))
-                        }
+                VStack(spacing: 12) {
+                    avatar
+                    Button {
+                        nameDraft = model.profile?.displayName ?? ""
+                        saveMessage = nil
+                        showNameEditor = true
+                    } label: {
+                        Text(displayName)
+                            .font(.title2.bold())
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                Button {
-                    save()
-                } label: {
-                    HStack {
-                        Text(saving ? L10n.saving : L10n.save)
-                        Spacer()
-                        if saving { ProgressView() }
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.displayName)
                 }
-                .disabled(saving || trimmedName.isEmpty)
-            } header: {
-                Text(L10n.owner)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowBackground(Color.clear)
             } footer: {
-                if let saveMessage {
-                    Text(saveMessage)
-                        .foregroundStyle(saveSucceeded ? .green : .red)
-                } else if let message = model.profileState.errorMessage {
+                if let message = model.profileState.errorMessage {
                     Text("\(L10n.profileLoadFailed) \(message)")
                 }
+            }
+
+            Section(L10n.appearance) {
+                Picker(L10n.appearance, selection: $bindableModel.appearance) {
+                    ForEach(AppearanceMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
 
             Section(L10n.serverSection) {
@@ -55,23 +66,103 @@ struct ProfileView: View {
         }
         .task {
             await model.loadProfile()
-            displayName = model.profile?.displayName ?? ""
+        }
+        .sheet(isPresented: $showNameEditor) {
+            nameEditor
         }
     }
 
-    private var trimmedName: String {
-        displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Аватар UIX-11-2: Circle 88×88 с accent-градиентом (как PlaylistArtwork) и
+    /// инициалами (до 2 первых букв имени), белым по центру.
+    private var avatar: some View {
+        Circle()
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color.accentColor.opacity(0.65),
+                        Color.accentColor.opacity(0.25),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing))
+            .frame(width: 88, height: 88)
+            .overlay {
+                Text(initials)
+                    .font(.title.bold())
+                    .foregroundStyle(.white)
+            }
+    }
+
+    private var initials: String {
+        let name = (model.profile?.displayName ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return "" }
+        return name
+            .split(separator: " ")
+            .prefix(2)
+            .compactMap(\.first)
+            .map(String.init)
+            .joined()
+            .uppercased()
+    }
+
+    private var displayName: String {
+        let name = (model.profile?.displayName ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? L10n.owner : name
+    }
+
+    private var trimmedDraft: String {
+        nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Шит редактирования имени (UIX-11-2): TextField 1..100 → saveProfile.
+    private var nameEditor: some View {
+        NavigationStack {
+            Form {
+                Section(L10n.displayName) {
+                    TextField(L10n.displayName, text: $nameDraft)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .onChange(of: nameDraft) { _, newValue in
+                            if newValue.count > 100 {
+                                nameDraft = String(newValue.prefix(100))
+                            }
+                        }
+                }
+                if let saveMessage {
+                    Text(saveMessage)
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle(L10n.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.cancel) { showNameEditor = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? L10n.saving : L10n.save) { save() }
+                        .disabled(saving || trimmedDraft.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 
     private func save() {
-        let name = trimmedName
+        let name = trimmedDraft
+        guard !name.isEmpty, name.count <= 100 else { return }
         saving = true
         saveMessage = nil
         Task {
             saveSucceeded = await model.saveProfile(displayName: name)
             saving = false
-            saveMessage = saveSucceeded ? L10n.saved : L10n.errorGeneric
-            UIAccessibility.post(notification: .announcement, argument: saveMessage)
+            if saveSucceeded {
+                showNameEditor = false
+                UIAccessibility.post(notification: .announcement, argument: L10n.saved)
+            } else {
+                saveMessage = L10n.errorGeneric
+            }
         }
     }
 }

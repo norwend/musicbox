@@ -12,6 +12,33 @@ struct MusicBoxApp: App {
     }
 }
 
+/// Тема оформления приложения (UIX-11): `system` — следовать системной.
+enum AppearanceMode: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    /// nil — системная тема (`preferredColorScheme(nil)`).
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    /// Заголовок для Picker «Оформление».
+    var title: String {
+        switch self {
+        case .system: return L10n.appearanceAuto
+        case .light: return L10n.appearanceLight
+        case .dark: return L10n.appearanceDark
+        }
+    }
+}
+
 /// Модель приложения: сервер, токен, коллекции и per-resource состояние загрузки.
 /// Бизнес-логика — в mbcore (C-API); здесь — только состояние и биндинги для SwiftUI.
 @Observable
@@ -21,6 +48,7 @@ final class AppModel {
         static let baseURL = "serverBaseURL"
         static let token = "serverToken"
         static let setupDone = "serverSetupDone"
+        static let appearanceMode = "appearanceMode"
     }
 
     private(set) var client: CoreClient
@@ -36,6 +64,11 @@ final class AppModel {
 
     var isSetupDone: Bool {
         didSet { UserDefaults.standard.set(isSetupDone, forKey: Keys.setupDone) }
+    }
+
+    /// Тема оформления (UIX-11-1): хранится в UserDefaults «appearanceMode» (дефолт system).
+    var appearance: AppearanceMode {
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearanceMode) }
     }
 
     // MARK: Данные
@@ -78,6 +111,9 @@ final class AppModel {
         self.token = storedToken
         self.client = CoreClient(baseURL: url, token: storedToken)
         self.isSetupDone = UserDefaults.standard.bool(forKey: Keys.setupDone)
+        self.appearance = AppearanceMode(
+            rawValue: UserDefaults.standard.string(forKey: Keys.appearanceMode) ?? ""
+        ) ?? .system
         // Cover-aware artworkID для next/previous (BUG-5 C3): nil для альбома без обложки.
         player.artworkIDProvider = { [weak self] track in
             self?.artworkID(forTrack: track)

@@ -69,6 +69,8 @@ struct RootView: View {
         // Применяем после safeAreaInset/sheet — контент этих модификаторов
         // не наследует environment, навешенный до них.
         .environment(model.player)
+        // Тема оформления (UIX-11-1): для .system возвращается nil — системная тема.
+        .preferredColorScheme(model.appearance.colorScheme)
         .onAppear {
             showSetup = !model.isSetupDone
         }
