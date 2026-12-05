@@ -882,21 +882,50 @@ public:
 
     // ---- настройки (таблица settings) ----
 
-    std::string setting(const std::string& key, const std::string& fallback = {}) {
+    // Чтение строки из settings; nullopt — ключа нет.
+    std::optional<std::string> setting(std::string_view key) {
         std::lock_guard lock(mu_);
         Stmt s(db_, "SELECT value FROM settings WHERE key = ?;");
-        s.bindText(1, key);
-        if (!s.step()) return fallback;
+        s.bindText(1, std::string(key));
+        if (!s.step()) return std::nullopt;
         return s.colText(0);
     }
 
-    void setSetting(const std::string& key, const std::string& value) {
+    // Совместимость со старыми вызовами: значение ключа или fallback.
+    std::string setting(std::string_view key, std::string_view fallback) {
+        return setting(key).value_or(std::string(fallback));
+    }
+
+    // Запись/перезапись ключа settings (INSERT OR REPLACE по ключу).
+    void setSetting(std::string_view key, std::string_view value) {
         std::lock_guard lock(mu_);
         Stmt s(db_, "INSERT INTO settings(key, value) VALUES (?, ?) "
                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value;");
-        s.bindText(1, key);
-        s.bindText(2, value);
+        s.bindText(1, std::string(key));
+        s.bindText(2, std::string(value));
         s.exec();
+    }
+
+    // Полный сброс контента библиотеки (REMARK-3): дочерние таблицы — строго
+    // перед tracks (FK); settings/quotas/followers/activities/deliveries/
+    // blocked_domains/plugins не трогаем. VACUUM не выполняем.
+    void resetLibrary() {
+        std::lock_guard lock(mu_);
+        static constexpr std::array<const char*, 9> statements = {
+            "DELETE FROM playlist_items;",
+            "DELETE FROM playlists;",
+            "DELETE FROM favorites;",
+            "DELETE FROM plays;",
+            "DELETE FROM jobs;",
+            "DELETE FROM track_lyrics;",
+            "DELETE FROM tracks;",
+            "DELETE FROM albums;",
+            "DELETE FROM artists;",
+        };
+        for (const char* sql : statements) {
+            Stmt s(db_, sql);
+            s.exec();
+        }
     }
 
     // ---- плейлисты ----

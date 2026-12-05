@@ -92,5 +92,9 @@ add_executable(mb-cover-tests tests/test_cover.cpp)
 target_link_libraries(mb-cover-tests PRIVATE mb_modules)
 add_test(NAME mb-cover-tests COMMAND mb-cover-tests)
 
+add_executable(mb-dbreset-tests tests/test_dbreset.cpp)
+target_link_libraries(mb-dbreset-tests PRIVATE mb_modules)
+add_test(NAME mb-dbreset-tests COMMAND mb-dbreset-tests)
+
 add_executable(mb-ws-probe tests/ws_probe.cpp)
 target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)

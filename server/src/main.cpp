@@ -1,4 +1,6 @@
 /* main.cpp — точка входа musicbox-server. */
+#include <nlohmann/json.hpp>
+
 import std;
 import mb.core;
 import mb.db;
@@ -24,6 +26,43 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(cfg.packs_dir);
 
         Mb::Db database(cfg.data_dir / "musicbox.db");
+
+        // REMARK-3: при смене корней библиотеки (даже с той же --data) чистим
+        // библиотечные таблицы; settings/служебные данные сохраняются.
+        std::vector<std::filesystem::path> roots = cfg.library_roots;
+        for (auto& r : roots) r = std::filesystem::weakly_canonical(r);
+        std::ranges::sort(roots);
+        nlohmann::json roots_array = nlohmann::json::array();
+        for (const auto& root : roots) roots_array.push_back(root.string());
+        const std::string roots_json = roots_array.dump();
+        const auto previous_roots = database.setting("library.roots");
+        if (!previous_roots) {
+            // Первый запуск: фиксируем корни, сбрасывать нечего.
+            database.setSetting("library.roots", roots_json);
+        } else {
+            bool same_roots = false;
+            try {
+                const auto parsed = nlohmann::json::parse(*previous_roots);
+                same_roots = parsed.is_array() && parsed.size() == roots.size();
+                if (same_roots) {
+                    for (std::size_t i = 0; i < roots.size(); ++i) {
+                        if (!parsed[i].is_string() ||
+                            parsed[i].get<std::string>() != roots[i].string()) {
+                            same_roots = false;
+                            break;
+                        }
+                    }
+                }
+            } catch (const std::exception&) {
+                same_roots = false;
+            }
+            if (!same_roots) {
+                database.resetLibrary();
+                database.setSetting("library.roots", roots_json);
+                std::println(std::cerr, "[info] library roots changed: database reset");
+            }
+        }
+
         if (cfg.federation_enabled) {
             const auto identity = Mb::loadOrCreateIdentity(cfg.data_dir / "federation");
             cfg.federation_public_key_pem = identity.public_pem;
