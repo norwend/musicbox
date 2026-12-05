@@ -1,0 +1,23 @@
+import SwiftUI
+
+/// Каркас приложения: три вкладки + мини-плеер поверх.
+/// Наполнение вкладок реальными данными — следующими шагами.
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @State private var player = PlayerState()
+
+    var body: some View {
+        TabView {
+            FeedView()
+                .tabItem { Label("Лента", systemImage: "sparkles.rectangle.stack") }
+            FavoritesView()
+                .tabItem { Label("Избранное", systemImage: "heart") }
+            ServerView()
+                .tabItem { Label("Сервер", systemImage: "server.rack") }
+        }
+        .environment(player)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            MiniPlayerView()
+        }
+    }
+}

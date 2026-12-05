@@ -8,7 +8,7 @@ struct MusicBoxApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LibraryView()
+            RootView()
                 .environment(model)
         }
     }
