@@ -29,6 +29,10 @@ final class AppModel {
     var tracks: [Track] = []
     var playlists: [Playlist] = []
     var providers: [Provider] = []
+    var favTracks: [Track] = []
+    var favAlbums: [Album] = []
+    var favPlaylists: [Playlist] = []
+    var recentPlays: [RecentPlay] = []
     var isLoading = false
     var errorMessage: String?
 
@@ -94,6 +98,87 @@ final class AppModel {
         do {
             providers = try await Task.detached { try client.providers() }.value
             errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadFavorites() async {
+        let client = self.client
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let favorites = try await Task.detached { try client.favorites() }.value
+            favTracks = favorites.tracks
+            favAlbums = favorites.albums
+            favPlaylists = favorites.playlists
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadRecentPlays() async {
+        let client = self.client
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            recentPlays = try await Task.detached { try client.playsRecent(limit: 20) }.value
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func isFavorite(kind: String, id: String) -> Bool {
+        switch kind {
+        case "album":
+            return favAlbums.contains { String($0.id) == id }
+        case "playlist":
+            return favPlaylists.contains { $0.id == id }
+        default:
+            return favTracks.contains { String($0.id) == id }
+        }
+    }
+
+    /// Переключение избранного на сервере + локальное обновление списков.
+    func toggleFavorite(kind: String, id: String) async {
+        let client = self.client
+        do {
+            let on = !isFavorite(kind: kind, id: id)
+            try await Task.detached { try client.favoriteSet(kind: kind, id: id, on: on) }.value
+            switch kind {
+            case "album":
+                if on {
+                    if let album = albums.first(where: { String($0.id) == id }) {
+                        favAlbums.append(album)
+                    } else {
+                        await loadFavorites()  // объект не найден локально — синхронизируемся с сервером
+                    }
+                } else {
+                    favAlbums.removeAll { String($0.id) == id }
+                }
+            case "playlist":
+                if on {
+                    if let playlist = playlists.first(where: { $0.id == id }) {
+                        favPlaylists.append(playlist)
+                    } else {
+                        await loadFavorites()
+                    }
+                } else {
+                    favPlaylists.removeAll { $0.id == id }
+                }
+            default:
+                if on {
+                    if let track = tracks.first(where: { String($0.id) == id }) {
+                        favTracks.append(track)
+                    } else {
+                        await loadFavorites()
+                    }
+                } else {
+                    favTracks.removeAll { String($0.id) == id }
+                }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

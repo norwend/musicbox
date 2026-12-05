@@ -12,10 +12,23 @@ struct PlaylistsView: View {
                 Label("\(playlist.trackCount)", systemImage: "music.note")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Button {
+                    Task { await model.toggleFavorite(kind: "playlist", id: playlist.id) }
+                } label: {
+                    Image(systemName: model.isFavorite(kind: "playlist", id: playlist.id) ? "heart.fill" : "heart")
+                        .foregroundStyle(.tint)
+                }
+                .buttonStyle(.borderless)
             }
         }
         .navigationTitle("Плейлисты")
-        .task { await model.loadPlaylists() }
-        .refreshable { await model.loadPlaylists() }
+        .task {
+            await model.loadPlaylists()
+            await model.loadFavorites()
+        }
+        .refreshable {
+            await model.loadPlaylists()
+            await model.loadFavorites()
+        }
     }
 }

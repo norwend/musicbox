@@ -7,7 +7,13 @@ struct LibraryView: View {
         NavigationStack {
             List(model.albums) { album in
                 NavigationLink(value: album) {
-                    AlbumRow(album: album, coverURL: model.artworkURL(for: album.coverUrl))
+                    AlbumRow(
+                        album: album,
+                        coverURL: model.artworkURL(for: album.coverUrl),
+                        isFavorite: model.isFavorite(kind: "album", id: String(album.id)),
+                        toggleFavorite: {
+                            Task { await model.toggleFavorite(kind: "album", id: String(album.id)) }
+                        })
                 }
             }
             .navigationTitle("Библиотека")
@@ -30,7 +36,11 @@ struct LibraryView: View {
                 }
             }
             .task { await model.loadAlbums() }
-            .refreshable { await model.loadAlbums() }
+            .task { await model.loadFavorites() }
+            .refreshable {
+                await model.loadAlbums()
+                await model.loadFavorites()
+            }
         }
     }
 }
@@ -38,6 +48,8 @@ struct LibraryView: View {
 private struct AlbumRow: View {
     let album: Album
     let coverURL: URL?
+    let isFavorite: Bool
+    let toggleFavorite: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -59,6 +71,12 @@ private struct AlbumRow: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+            Spacer()
+            Button(action: toggleFavorite) {
+                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .foregroundStyle(.tint)
+            }
+            .buttonStyle(.borderless)
         }
     }
 }

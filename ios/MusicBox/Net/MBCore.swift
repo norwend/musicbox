@@ -68,6 +68,27 @@ final class CoreClient: @unchecked Sendable {
         return try JSONDecoder().decode(Items<Provider>.self, from: data).items
     }
 
+    func favorites() throws -> Favorites {
+        let data = try jsonString { error in
+            mbcoreFavorites(handle, error)
+        }
+        return try JSONDecoder().decode(Favorites.self, from: data)
+    }
+
+    /// Добавление/удаление элемента из избранного. JSON-ответ игнорируется.
+    func favoriteSet(kind: String, id: String, on: Bool) throws {
+        _ = try jsonString { error in
+            mbcoreFavoriteSet(handle, kind, id, on ? 1 : 0, error)
+        }
+    }
+
+    func playsRecent(limit: Int) throws -> [RecentPlay] {
+        let data = try jsonString { error in
+            mbcorePlaysRecent(handle, Int32(limit), error)
+        }
+        return try JSONDecoder().decode(Items<RecentPlay>.self, from: data).items
+    }
+
     /// Включение/выключение провайдера на сервере. JSON-ответ игнорируется.
     func setProviderEnabled(id: String, enabled: Bool) throws {
         _ = try jsonString { error in

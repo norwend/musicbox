@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Вкладка «Избранное»: верхние 2/3 — список треков,
+/// Вкладка «Избранное»: верхние 2/3 — избранные треки,
 /// нижняя треть — иконки/обложки разделов (Альбомы/Треки/Плейлисты).
 struct FavoritesView: View {
     @Environment(AppModel.self) private var model
@@ -9,27 +9,44 @@ struct FavoritesView: View {
         NavigationStack {
             GeometryReader { geometry in
                 VStack(spacing: 0) {
-                    List(model.tracks) { track in
-                        NavigationLink {
-                            PlayerView(track: track)
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(track.title).font(.headline)
-                                    Text(track.artist)
-                                        .font(.subheadline)
+                    List(model.favTracks) { track in
+                        HStack(spacing: 12) {
+                            NavigationLink {
+                                PlayerView(track: track)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(track.title).font(.headline)
+                                        Text(track.artist)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(timeString(track.duration))
+                                        .monospacedDigit()
                                         .foregroundStyle(.secondary)
                                 }
-                                Spacer()
-                                Text(timeString(track.duration))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
                             }
+                            Button {
+                                Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
+                            } label: {
+                                Image(systemName: model.isFavorite(kind: "track", id: String(track.id)) ? "heart.fill" : "heart.slash")
+                                    .foregroundStyle(.tint)
+                            }
+                            .buttonStyle(.borderless)
                         }
                     }
                     .frame(height: geometry.size.height * 2 / 3)
-                    .task { await model.loadTracks() }
-                    .refreshable { await model.loadTracks() }
+                    .overlay {
+                        if model.favTracks.isEmpty && !model.isLoading {
+                            ContentUnavailableView(
+                                "Нет избранных треков",
+                                systemImage: "heart.slash",
+                                description: Text("Отмечайте треки сердцем, чтобы они появлялись здесь."))
+                        }
+                    }
+                    .task { await model.loadFavorites() }
+                    .refreshable { await model.loadFavorites() }
 
                     HStack(spacing: 16) {
                         NavigationLink {

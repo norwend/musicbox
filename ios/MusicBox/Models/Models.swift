@@ -81,3 +81,23 @@ struct Provider: Decodable, Identifiable {
     let enabled: Bool
     let capabilities: [String]
 }
+
+/// Избранное: три списка из одного ответа mbcoreFavorites.
+struct Favorites: Decodable {
+    let tracks: [Track]
+    let albums: [Album]
+    let playlists: [Playlist]
+}
+
+/// Недавно прослушанный трек (mbcorePlaysRecent).
+struct RecentPlay: Decodable, Identifiable {
+    let track: Track
+    let playedAt: String
+
+    var id: String { "\(track.id)-\(playedAt)" }
+
+    enum CodingKeys: String, CodingKey {
+        case track
+        case playedAt = "played_at"
+    }
+}
