@@ -1,12 +1,10 @@
-import AVFoundation
 import SwiftUI
 
 struct PlayerView: View {
     @Environment(AppModel.self) private var model
+    @Environment(PlayerState.self) private var playerState
     let track: Track
 
-    @State private var player: AVPlayer?
-    @State private var isPlaying = false
     @State private var errorMessage: String?
 
     var body: some View {
@@ -28,10 +26,9 @@ struct PlayerView: View {
             }
 
             Button {
-                if isPlaying { player?.pause() } else { player?.play() }
-                isPlaying.toggle()
+                playerState.toggle()
             } label: {
-                Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                Image(systemName: playerState.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: 64))
                     .symbolRenderingMode(.hierarchical)
             }
@@ -42,11 +39,8 @@ struct PlayerView: View {
         .navigationTitle(track.album)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: start)
-        .onDisappear {
-            player?.pause()
-            player = nil
-            isPlaying = false
-        }
+        // Намеренно без onDisappear-остановки: воспроизведение живёт в PlayerState
+        // и продолжается в фоне / под мини-баром.
         .alert("Ошибка воспроизведения", isPresented: .constant(errorMessage != nil)) {
             Button("OK") { errorMessage = nil }
         } message: {
@@ -55,21 +49,11 @@ struct PlayerView: View {
     }
 
     private func start() {
+        // Трек уже играет (например, вход с мини-бара) — не перезапускаем с нуля.
+        guard playerState.currentTrack?.id != track.id else { return }
         do {
             let url = try model.client.streamUrl(trackId: track.id)
-            // На iOS константа AVURLAssetHTTPHeaderFieldsKey не экспортируется в Swift —
-            // ключ передаётся строкой (работает в AVFoundation на iOS 7+).
-            let options: [String: Any] = [
-                "AVURLAssetHTTPHeaderFieldsKey": ["Authorization": "Bearer \(model.token)"]
-            ]
-            let asset = AVURLAsset(url: url, options: options)
-            let item = AVPlayerItem(asset: asset)
-            item.preferredForwardBufferDuration = 15  // ~15 с впереди — сглаживает недобор сети
-            let avPlayer = AVPlayer(playerItem: item)
-            avPlayer.automaticallyWaitsToMinimizeStalling = true
-            player = avPlayer
-            avPlayer.play()
-            isPlaying = true
+            playerState.play(track: track, streamUrl: url, token: model.token)
         } catch {
             errorMessage = error.localizedDescription
         }
