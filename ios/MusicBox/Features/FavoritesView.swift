@@ -1,104 +1,124 @@
 import SwiftUI
 
-/// Вкладка «Избранное»: верхние 2/3 — избранные треки,
-/// нижняя треть — иконки/обложки разделов (Альбомы/Треки/Плейлисты).
+/// Вкладка «Избранное»: избранные треки + переходы к избранным альбомам/плейлистам.
+/// Стандартная компоновка `List` вместо хрупкого GeometryReader (docs/audit/ui.md F2).
 struct FavoritesView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         NavigationStack {
-            GeometryReader { geometry in
-                VStack(spacing: 0) {
-                    List(model.favTracks) { track in
-                        HStack(spacing: 12) {
-                            NavigationLink {
-                                PlayerView(track: track)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(track.title).font(.headline)
-                                        Text(track.artist)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Text(timeString(track.duration))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
+            List {
+                Section(L10n.tracksSection) {
+                    if model.favTracks.isEmpty {
+                        ContentUnavailableView(
+                            L10n.noFavoriteTracks,
+                            systemImage: "heart.slash",
+                            description: Text(L10n.noFavoriteTracksDescription))
+                            .listRowBackground(Color.clear)
+                    } else {
+                        ForEach(model.favTracks) { track in
+                            HStack(spacing: 12) {
+                                NavigationLink {
+                                    PlayerView(track: track)
+                                } label: {
+                                    TrackRow(track: track)
+                                }
+                                FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
+                                    Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
                                 }
                             }
-                            Button {
-                                Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
-                            } label: {
-                                Image(systemName: model.isFavorite(kind: "track", id: String(track.id)) ? "heart.fill" : "heart.slash")
-                                    .foregroundStyle(.tint)
-                            }
-                            .buttonStyle(.borderless)
                         }
                     }
-                    .frame(height: geometry.size.height * 2 / 3)
-                    .overlay {
-                        if model.favTracks.isEmpty && !model.isLoading {
-                            ContentUnavailableView(
-                                "Нет избранных треков",
-                                systemImage: "heart.slash",
-                                description: Text("Отмечайте треки сердцем, чтобы они появлялись здесь."))
-                        }
-                    }
-                    .task { await model.loadFavorites() }
-                    .refreshable { await model.loadFavorites() }
+                }
 
-                    HStack(spacing: 16) {
-                        NavigationLink {
-                            LibraryView()
-                        } label: {
-                            FavoriteTile(title: "Альбомы", icon: "opticaldisc")
-                        }
-                        .buttonStyle(.plain)
-                        NavigationLink {
-                            AllTracksView()
-                        } label: {
-                            FavoriteTile(title: "Треки", icon: "music.note.list")
-                        }
-                        .buttonStyle(.plain)
-                        NavigationLink {
-                            PlaylistsView()
-                        } label: {
-                            FavoriteTile(title: "Плейлисты", icon: "list.bullet")
-                        }
-                        .buttonStyle(.plain)
+                Section {
+                    NavigationLink {
+                        FavoriteAlbumsView()
+                    } label: {
+                        Label(L10n.albums, systemImage: "opticaldisc")
                     }
-                    .padding()
-                    .frame(height: geometry.size.height / 3)
+                    NavigationLink {
+                        FavoritePlaylistsView()
+                    } label: {
+                        Label(L10n.playlists, systemImage: "list.bullet")
+                    }
                 }
             }
-            .navigationTitle("Избранное")
+            .navigationTitle(L10n.favorites)
             .navigationDestination(for: Album.self) { album in
                 AlbumView(album: album)
             }
+            .overlay {
+                StatusOverlay(
+                    state: model.favoritesState,
+                    isEmpty: model.favTracks.isEmpty
+                        && model.favAlbums.isEmpty
+                        && model.favPlaylists.isEmpty,
+                    emptyTitle: L10n.noFavoriteTracks,
+                    emptySystemImage: "heart",
+                    emptyDescription: Text(L10n.noFavoriteTracksDescription))
+            }
+            .task { await model.loadFavorites() }
+            .refreshable { await model.loadFavorites() }
         }
-    }
-
-    private func timeString(_ seconds: Int) -> String {
-        String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 
-/// Плитка раздела в нижней трети «Избранного».
-private struct FavoriteTile: View {
-    let title: String
-    let icon: String
-    var isActive = false
+/// Избранные альбомы.
+private struct FavoriteAlbumsView: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(isActive ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.quaternary))
-                .frame(width: 72, height: 72)
-                .overlay(Image(systemName: icon).font(.title)
-                .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)))
-            Text(title)
-                .font(.caption)
+        ScrollView {
+            if model.favAlbums.isEmpty {
+                ContentUnavailableView(
+                    L10n.noFavoriteAlbums,
+                    systemImage: "heart.slash",
+                    description: Text(L10n.noFavoriteAlbumsDescription))
+                    .padding(.top, 48)
+            } else {
+                AlbumGrid(albums: model.favAlbums)
+                    .padding(.top, 12)
+            }
+        }
+        .navigationTitle(L10n.albums)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Избранные плейлисты.
+private struct FavoritePlaylistsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        List(model.favPlaylists) { playlist in
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.name)
+                        .font(.headline)
+                    if let description = playlist.description, !description.isEmpty {
+                        Text(description)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Text(L10n.tracksCount(playlist.trackCount))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                FavoriteButton(isFavorite: model.isFavorite(kind: "playlist", id: playlist.id)) {
+                    Task { await model.toggleFavorite(kind: "playlist", id: playlist.id) }
+                }
+            }
+        }
+        .navigationTitle(L10n.playlists)
+        .overlay {
+            StatusOverlay(
+                state: model.favoritesState,
+                isEmpty: model.favPlaylists.isEmpty,
+                emptyTitle: L10n.noFavoritePlaylists,
+                emptySystemImage: "heart.slash",
+                emptyDescription: Text(L10n.noFavoritePlaylistsDescription))
         }
     }
 }

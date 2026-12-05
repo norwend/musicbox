@@ -1,67 +1,140 @@
 import SwiftUI
 
+/// Альбом: обложка-герой с параллаксом, заголовок/исполнитель/год, список треков
+/// (docs/ios.md §3, docs/ui-and-shaders.md §2 пп.1,4,5).
 struct AlbumView: View {
     @Environment(AppModel.self) private var model
     let album: Album
 
     @State private var detail: AlbumDetail?
-    @State private var errorMessage: String?
+    @State private var loadState: LoadState = .idle
+    @State private var showError = false
+
+    private let heroHeight: CGFloat = 300
 
     var body: some View {
-        List {
-            if let coverURL = model.artworkURL(for: detail?.coverUrl) {
-                Section {
-                    RemoteArtwork(url: coverURL, token: model.token, size: 240, cornerRadius: 16)
-                        .frame(maxWidth: .infinity)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-            }
-            if let detail {
-                Section {
-                    ForEach(detail.tracks) { track in
-                        NavigationLink {
-                            PlayerView(track: track)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text(String(format: "%02d", track.trackNo))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                Text(track.title)
-                                Spacer()
-                                Text(timeString(track.duration))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+        ScrollView {
+            VStack(spacing: 0) {
+                heroHeader
+
+                if let detail {
+                    if detail.tracks.isEmpty {
+                        ContentUnavailableView(
+                            L10n.noTracks,
+                            systemImage: "music.note.list",
+                            description: Text(L10n.noTracksDescription))
+                            .padding(.top, 32)
+                    } else {
+                        tracksSection(detail)
                     }
-                } header: {
-                    Text("\(detail.artist) · \(detail.year) · \(detail.trackCount) треков")
                 }
             }
         }
+        .ignoresSafeArea(edges: .top)
+        .coordinateSpace(name: "album-scroll")
         .navigationTitle(album.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task { await load() }
         .overlay {
-            if detail == nil && errorMessage == nil { ProgressView() }
+            if loadState == .loading && detail == nil {
+                ProgressView()
+            }
         }
-        .alert("Ошибка", isPresented: .constant(errorMessage != nil)) {
-            Button("OK") { errorMessage = nil }
+        .alert(L10n.error, isPresented: $showError) {
+            Button(L10n.ok, role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "")
+            Text(loadState.errorMessage ?? "")
         }
+    }
+
+    private var coverURL: URL? {
+        model.artworkURL(for: detail?.coverUrl ?? album.coverUrl)
+    }
+
+    private var heroHeader: some View {
+        GeometryReader { geo in
+            let minY = geo.frame(in: .named("album-scroll")).minY
+            ArtworkView(url: coverURL, token: model.token, placeholderIcon: "opticaldisc")
+                .frame(width: geo.size.width, height: heroHeight)
+                .offset(y: minY > 0 ? -minY : 0)
+                .scaleEffect(minY > 0 ? 1 + minY / max(heroHeight, 1) : 1, anchor: .top)
+                .clipped()
+                .overlay(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(album.title)
+                            .font(.title.bold())
+                        Text("\(album.artist) · \(album.year)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(.ultraThinMaterial)
+                }
+        }
+        .frame(height: heroHeight)
+    }
+
+    private func tracksSection(_ detail: AlbumDetail) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(L10n.tracksSection)
+                    .font(.headline)
+                Spacer()
+                Text(L10n.tracksCount(detail.tracks.count))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+
+            ForEach(detail.tracks) { track in
+                HStack(spacing: 12) {
+                    NavigationLink {
+                        PlayerView(track: track)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(String(format: "%02d", Int32(track.trackNo)))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, alignment: .trailing)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(track.title)
+                                    .font(.body)
+                                    .foregroundStyle(.primary)
+                                Text(track.artist)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(DurationFormat.string(track.duration))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
+                        Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(.top, 8)
     }
 
     private func load() async {
-        let client = model.client
+        guard detail == nil else { return }
+        loadState = .loading
         do {
-            detail = try await Task.detached { try client.album(id: album.id) }.value
+            detail = try await model.client.album(id: album.id)
+            loadState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            loadState = .failed(L10n.message(for: error))
+            showError = true
         }
-    }
-
-    private func timeString(_ seconds: Int) -> String {
-        String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }

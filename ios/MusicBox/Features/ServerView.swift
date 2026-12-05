@@ -1,52 +1,43 @@
 import SwiftUI
 
-/// Вкладка «Сервер»: мосты, пространства (хабы), профиль, настройки, импорт.
-/// Пока навигация по заглушкам.
+/// Вкладка «Настройки»: подключение, профиль, аддоны, добавление музыки, плейлисты.
+/// Заглушки-«hammer» убраны: секции ведут на рабочие экраны (docs/audit/ui.md S1/S2).
 struct ServerView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Подключение") {
-                    NavigationLink { ConnectionView() } label: {
-                        Label("Подключение к серверу", systemImage: "network")
+                Section(L10n.connectionSection) {
+                    NavigationLink {
+                        ConnectionView()
+                    } label: {
+                        Label(L10n.connectToServer, systemImage: "network")
+                    }
+                    NavigationLink {
+                        ProfileView()
+                    } label: {
+                        Label(L10n.profile, systemImage: "person.crop.circle")
                     }
                 }
-                Section("Мосты") {
-                    NavigationLink { PlaceholderScreen(title: "Telegram") } label: {
-                        Label("Telegram", systemImage: "paperplane")
+
+                Section(L10n.library) {
+                    NavigationLink {
+                        ProvidersView()
+                    } label: {
+                        Label(L10n.addons, systemImage: "puzzlepiece.extension")
                     }
-                    NavigationLink { PlaceholderScreen(title: "XMPP") } label: {
-                        Label("XMPP", systemImage: "message")
+                    NavigationLink {
+                        ImportView()
+                    } label: {
+                        Label(L10n.addMusic, systemImage: "square.and.arrow.down")
                     }
-                }
-                Section("Профиль") {
-                    NavigationLink { ProfileView() } label: {
-                        Label("Профиль", systemImage: "person.crop.circle")
-                    }
-                }
-                Section("Сервер") {
-                    NavigationLink { ProvidersView() } label: {
-                        Label("Аддоны", systemImage: "puzzlepiece.extension")
-                    }
-                    NavigationLink { ImportView() } label: {
-                        Label("Получить треки извне", systemImage: "square.and.arrow.down")
+                    NavigationLink {
+                        PlaylistsView()
+                    } label: {
+                        Label(L10n.playlists, systemImage: "list.bullet")
                     }
                 }
             }
-            .navigationTitle("Сервер")
+            .navigationTitle(L10n.settings)
         }
-    }
-}
-
-/// Универсальная заглушка для будущих экранов.
-struct PlaceholderScreen: View {
-    let title: String
-
-    var body: some View {
-        ContentUnavailableView(
-            title,
-            systemImage: "hammer",
-            description: Text("Экран в разработке — заглушка каркаса."))
-            .navigationTitle(title)
     }
 }

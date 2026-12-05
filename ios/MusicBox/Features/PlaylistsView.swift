@@ -7,21 +7,34 @@ struct PlaylistsView: View {
     var body: some View {
         List(model.playlists) { playlist in
             HStack(spacing: 12) {
-                Text(playlist.name).font(.headline)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.name)
+                        .font(.headline)
+                    if let description = playlist.description, !description.isEmpty {
+                        Text(description)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Spacer()
                 Label("\(playlist.trackCount)", systemImage: "music.note")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Button {
+                    .accessibilityLabel(L10n.tracksCount(playlist.trackCount))
+                FavoriteButton(isFavorite: model.isFavorite(kind: "playlist", id: playlist.id)) {
                     Task { await model.toggleFavorite(kind: "playlist", id: playlist.id) }
-                } label: {
-                    Image(systemName: model.isFavorite(kind: "playlist", id: playlist.id) ? "heart.fill" : "heart")
-                        .foregroundStyle(.tint)
                 }
-                .buttonStyle(.borderless)
             }
         }
-        .navigationTitle("Плейлисты")
+        .navigationTitle(L10n.playlists)
+        .overlay {
+            StatusOverlay(
+                state: model.playlistsState,
+                isEmpty: model.playlists.isEmpty,
+                emptyTitle: L10n.noPlaylists,
+                emptySystemImage: "list.bullet",
+                emptyDescription: Text(L10n.noPlaylistsDescription))
+        }
         .task {
             await model.loadPlaylists()
             await model.loadFavorites()

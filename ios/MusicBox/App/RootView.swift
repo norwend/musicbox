@@ -1,49 +1,55 @@
 import SwiftUI
 
-/// Каркас приложения: три вкладки + мини-плеер поверх.
-/// Наполнение вкладок реальными данными — следующими шагами.
+/// Каркас приложения: вкладки (Библиотека — главная) + мини-плеер над таб-баром.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var player = PlayerState()
     @State private var showPlayer = false
-    @State private var showSetup = !UserDefaults.standard.bool(forKey: "serverSetupDone")
+    @State private var showSetup = false
 
     var body: some View {
-        ZStack {
-            TabView {
+        TabView {
+            Tab(L10n.library, systemImage: "opticaldisc") {
+                LibraryView()
+            }
+            Tab(L10n.feed, systemImage: "sparkles.rectangle.stack") {
                 FeedView()
-                    .tabItem { Label("Лента", systemImage: "sparkles.rectangle.stack") }
+            }
+            Tab(L10n.favorites, systemImage: "heart") {
                 FavoritesView()
-                    .tabItem { Label("Избранное", systemImage: "heart") }
+            }
+            Tab(L10n.settings, systemImage: "server.rack") {
                 ServerView()
-                    .tabItem { Label("Сервер", systemImage: "server.rack") }
             }
-            .overlay(alignment: .bottom) {
-                MiniPlayerView(onTap: {
-                    if player.currentTrack != nil { showPlayer = true }
-                })
+        }
+        .environment(player)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if player.currentTrack != nil {
+                MiniPlayerView(onTap: { showPlayer = true })
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 60)  // «таблетка» парит над tab bar
+                    .padding(.bottom, 4)
             }
-            .environment(player)
-            .sheet(isPresented: $showPlayer) {
+        }
+        .sheet(isPresented: $showPlayer) {
+            NavigationStack {
                 if let track = player.currentTrack {
-                    NavigationStack {
-                        PlayerView(track: track)
-                            .toolbar {
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    Button("Готово") { showPlayer = false }
-                                }
+                    PlayerView(track: track)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button(L10n.done) { showPlayer = false }
                             }
-                    }
-                    .environment(player)
+                        }
                 } else {
-                    Text("Ничего не играет")
+                    Text(L10n.nothingPlaying)
                 }
             }
+            .environment(player)
         }
         .sheet(isPresented: $showSetup) {
             NavigationStack { ConnectionView() }
+        }
+        .onAppear {
+            showSetup = !model.isSetupDone
         }
     }
 }

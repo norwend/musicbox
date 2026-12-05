@@ -1,0 +1,160 @@
+import Foundation
+
+/// Централизованные пользовательские строки (ru/en через String Catalog
+/// `Localizable.xcstrings`). Источник — английский, переводы — в каталоге.
+enum L10n {
+    // MARK: Навигация и общее
+    static var library: String { String(localized: "Library") }
+    static var feed: String { String(localized: "Feed") }
+    static var favorites: String { String(localized: "Favorites") }
+    static var settings: String { String(localized: "Settings") }
+    static var search: String { String(localized: "Search") }
+    static var done: String { String(localized: "Done") }
+    static var cancel: String { String(localized: "Cancel") }
+    static var ok: String { String(localized: "OK") }
+    static var error: String { String(localized: "Error") }
+    static var retry: String { String(localized: "Retry") }
+    static var close: String { String(localized: "Close") }
+
+    // MARK: Библиотека
+    static var albums: String { String(localized: "Albums") }
+    static var artists: String { String(localized: "Artists") }
+    static var years: String { String(localized: "Years") }
+    static var genres: String { String(localized: "Genres") }
+    static var noAlbums: String { String(localized: "No Albums") }
+    static var noAlbumsDescription: String {
+        String(localized: "Add music to your server and it will appear here.")
+    }
+    static var noArtists: String { String(localized: "No Artists") }
+    static var noArtistsDescription: String {
+        String(localized: "Artists appear here once your library has tracks.")
+    }
+    static var noResults: String { String(localized: "No Results") }
+    static var noResultsDescription: String {
+        String(localized: "Try a different search query.")
+    }
+    static func tracksCount(_ count: Int) -> String {
+        String(format: String(localized: "%d tracks"), Int32(count))
+    }
+
+    // MARK: Альбом
+    static var tracksSection: String { String(localized: "Tracks") }
+    static var noTracks: String { String(localized: "No Tracks") }
+    static var noTracksDescription: String {
+        String(localized: "This album has no tracks yet.")
+    }
+
+    // MARK: Плеер
+    static var pause: String { String(localized: "Pause") }
+    static var play: String { String(localized: "Play") }
+    static var queue: String { String(localized: "Queue") }
+    static var nowPlaying: String { String(localized: "Now Playing") }
+    static var upNext: String { String(localized: "Up Next") }
+    static var nothingPlaying: String { String(localized: "Nothing Playing") }
+    static var playbackError: String { String(localized: "Playback Error") }
+    static var elapsedTime: String { String(localized: "Elapsed time") }
+    static var remainingTime: String { String(localized: "Remaining time") }
+
+    // MARK: Подключение
+    static var connection: String { String(localized: "Connection") }
+    static var serverAddress: String { String(localized: "Server Address") }
+    static var serverAddressPlaceholder: String { String(localized: "http://192.168.1.10:18080") }
+    static var token: String { String(localized: "Token") }
+    static var tokenPlaceholder: String { String(localized: "musicbox-dev") }
+    static var saveAndCheck: String { String(localized: "Save and Check") }
+    static var checking: String { String(localized: "Checking…") }
+    static var invalidURL: String { String(localized: "Enter a valid server address.") }
+    static var connectFailed: String { String(localized: "Could not connect to the server.") }
+
+    // MARK: Настройки / Сервер
+    static var connectToServer: String { String(localized: "Connect to Server") }
+    static var bridges: String { String(localized: "Bridges") }
+    static var telegram: String { String(localized: "Telegram") }
+    static var xmpp: String { String(localized: "XMPP") }
+    static var profile: String { String(localized: "Profile") }
+    static var addons: String { String(localized: "Add-ons") }
+    static var addMusic: String { String(localized: "Add Music") }
+    static var getTracks: String { String(localized: "Get Tracks from Elsewhere") }
+    static var serverSection: String { String(localized: "Server") }
+    static var connectionSection: String { String(localized: "Connection") }
+
+    // MARK: Аддоны
+    static var noAddons: String { String(localized: "No Add-ons") }
+    static var noAddonsDescription: String {
+        String(localized: "No content providers are installed on the server.")
+    }
+    static var enabled: String { String(localized: "Enabled") }
+    static var disabled: String { String(localized: "Disabled") }
+
+    // MARK: Избранное
+    static var noFavoriteTracks: String { String(localized: "No Favorite Tracks") }
+    static var noFavoriteTracksDescription: String {
+        String(localized: "Mark tracks with a heart to see them here.")
+    }
+    static var noFavoriteAlbums: String { String(localized: "No Favorite Albums") }
+    static var noFavoriteAlbumsDescription: String {
+        String(localized: "Mark albums with a heart to see them here.")
+    }
+    static var noFavoritePlaylists: String { String(localized: "No Favorite Playlists") }
+    static var noFavoritePlaylistsDescription: String {
+        String(localized: "Mark playlists with a heart to see them here.")
+    }
+    static var removeFromFavorites: String { String(localized: "Remove from Favorites") }
+    static var addToFavorites: String { String(localized: "Add to Favorites") }
+
+    // MARK: Лента
+    static var recentlyPlayed: String { String(localized: "Recently Played") }
+    static var recommendations: String { String(localized: "Recommendations") }
+    static var feedEmpty: String { String(localized: "Feed is Empty") }
+    static var feedEmptyDescription: String {
+        String(localized: "Recently played tracks and recommendations will appear here.")
+    }
+
+    // MARK: Плейлисты
+    static var playlists: String { String(localized: "Playlists") }
+    static var noPlaylists: String { String(localized: "No Playlists") }
+    static var noPlaylistsDescription: String {
+        String(localized: "Create playlists on the server to see them here.")
+    }
+
+    // MARK: Импорт
+    static var chooseFiles: String { String(localized: "Choose Files") }
+    static var importTitle: String { String(localized: "Import") }
+    static var uploadingSection: String { String(localized: "Uploading") }
+    static var imported: String { String(localized: "Imported") }
+    static var importFailed: String { String(localized: "Import failed.") }
+    static var chooseFailed: String { String(localized: "Could not choose files.") }
+    static var serverImportFailed: String { String(localized: "The server could not import the file.") }
+    static var importTimedOut: String { String(localized: "Import timed out.") }
+
+    // MARK: Профиль
+    static var displayName: String { String(localized: "Display Name") }
+    static var save: String { String(localized: "Save") }
+    static var saving: String { String(localized: "Saving…") }
+    static var saved: String { String(localized: "Saved") }
+    static var owner: String { String(localized: "Owner") }
+    static var account: String { String(localized: "Account") }
+    static var instance: String { String(localized: "Instance") }
+    static var profileLoadFailed: String { String(localized: "Could not load profile.") }
+
+    // MARK: Ошибки
+    static var errorGeneric: String { String(localized: "Something went wrong.") }
+    static var errorTransport: String { String(localized: "Network error.") }
+    static var errorHTTP: String { String(localized: "Server error.") }
+    static var errorInvalidArgument: String { String(localized: "Invalid request.") }
+    static var errorInternal: String { String(localized: "Internal error.") }
+
+    /// Человекочитаемое сообщение по коду ошибки mbcore / NSError.
+    static func message(for error: Error) -> String {
+        if let mb = error as? MBCoreError {
+            switch mb.code {
+            case MBCORE_ERR_TRANSPORT: return errorTransport
+            case MBCORE_ERR_HTTP: return errorHTTP
+            case MBCORE_ERR_INVALID_ARG: return errorInvalidArgument
+            case MBCORE_ERR_INTERNAL: return errorInternal
+            default: return errorGeneric
+            }
+        }
+        return errorGeneric
+    }
+}

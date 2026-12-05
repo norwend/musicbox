@@ -1,38 +1,53 @@
 import SwiftUI
+import UIKit
 
-/// Обложка с Bearer-заголовком: обычный AsyncImage не шлёт токен (401).
-struct RemoteArtwork: View {
+/// Обложка альбома: загрузка с Bearer-авторизацией и UI-кэшем в памяти.
+/// Дисковый кэш обложек — ответственность mbcore (docs/client-core.md §1);
+/// здесь — только отображение и лёгкий презентационный кэш.
+struct ArtworkView: View {
     let url: URL?
     let token: String
-    var size: CGFloat = 48
-    var cornerRadius: CGFloat = 8
+    var placeholderIcon: String = "opticaldisc"
 
     @State private var image: UIImage?
+
+    private static let cache = NSCache<NSURL, UIImage>()
 
     var body: some View {
         Group {
             if let image {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFill()
+                    .aspectRatio(contentMode: .fill)
             } else {
-                RoundedRectangle(cornerRadius: cornerRadius)
+                Rectangle()
                     .fill(.quaternary)
-                    .overlay(Image(systemName: "opticaldisc").foregroundStyle(.secondary))
+                    .overlay {
+                        Image(systemName: placeholderIcon)
+                            .foregroundStyle(.secondary)
+                    }
             }
         }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         .task(id: url) { await load() }
     }
 
+    @MainActor
     private func load() async {
-        guard let url else { return }
+        guard let url else {
+            image = nil
+            return
+        }
+        if let cached = Self.cache.object(forKey: url as NSURL) {
+            image = cached
+            return
+        }
         image = nil
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if let (data, _) = try? await URLSession.shared.data(for: request) {
-            image = UIImage(data: data)
+        if let (data, _) = try? await URLSession.shared.data(for: request),
+           let decoded = UIImage(data: data) {
+            Self.cache.setObject(decoded, forKey: url as NSURL)
+            image = decoded
         }
     }
 }

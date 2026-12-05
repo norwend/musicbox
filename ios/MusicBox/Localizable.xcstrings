@@ -1,0 +1,441 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Library" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Библиотека" } }
+      }
+    },
+    "Feed" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Лента" } }
+      }
+    },
+    "Favorites" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Избранное" } }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Настройки" } }
+      }
+    },
+    "Search" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Поиск" } }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Готово" } }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Отмена" } }
+      }
+    },
+    "Error" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Ошибка" } }
+      }
+    },
+    "Retry" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Повторить" } }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Закрыть" } }
+      }
+    },
+    "Albums" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Альбомы" } }
+      }
+    },
+    "Artists" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Артисты" } }
+      }
+    },
+    "Years" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Годы" } }
+      }
+    },
+    "Genres" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Жанры" } }
+      }
+    },
+    "No Albums" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет альбомов" } }
+      }
+    },
+    "Add music to your server and it will appear here." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Добавьте музыку на сервер — и она появится здесь." } }
+      }
+    },
+    "No Artists" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет артистов" } }
+      }
+    },
+    "Artists appear here once your library has tracks." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Артисты появятся здесь, когда в библиотеке будут треки." } }
+      }
+    },
+    "No Results" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет результатов" } }
+      }
+    },
+    "Try a different search query." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Попробуйте другой поисковый запрос." } }
+      }
+    },
+    "%d tracks" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "%d треков" } }
+      }
+    },
+    "Tracks" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Треки" } }
+      }
+    },
+    "No Tracks" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет треков" } }
+      }
+    },
+    "This album has no tracks yet." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "В этом альбоме пока нет треков." } }
+      }
+    },
+    "Pause" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Пауза" } }
+      }
+    },
+    "Play" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Играть" } }
+      }
+    },
+    "Queue" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Очередь" } }
+      }
+    },
+    "Now Playing" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сейчас играет" } }
+      }
+    },
+    "Up Next" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Далее" } }
+      }
+    },
+    "Nothing Playing" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Ничего не играет" } }
+      }
+    },
+    "Playback Error" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Ошибка воспроизведения" } }
+      }
+    },
+    "Elapsed time" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Прошедшее время" } }
+      }
+    },
+    "Remaining time" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Оставшееся время" } }
+      }
+    },
+    "Connection" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Подключение" } }
+      }
+    },
+    "Server Address" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Адрес сервера" } }
+      }
+    },
+    "Token" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Токен" } }
+      }
+    },
+    "Save and Check" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сохранить и проверить" } }
+      }
+    },
+    "Checking…" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Проверяем…" } }
+      }
+    },
+    "Enter a valid server address." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Введите корректный адрес сервера." } }
+      }
+    },
+    "Could not connect to the server." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Не удалось подключиться к серверу." } }
+      }
+    },
+    "Connect to Server" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Подключение к серверу" } }
+      }
+    },
+    "Bridges" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Мосты" } }
+      }
+    },
+    "Profile" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Профиль" } }
+      }
+    },
+    "Add-ons" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Аддоны" } }
+      }
+    },
+    "Add Music" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Добавить музыку" } }
+      }
+    },
+    "Get Tracks from Elsewhere" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Получить треки извне" } }
+      }
+    },
+    "Server" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сервер" } }
+      }
+    },
+    "No Add-ons" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет аддонов" } }
+      }
+    },
+    "No content providers are installed on the server." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "На сервере не установлены контент-провайдеры." } }
+      }
+    },
+    "Enabled" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Включено" } }
+      }
+    },
+    "Disabled" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Выключено" } }
+      }
+    },
+    "No Favorite Tracks" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных треков" } }
+      }
+    },
+    "Mark tracks with a heart to see them here." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Отмечайте треки сердцем, чтобы они появлялись здесь." } }
+      }
+    },
+    "No Favorite Albums" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных альбомов" } }
+      }
+    },
+    "Mark albums with a heart to see them here." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Отмечайте альбомы сердцем, чтобы они появлялись здесь." } }
+      }
+    },
+    "No Favorite Playlists" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных плейлистов" } }
+      }
+    },
+    "Mark playlists with a heart to see them here." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Отмечайте плейлисты сердцем, чтобы они появлялись здесь." } }
+      }
+    },
+    "Remove from Favorites" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Убрать из избранного" } }
+      }
+    },
+    "Add to Favorites" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "В избранное" } }
+      }
+    },
+    "Recently Played" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Недавно прослушанные" } }
+      }
+    },
+    "Recommendations" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Рекомендации" } }
+      }
+    },
+    "Feed is Empty" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Лента пуста" } }
+      }
+    },
+    "Recently played tracks and recommendations will appear here." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Здесь появятся недавно прослушанные треки и рекомендации." } }
+      }
+    },
+    "Playlists" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Плейлисты" } }
+      }
+    },
+    "No Playlists" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет плейлистов" } }
+      }
+    },
+    "Create playlists on the server to see them here." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Создайте плейлисты на сервере, чтобы они появились здесь." } }
+      }
+    },
+    "Choose Files" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Выбрать файлы" } }
+      }
+    },
+    "Import" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Импорт" } }
+      }
+    },
+    "Uploading" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Загрузка" } }
+      }
+    },
+    "Imported" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Импортировано" } }
+      }
+    },
+    "Import failed." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Не удалось импортировать файл." } }
+      }
+    },
+    "Could not choose files." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Не удалось выбрать файлы." } }
+      }
+    },
+    "The server could not import the file." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сервер не смог импортировать файл." } }
+      }
+    },
+    "Import timed out." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Превышено время ожидания импорта." } }
+      }
+    },
+    "Display Name" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Отображаемое имя" } }
+      }
+    },
+    "Save" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сохранить" } }
+      }
+    },
+    "Saving…" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сохраняем…" } }
+      }
+    },
+    "Saved" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сохранено" } }
+      }
+    },
+    "Owner" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Владелец" } }
+      }
+    },
+    "Account" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Аккаунт" } }
+      }
+    },
+    "Instance" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Инстанс" } }
+      }
+    },
+    "Could not load profile." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Не удалось загрузить профиль." } }
+      }
+    },
+    "Something went wrong." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Что-то пошло не так." } }
+      }
+    },
+    "Network error." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Ошибка сети." } }
+      }
+    },
+    "Server error." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Ошибка сервера." } }
+      }
+    },
+    "Invalid request." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Некорректный запрос." } }
+      }
+    },
+    "Internal error." : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Внутренняя ошибка." } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

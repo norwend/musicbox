@@ -10,36 +10,21 @@ struct AllTracksView: View {
                 NavigationLink {
                     PlayerView(track: track)
                 } label: {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(track.title).font(.headline)
-                            Text(track.artist)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(timeString(track.duration))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+                    TrackRow(track: track)
                 }
-                Button {
+                FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
                     Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
-                } label: {
-                    Image(systemName: model.isFavorite(kind: "track", id: String(track.id)) ? "heart.fill" : "heart")
-                        .foregroundStyle(.tint)
                 }
-                .buttonStyle(.borderless)
             }
         }
-        .navigationTitle("Треки")
+        .navigationTitle(L10n.tracksSection)
         .overlay {
-            if model.tracks.isEmpty && !model.isLoading {
-                ContentUnavailableView(
-                    "Нет треков",
-                    systemImage: "music.note.list",
-                    description: Text("Загрузите музыку на сервер — она появится здесь."))
-            }
+            StatusOverlay(
+                state: model.tracksState,
+                isEmpty: model.tracks.isEmpty,
+                emptyTitle: L10n.noTracks,
+                emptySystemImage: "music.note.list",
+                emptyDescription: Text(L10n.noAlbumsDescription))
         }
         .task {
             await model.loadTracks()
@@ -49,9 +34,5 @@ struct AllTracksView: View {
             await model.loadTracks()
             await model.loadFavorites()
         }
-    }
-
-    private func timeString(_ seconds: Int) -> String {
-        String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }

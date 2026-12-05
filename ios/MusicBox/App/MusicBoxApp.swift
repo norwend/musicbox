@@ -2,9 +2,7 @@ import SwiftUI
 
 @main
 struct MusicBoxApp: App {
-    @State private var model = AppModel(
-        baseURL: UserDefaults.standard.string(forKey: "serverBaseURL") ?? "http://127.0.0.1:18080",
-        token: UserDefaults.standard.string(forKey: "serverToken") ?? "musicbox-dev")
+    @State private var model = AppModel()
 
     var body: some Scene {
         WindowGroup {
@@ -14,198 +12,239 @@ struct MusicBoxApp: App {
     }
 }
 
+/// Модель приложения: сервер, токен, коллекции и per-resource состояние загрузки.
+/// Бизнес-логика — в mbcore (C-API); здесь — только состояние и биндинги для SwiftUI.
 @Observable
 @MainActor
 final class AppModel {
+    private enum Keys {
+        static let baseURL = "serverBaseURL"
+        static let token = "serverToken"
+        static let setupDone = "serverSetupDone"
+    }
+
     private(set) var client: CoreClient
-    var token: String {
-        didSet { UserDefaults.standard.set(token, forKey: "serverToken") }
-    }
+
     var baseURL: String {
-        didSet { UserDefaults.standard.set(baseURL, forKey: "serverBaseURL") }
+        didSet { UserDefaults.standard.set(baseURL, forKey: Keys.baseURL) }
+    }
+    private(set) var token: String
+
+    var isSetupDone: Bool {
+        didSet { UserDefaults.standard.set(isSetupDone, forKey: Keys.setupDone) }
     }
 
-    var albums: [Album] = []
-    var tracks: [Track] = []
-    var playlists: [Playlist] = []
-    var providers: [Provider] = []
-    var favTracks: [Track] = []
-    var favAlbums: [Album] = []
-    var favPlaylists: [Playlist] = []
-    var recentPlays: [RecentPlay] = []
-    var recommendations: [RecommendationCard] = []
-    var profile: Profile?
-    var isLoading = false
-    var errorMessage: String?
+    // MARK: Данные
+    private(set) var albums: [Album] = []
+    private(set) var artists: [Artist] = []
+    private(set) var tracks: [Track] = []
+    private(set) var playlists: [Playlist] = []
+    private(set) var providers: [Provider] = []
+    private(set) var favTracks: [Track] = []
+    private(set) var favAlbums: [Album] = []
+    private(set) var favPlaylists: [Playlist] = []
+    private(set) var recentPlays: [RecentPlay] = []
+    private(set) var recommendations: [RecommendationCard] = []
+    private(set) var profile: Profile?
+    private(set) var searchResults: [Track] = []
 
-    init(baseURL: String, token: String) {
+    // MARK: Состояния загрузки (per-resource)
+    private(set) var albumsState: LoadState = .idle
+    private(set) var artistsState: LoadState = .idle
+    private(set) var tracksState: LoadState = .idle
+    private(set) var playlistsState: LoadState = .idle
+    private(set) var providersState: LoadState = .idle
+    private(set) var favoritesState: LoadState = .idle
+    private(set) var recentPlaysState: LoadState = .idle
+    private(set) var recommendationsState: LoadState = .idle
+    private(set) var profileState: LoadState = .idle
+    private(set) var searchState: LoadState = .idle
+
+    init() {
+        let url = UserDefaults.standard.string(forKey: Keys.baseURL) ?? "http://127.0.0.1:18080"
+        let storedToken = KeychainStore.read(Keys.token) ?? "musicbox-dev"
+        self.baseURL = url
+        self.token = storedToken
+        self.client = CoreClient(baseURL: url, token: storedToken)
+        self.isSetupDone = UserDefaults.standard.bool(forKey: Keys.setupDone)
+    }
+
+    /// Проверка и переподключение к серверу. Вся проверка — в модели (не во View).
+    @discardableResult
+    func connect(baseURL: String, token: String) async -> Bool {
+        let probe = CoreClient(baseURL: baseURL, token: token)
+        do {
+            _ = try await probe.albums(sort: "title")
+        } catch {
+            return false
+        }
         self.baseURL = baseURL
         self.token = token
+        KeychainStore.save(token, for: Keys.token)
         self.client = CoreClient(baseURL: baseURL, token: token)
+        isSetupDone = true
+        resetAllData()
+        return true
     }
 
-    /// Переподключение к другому серверу (экран «Подключение»).
-    func updateConnection(baseURL: String, token: String) {
-        self.baseURL = baseURL
-        self.token = token
-        self.client = CoreClient(baseURL: baseURL, token: token)
-    }
-
-    /// Обложки/артворк приходят относительным путём (/api/v1/artwork/1) — резолвим от baseURL.
+    /// Резолв относительного пути обложки от baseURL (транспортная забота,
+    /// которой в идеале занимается mbcore; см. docs/audit/ui.md V5).
     func artworkURL(for path: String?) -> URL? {
-        guard let path else { return nil }
-        return URL(string: path, relativeTo: URL(string: baseURL))
+        guard let path, !path.isEmpty else { return nil }
+        return URL(string: path, relativeTo: URL(string: baseURL))?.absoluteURL
     }
+
+    /// Обложка альбома трека (tracks отдают `cover_url: null` — смотрим альбом).
+    func coverURL(forTrack track: Track) -> URL? {
+        artworkURL(for: albums.first(where: { $0.id == track.albumId })?.coverUrl)
+    }
+
+    // MARK: Загрузка коллекций
 
     func loadAlbums() async {
-        let client = self.client
-        isLoading = true
-        defer { isLoading = false }
+        albumsState = .loading
         do {
-            albums = try await Task.detached { try client.albums(sort: "title") }.value
-            errorMessage = nil
+            albums = try await client.albums(sort: "title")
+            albumsState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            albumsState = .failed(L10n.message(for: error))
+        }
+    }
+
+    func loadArtists() async {
+        artistsState = .loading
+        do {
+            artists = try await client.artists()
+            artistsState = .loaded
+        } catch {
+            artistsState = .failed(L10n.message(for: error))
         }
     }
 
     func loadTracks() async {
-        let client = self.client
-        isLoading = true
-        defer { isLoading = false }
+        tracksState = .loading
         do {
-            tracks = try await Task.detached { try client.tracks() }.value
-            errorMessage = nil
+            tracks = try await client.tracks()
+            tracksState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            tracksState = .failed(L10n.message(for: error))
         }
     }
 
     func loadPlaylists() async {
-        let client = self.client
-        isLoading = true
-        defer { isLoading = false }
+        playlistsState = .loading
         do {
-            playlists = try await Task.detached { try client.playlists() }.value
-            errorMessage = nil
+            playlists = try await client.playlists()
+            playlistsState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            playlistsState = .failed(L10n.message(for: error))
         }
     }
 
     func loadProviders() async {
-        let client = self.client
-        isLoading = true
-        defer { isLoading = false }
+        providersState = .loading
         do {
-            providers = try await Task.detached { try client.providers() }.value
-            errorMessage = nil
+            providers = try await client.providers()
+            providersState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            providersState = .failed(L10n.message(for: error))
         }
     }
 
     func loadFavorites() async {
-        let client = self.client
-        isLoading = true
-        defer { isLoading = false }
+        favoritesState = .loading
         do {
-            let favorites = try await Task.detached { try client.favorites() }.value
+            let favorites = try await client.favorites()
             favTracks = favorites.tracks
             favAlbums = favorites.albums
             favPlaylists = favorites.playlists
-            errorMessage = nil
+            favoritesState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            favoritesState = .failed(L10n.message(for: error))
         }
     }
 
     func loadRecentPlays() async {
-        let client = self.client
-        isLoading = true
-        defer { isLoading = false }
+        recentPlaysState = .loading
         do {
-            recentPlays = try await Task.detached { try client.playsRecent(limit: 20) }.value
-            errorMessage = nil
+            recentPlays = try await client.playsRecent(limit: 20)
+            recentPlaysState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            recentPlaysState = .failed(L10n.message(for: error))
         }
     }
 
-    /// Профиль владельца сервера (mbcoreProfile); ошибка — в errorMessage.
     func loadProfile() async {
-        let client = self.client
-        isLoading = true
-        defer { isLoading = false }
+        profileState = .loading
         do {
-            profile = try await Task.detached { try client.profile() }.value
-            errorMessage = nil
+            profile = try await client.profile()
+            profileState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            profileState = .failed(L10n.message(for: error))
         }
     }
 
-    /// Смена отображаемого имени владельца. При успехе локальное имя обновляется,
-    /// при ошибке текст кладётся в errorMessage; возвращается результат.
-    func saveProfile(displayName: String) async -> Bool {
-        let client = self.client
+    func search(_ query: String) async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            searchResults = []
+            searchState = .idle
+            return
+        }
+        searchState = .loading
         do {
-            try await Task.detached { try client.profileSet(displayName: displayName) }.value
-            profile?.displayName = displayName
-            errorMessage = nil
-            return true
+            searchResults = try await client.search(trimmed)
+            searchState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
-            return false
+            searchResults = []
+            searchState = .failed(L10n.message(for: error))
         }
     }
 
-    /// Загрузка файла на сервер; при ошибке текст кладётся в errorMessage, возвращается nil.
-    func upload(filename: String, data: Data) async -> UploadJob? {
-        let client = self.client
-        do {
-            let job = try await Task.detached {
-                try client.upload(filename: filename, data: data)
-            }.value
-            errorMessage = nil
-            return job
-        } catch {
-            errorMessage = error.localizedDescription
-            return nil
-        }
-    }
-
-    /// Статус задачи импорта; при ошибке текст кладётся в errorMessage, возвращается nil.
-    func jobStatus(id: String) async -> JobStatus? {
-        let client = self.client
-        do {
-            let status = try await Task.detached { try client.job(id: id) }.value
-            errorMessage = nil
-            return status
-        } catch {
-            errorMessage = error.localizedDescription
-            return nil
-        }
-    }
-
-    /// Рекомендации для первого трека библиотеки (limit 5).
-    /// Если треки ещё не загружены — сначала loadTracks(); пустая библиотека — без запроса.
+    /// Рекомендации для библиотеки. Выбор seed-трека должен жить в mbcore
+    /// (docs/audit/ui.md V3); до появления серверного эндпоинта «рекомендации для
+    /// библиотеки» seed берётся здесь как наименьшее зло.
     func loadRecommendations() async {
         if tracks.isEmpty {
             await loadTracks()
         }
-        guard !tracks.isEmpty else { return }
-        let trackId = tracks[0].id
-        let client = self.client
+        guard !tracks.isEmpty else {
+            recommendations = []
+            recommendationsState = .loaded
+            return
+        }
+        recommendationsState = .loading
         do {
-            recommendations = try await Task.detached {
-                try client.recommendations(trackId: trackId, limit: 5)
-            }.value
-            errorMessage = nil
+            recommendations = try await client.recommendations(trackId: tracks[0].id, limit: 5)
+            recommendationsState = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            recommendationsState = .failed(L10n.message(for: error))
         }
     }
+
+    func saveProfile(displayName: String) async -> Bool {
+        do {
+            try await client.profileSet(displayName: displayName)
+            profile?.displayName = displayName
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func setProviderEnabled(id: String, enabled: Bool) async -> Bool {
+        do {
+            try await client.setProviderEnabled(id: id, enabled: enabled)
+            if let index = providers.firstIndex(where: { $0.id == id }) {
+                providers[index].enabled = enabled
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: Избранное
 
     func isFavorite(kind: String, id: String) -> Bool {
         switch kind {
@@ -218,19 +257,19 @@ final class AppModel {
         }
     }
 
-    /// Переключение избранного на сервере + локальное обновление списков.
+    /// Оптимистичное переключение избранного. Полноценный cached-favorites + откат —
+    /// ответственность mbcore (docs/audit/ui.md U2); здесь — синхронизация UI-списков.
     func toggleFavorite(kind: String, id: String) async {
-        let client = self.client
         do {
             let on = !isFavorite(kind: kind, id: id)
-            try await Task.detached { try client.favoriteSet(kind: kind, id: id, on: on) }.value
+            try await client.favoriteSet(kind: kind, id: id, on: on)
             switch kind {
             case "album":
                 if on {
                     if let album = albums.first(where: { String($0.id) == id }) {
                         favAlbums.append(album)
                     } else {
-                        await loadFavorites()  // объект не найден локально — синхронизируемся с сервером
+                        await loadFavorites()
                     }
                 } else {
                     favAlbums.removeAll { String($0.id) == id }
@@ -257,20 +296,97 @@ final class AppModel {
                 }
             }
         } catch {
-            errorMessage = error.localizedDescription
+            favoritesState = .failed(L10n.message(for: error))
         }
     }
 
-    /// Включение/выключение провайдера (аддона) на сервере.
-    func setProviderEnabled(id: String, enabled: Bool) async {
-        let client = self.client
+    // MARK: Импорт
+
+    func upload(filename: String, data: Data) async -> UploadJob? {
         do {
-            try await Task.detached { try client.setProviderEnabled(id: id, enabled: enabled) }.value
-            if let index = providers.firstIndex(where: { $0.id == id }) {
-                providers[index].enabled = enabled
-            }
+            return try await client.upload(filename: filename, data: data)
         } catch {
-            errorMessage = error.localizedDescription
+            return nil
         }
+    }
+
+    func jobStatus(id: String) async -> JobStatus? {
+        do {
+            return try await client.job(id: id)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Оркестрация импорта файла: чтение в фоне, upload, поллинг статуса задачи
+    /// с таймаутом и отменой. View остаётся рендером очереди и прогресса
+    /// (docs/audit/ui.md V7/V8).
+    func importFile(from url: URL, into item: ImportItem) async {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            // Чтение файла целиком — в фоне, не на MainActor.
+            let data = try await Task.detached(priority: .userInitiated) {
+                try Data(contentsOf: url)
+            }.value
+            guard !Task.isCancelled else { return }
+
+            guard let job = await upload(filename: url.lastPathComponent, data: data) else {
+                item.markFailed(L10n.importFailed)
+                return
+            }
+            for _ in 0..<30 {
+                try Task.checkCancellation()
+                try await Task.sleep(for: .seconds(1))
+                guard let status = await jobStatus(id: job.id) else {
+                    item.markFailed(L10n.serverImportFailed)
+                    return
+                }
+                item.progress = status.progress
+                switch status.status {
+                case "done":
+                    item.markDone()
+                    return
+                case "failed":
+                    item.markFailed(L10n.serverImportFailed)
+                    return
+                default:
+                    continue
+                }
+            }
+            item.markFailed(L10n.importTimedOut)
+        } catch is CancellationError {
+            return
+        } catch {
+            item.markFailed(L10n.importFailed)
+        }
+    }
+
+    private func resetAllData() {
+        albums = []
+        artists = []
+        tracks = []
+        playlists = []
+        providers = []
+        favTracks = []
+        favAlbums = []
+        favPlaylists = []
+        recentPlays = []
+        recommendations = []
+        profile = nil
+        searchResults = []
+
+        albumsState = .idle
+        artistsState = .idle
+        tracksState = .idle
+        playlistsState = .idle
+        providersState = .idle
+        favoritesState = .idle
+        recentPlaysState = .idle
+        recommendationsState = .idle
+        profileState = .idle
+        searchState = .idle
     }
 }

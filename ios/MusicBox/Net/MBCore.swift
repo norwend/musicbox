@@ -1,6 +1,6 @@
 import Foundation
 
-struct MBCoreError: LocalizedError {
+struct MBCoreError: LocalizedError, Sendable {
     let message: String
     let code: Int32
     var errorDescription: String? { message }
@@ -8,7 +8,10 @@ struct MBCoreError: LocalizedError {
 
 /// Обёртка над C-API mbcore (core/include/mbcore/capi.h).
 /// Бизнес-логика — в C++ ядре; здесь только вызовы и декодирование JSON.
-final class CoreClient: @unchecked Sendable {
+///
+/// `CoreClient` — actor: C-клиент не потокобезопасен (capi.h §«потокобезопасность»),
+/// поэтому все обращения сериализуются на одном акторе (docs/audit/ui.md U1).
+actor CoreClient {
     private let handle: OpaquePointer?
 
     init(baseURL: String, token: String) {

@@ -1,7 +1,7 @@
 import SwiftUI
+import UIKit
 
-/// Экран «Профиль»: отображаемое имя владельца сервера и данные актора/инстанса.
-/// Имя сохраняется через mbcoreProfileSet, остальные поля — только для чтения.
+/// Экран «Профиль»: отображаемое имя владельца сервера и данные аккаунта/инстанса.
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
 
@@ -13,37 +13,43 @@ struct ProfileView: View {
     var body: some View {
         Form {
             Section {
-                TextField("Отображаемое имя", text: $displayName)
-                    .textInputAutocapitalization(.never)
+                TextField(L10n.displayName, text: $displayName)
+                    .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
+                    .onChange(of: displayName) { _, newValue in
+                        if newValue.count > 100 {
+                            displayName = String(newValue.prefix(100))
+                        }
+                    }
                 Button {
                     save()
                 } label: {
                     HStack {
-                        Text(saving ? "Сохраняем…" : "Сохранить")
+                        Text(saving ? L10n.saving : L10n.save)
                         Spacer()
                         if saving { ProgressView() }
                     }
                 }
                 .disabled(saving || trimmedName.isEmpty)
             } header: {
-                Text("Владелец")
+                Text(L10n.owner)
             } footer: {
                 if let saveMessage {
                     Text(saveMessage)
                         .foregroundStyle(saveSucceeded ? .green : .red)
-                } else if model.profile == nil, let errorMessage = model.errorMessage {
-                    Text("Не удалось загрузить профиль: \(errorMessage)")
+                } else if let message = model.profileState.errorMessage {
+                    Text("\(L10n.profileLoadFailed) \(message)")
                 }
             }
-            Section("Сервер") {
-                LabeledContent("actor", value: model.profile?.actor ?? "—")
-                LabeledContent("instance", value: model.profile?.instance ?? "—")
+
+            Section(L10n.serverSection) {
+                LabeledContent(L10n.account, value: model.profile?.actor ?? "—")
+                LabeledContent(L10n.instance, value: model.profile?.instance ?? "—")
             }
         }
-        .navigationTitle("Профиль")
+        .navigationTitle(L10n.profile)
         .overlay {
-            if model.isLoading && model.profile == nil {
+            if model.profileState == .loading && model.profile == nil {
                 ProgressView()
             }
         }
@@ -64,9 +70,8 @@ struct ProfileView: View {
         Task {
             saveSucceeded = await model.saveProfile(displayName: name)
             saving = false
-            saveMessage = saveSucceeded
-                ? "Сохранено"
-                : (model.errorMessage ?? "Не удалось сохранить изменения")
+            saveMessage = saveSucceeded ? L10n.saved : L10n.errorGeneric
+            UIAccessibility.post(notification: .announcement, argument: saveMessage)
         }
     }
 }

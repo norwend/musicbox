@@ -1,17 +1,18 @@
 import Foundation
 
 // Модели — зеркало JSON API (docs/api/openapi.yaml).
+// Значения пересекают границу actor `CoreClient`, поэтому все модели Sendable.
 
 struct Items<T: Decodable>: Decodable {
     let items: [T]
 }
 
-struct Artist: Decodable, Identifiable, Hashable {
+struct Artist: Decodable, Identifiable, Hashable, Sendable {
     let id: Int64
     let name: String
 }
 
-struct Album: Decodable, Identifiable, Hashable {
+struct Album: Decodable, Identifiable, Hashable, Sendable {
     let id: Int64
     let title: String
     let artist: String
@@ -27,7 +28,7 @@ struct Album: Decodable, Identifiable, Hashable {
     }
 }
 
-struct Track: Decodable, Identifiable, Hashable {
+struct Track: Decodable, Identifiable, Hashable, Sendable {
     let id: Int64
     let albumId: Int64
     let title: String
@@ -44,7 +45,7 @@ struct Track: Decodable, Identifiable, Hashable {
     }
 }
 
-struct AlbumDetail: Decodable {
+struct AlbumDetail: Decodable, Sendable {
     let id: Int64
     let title: String
     let artist: String
@@ -60,7 +61,7 @@ struct AlbumDetail: Decodable {
     }
 }
 
-struct Playlist: Decodable, Identifiable, Hashable {
+struct Playlist: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let description: String?
@@ -73,7 +74,7 @@ struct Playlist: Decodable, Identifiable, Hashable {
     }
 }
 
-struct Provider: Decodable, Identifiable {
+struct Provider: Decodable, Identifiable, Sendable {
     let id: String
     let name: String
     let version: String?
@@ -83,14 +84,14 @@ struct Provider: Decodable, Identifiable {
 }
 
 /// Избранное: три списка из одного ответа mbcoreFavorites.
-struct Favorites: Decodable {
+struct Favorites: Decodable, Sendable {
     let tracks: [Track]
     let albums: [Album]
     let playlists: [Playlist]
 }
 
 /// Недавно прослушанный трек (mbcorePlaysRecent).
-struct RecentPlay: Decodable, Identifiable {
+struct RecentPlay: Decodable, Identifiable, Sendable {
     let track: Track
     let playedAt: String
 
@@ -103,20 +104,20 @@ struct RecentPlay: Decodable, Identifiable {
 }
 
 /// Задача загрузки файла (mbcoreUpload): ответ 202 {"id","status"}.
-struct UploadJob: Decodable {
+struct UploadJob: Decodable, Sendable {
     let id: String
     let status: String
 }
 
 /// Статус серверной задачи (mbcoreJobGet); остальные поля JSON игнорируются декодером.
-struct JobStatus: Decodable {
+struct JobStatus: Decodable, Sendable {
     let id: String
     let status: String
     let progress: Int
 }
 
 /// Карточка рекомендации аддона (mbcoreRecommendations).
-struct RecommendationCard: Decodable, Identifiable, Hashable {
+struct RecommendationCard: Decodable, Identifiable, Hashable, Sendable {
     let source: String
     let track: String
     let artist: String
@@ -126,7 +127,7 @@ struct RecommendationCard: Decodable, Identifiable, Hashable {
 }
 
 /// Профиль владельца сервера (mbcoreProfile). Имя изменяется через mbcoreProfileSet.
-struct Profile: Decodable {
+struct Profile: Decodable, Sendable {
     var displayName: String
     let actor: String
     let instance: String

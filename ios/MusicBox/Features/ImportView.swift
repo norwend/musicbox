@@ -1,15 +1,40 @@
-import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Экран «Импорт»: выбор аудиофайлов и загрузка на сервер
-/// с поллингом статуса задачи (mbcoreUpload → mbcoreJobGet).
+/// Один файл в очереди импорта; статус и прогресс обновляются моделью.
+@Observable
+final class ImportItem: Identifiable {
+    let id = UUID()
+    let name: String
+    var status: String = "uploading"
+    var progress: Int = 0
+    var message: String?
+
+    init(name: String) {
+        self.name = name
+    }
+
+    func markDone() {
+        status = "done"
+        progress = 100
+        message = nil
+    }
+
+    func markFailed(_ message: String) {
+        status = "failed"
+        self.message = message
+    }
+}
+
+/// Экран «Импорт»: выбор аудиофайлов и загрузка на сервер.
+/// Оркестрация (чтение/поллинг) — в AppModel; здесь только очередь и прогресс.
 struct ImportView: View {
     @Environment(AppModel.self) private var model
 
     @State private var showingFilePicker = false
-    @State private var uploads: [UploadItem] = []
+    @State private var uploads: [ImportItem] = []
     @State private var alertMessage: String?
+    @State private var tasks: [UUID: Task<Void, Never>] = [:]
 
     var body: some View {
         List {
@@ -17,12 +42,12 @@ struct ImportView: View {
                 Button {
                     showingFilePicker = true
                 } label: {
-                    Label("Выбрать файлы", systemImage: "square.and.arrow.down")
+                    Label(L10n.chooseFiles, systemImage: "square.and.arrow.down")
                 }
             }
 
             if !uploads.isEmpty {
-                Section("Загрузка") {
+                Section(L10n.uploadingSection) {
                     ForEach(uploads) { item in
                         HStack(spacing: 12) {
                             Text(item.name)
@@ -33,7 +58,7 @@ struct ImportView: View {
                 }
             }
         }
-        .navigationTitle("Импорт")
+        .navigationTitle(L10n.importTitle)
         .fileImporter(
             isPresented: $showingFilePicker,
             allowedContentTypes: [.audio],
@@ -42,92 +67,50 @@ struct ImportView: View {
             switch result {
             case .success(let urls):
                 for url in urls {
-                    let item = UploadItem(name: url.lastPathComponent)
+                    let item = ImportItem(name: url.lastPathComponent)
                     uploads.append(item)
-                    Task { await upload(url: url, item: item) }
+                    tasks[item.id] = Task { await model.importFile(from: url, into: item) }
                 }
-            case .failure(let error):
-                alertMessage = "Не удалось выбрать файлы: \(error.localizedDescription)"
+            case .failure:
+                alertMessage = L10n.chooseFailed
             }
         }
         .alert(
-            "Импорт",
+            L10n.importTitle,
             isPresented: Binding(
                 get: { alertMessage != nil },
                 set: { if !$0 { alertMessage = nil } })
         ) {
-            Button("OK", role: .cancel) {}
+            Button(L10n.ok, role: .cancel) {}
         } message: {
             Text(alertMessage ?? "")
+        }
+        .onDisappear {
+            for task in tasks.values { task.cancel() }
         }
     }
 
     @ViewBuilder
-    private func statusView(for item: UploadItem) -> some View {
+    private func statusView(for item: ImportItem) -> some View {
         switch item.status {
         case "done":
-            Text("Импортировано")
+            Label(L10n.imported, systemImage: "checkmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.green)
+                .accessibilityValue(L10n.imported)
         case "failed":
-            Text(item.message ?? "Ошибка")
+            Label(item.message ?? L10n.importFailed, systemImage: "exclamationmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.red)
+                .accessibilityValue(item.message ?? L10n.importFailed)
         default:
-            ProgressView()
-        }
-    }
-
-    /// Загрузка одного файла: чтение, mbcoreUpload, поллинг статуса (~30 секунд).
-    private func upload(url: URL, item: UploadItem) async {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed { url.stopAccessingSecurityScopedResource() }
-        }
-        do {
-            let data = try Data(contentsOf: url)
-            guard let job = await model.upload(filename: url.lastPathComponent, data: data) else {
-                item.markFailed(model.errorMessage ?? "Ошибка загрузки")
-                return
+            VStack(alignment: .trailing, spacing: 2) {
+                ProgressView()
+                Text("\(item.progress)%")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityValue("\(item.progress)%")
             }
-            for _ in 0..<30 {
-                try await Task.sleep(for: .seconds(1))
-                guard let status = await model.jobStatus(id: job.id) else {
-                    item.markFailed(model.errorMessage ?? "Ошибка проверки статуса")
-                    return
-                }
-                switch status.status {
-                case "done":
-                    item.status = "done"
-                    return
-                case "failed":
-                    item.markFailed("Сервер не смог импортировать файл")
-                    return
-                default:
-                    continue
-                }
-            }
-            item.markFailed("Превышено время ожидания импорта")
-        } catch {
-            item.markFailed(error.localizedDescription)
         }
-    }
-}
-
-/// Один файл в очереди импорта; статус обновляется по ходу загрузки.
-@Observable
-private final class UploadItem: Identifiable {
-    let id = UUID()
-    let name: String
-    var status: String = "uploading"
-    var message: String?
-
-    init(name: String) {
-        self.name = name
-    }
-
-    func markFailed(_ message: String) {
-        status = "failed"
-        self.message = message
     }
 }
