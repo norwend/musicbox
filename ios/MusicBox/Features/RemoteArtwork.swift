@@ -38,8 +38,12 @@ struct ArtworkView: View {
         do {
             let file = try await model.artworkFile(forArtworkID: artworkID)
             image = UIImage(contentsOfFile: file.path)
+            if image == nil {
+                print("[artwork] failed to decode \(file.path) (artworkID=\(artworkID))")
+            }
         } catch {
             image = nil
+            print("[artwork] fetch failed for artworkID=\(artworkID): \(error)")
         }
     }
 }

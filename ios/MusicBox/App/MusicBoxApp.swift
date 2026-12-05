@@ -78,6 +78,10 @@ final class AppModel {
         self.token = storedToken
         self.client = CoreClient(baseURL: url, token: storedToken)
         self.isSetupDone = UserDefaults.standard.bool(forKey: Keys.setupDone)
+        // Cover-aware artworkID для next/previous (BUG-5 C3): nil для альбома без обложки.
+        player.artworkIDProvider = { [weak self] track in
+            self?.artworkID(forTrack: track)
+        }
     }
 
     /// Проверка и переподключение к серверу. Вся проверка — в модели (не во View).

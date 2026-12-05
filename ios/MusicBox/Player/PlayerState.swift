@@ -43,6 +43,10 @@ final class PlayerState {
     private var artworkCacheDir: String?
     private var artworkForNowPlaying: SendableImage?
 
+    /// Cover-aware провайдер artworkID для next/previous (BUG-5 C3): AppModel отдаёт
+    /// идентификатор обложки трека (nil — обложки нет, запрос/404 не нужен).
+    var artworkIDProvider: ((Track) -> String?)?
+
     init() {
         configureRemoteCommands()
         observeNotifications()
@@ -190,7 +194,7 @@ final class PlayerState {
         guard let next = try? await client.queueNext() else { return }
         guard let url = try? await client.streamUrl(trackId: next.id) else { return }
         if !upNext.isEmpty { upNext.removeFirst() }
-        beginPlayback(track: next, streamUrl: url, artworkID: String(next.albumId))
+        beginPlayback(track: next, streamUrl: url, artworkID: artworkIDProvider?(next))
     }
 
     private func advancePrevious() async {
@@ -198,7 +202,7 @@ final class PlayerState {
         guard let previous = try? await client.queuePrevious() else { return }
         guard let url = try? await client.streamUrl(trackId: previous.id) else { return }
         if let current = currentTrack { upNext.insert(current, at: 0) }
-        beginPlayback(track: previous, streamUrl: url, artworkID: String(previous.albumId))
+        beginPlayback(track: previous, streamUrl: url, artworkID: artworkIDProvider?(previous))
     }
 
     private func stopCurrentPlayback() {
@@ -306,8 +310,17 @@ final class PlayerState {
     private func loadArtwork() {
         guard let artworkID, let client, let artworkCacheDir else { return }
         Task { @MainActor in
-            guard let file = try? await client.artworkFetch(artworkID: artworkID, cacheDir: artworkCacheDir),
-                  let image = UIImage(contentsOfFile: file.path) else { return }
+            let file: ArtworkFile
+            do {
+                file = try await client.artworkFetch(artworkID: artworkID, cacheDir: artworkCacheDir)
+            } catch {
+                print("[artwork] fetch failed for artworkID=\(artworkID): \(error)")
+                return
+            }
+            guard let image = UIImage(contentsOfFile: file.path) else {
+                print("[artwork] failed to decode \(file.path) (artworkID=\(artworkID))")
+                return
+            }
             self.artwork = image
             self.artworkForNowPlaying = SendableImage(image)
             self.updateNowPlayingInfo()
