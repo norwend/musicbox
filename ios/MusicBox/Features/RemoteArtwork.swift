@@ -35,15 +35,20 @@ struct ArtworkView: View {
             image = nil
             return
         }
-        do {
-            let file = try await model.artworkFile(forArtworkID: artworkID)
-            image = UIImage(contentsOfFile: file.path)
-            if image == nil {
+        // BUG-9: обложка не должна «теряться» из-за транзиентного сбоя сети —
+        // до 3 попыток с паузой 2 с; успех прекращает попытки (заглушка — после).
+        for attempt in 1...3 {
+            do {
+                let file = try await model.artworkFile(forArtworkID: artworkID)
+                image = UIImage(contentsOfFile: file.path)
+                if image != nil { return }
                 print("[artwork] failed to decode \(file.path) (artworkID=\(artworkID))")
+            } catch {
+                image = nil
+                print("[artwork] fetch failed for artworkID=\(artworkID) (attempt \(attempt)/3): \(error)")
             }
-        } catch {
-            image = nil
-            print("[artwork] fetch failed for artworkID=\(artworkID): \(error)")
+            try? await Task.sleep(for: .seconds(2))
+            if Task.isCancelled { return }
         }
     }
 }

@@ -148,6 +148,32 @@ final class AppModel {
         return true
     }
 
+    /// Пересоздание CoreClient на сохранённых baseURL/token (дешёвый новый actor).
+    /// Вызывается при транспортных сбоях вместо ручного «Подключение к серверу».
+    func reconnect() {
+        self.client = CoreClient(baseURL: baseURL, token: token)
+    }
+
+    /// BUG-9: транспортный сбой mbcore (MBCORE_ERR_TRANSPORT) — очередь actor'а
+    /// могла «умереть», помогает только новый CoreClient.
+    private func isTransportError(_ error: Error) -> Bool {
+        (error as? MBCoreError)?.code == MBCORE_ERR_TRANSPORT
+    }
+
+    /// BUG-9: GET-запрос с одним reconnect() и одним повтором при транспортной
+    /// ошибке (итого максимум 2 попытки); повторная ошибка — наружу в `.failed`.
+    private func retryOnTransport<T>(
+        _ request: @MainActor () async throws -> T
+    ) async throws -> T {
+        do {
+            return try await request()
+        } catch {
+            guard isTransportError(error) else { throw error }
+            reconnect()
+            return try await request()
+        }
+    }
+
     /// Каталог дискового кэша обложек mbcore.
     var artworkCacheDir: String {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -176,7 +202,7 @@ final class AppModel {
     func loadAlbums() async {
         albumsState = .loading
         do {
-            albums = try await client.albums(sort: "title")
+            albums = try await retryOnTransport { try await client.albums(sort: "title") }
             albumsState = .loaded
         } catch {
             albumsState = .failed(L10n.message(for: error))
@@ -186,7 +212,7 @@ final class AppModel {
     func loadArtists() async {
         artistsState = .loading
         do {
-            artists = try await client.artists()
+            artists = try await retryOnTransport { try await client.artists() }
             artistsState = .loaded
         } catch {
             artistsState = .failed(L10n.message(for: error))
@@ -196,7 +222,7 @@ final class AppModel {
     func loadTracks() async {
         tracksState = .loading
         do {
-            tracks = try await client.tracks()
+            tracks = try await retryOnTransport { try await client.tracks() }
             tracksState = .loaded
         } catch {
             tracksState = .failed(L10n.message(for: error))
@@ -206,7 +232,7 @@ final class AppModel {
     func loadPlaylists() async {
         playlistsState = .loading
         do {
-            playlists = try await client.playlists()
+            playlists = try await retryOnTransport { try await client.playlists() }
             playlistsState = .loaded
         } catch {
             playlistsState = .failed(L10n.message(for: error))
@@ -216,7 +242,7 @@ final class AppModel {
     func loadProviders() async {
         providersState = .loading
         do {
-            providers = try await client.providers()
+            providers = try await retryOnTransport { try await client.providers() }
             providersState = .loaded
         } catch {
             providersState = .failed(L10n.message(for: error))
@@ -226,7 +252,7 @@ final class AppModel {
     func loadFavorites() async {
         favoritesState = .loading
         do {
-            try await refreshFavoritesMirror()
+            try await retryOnTransport { try await refreshFavoritesMirror() }
         } catch {
             favoritesState = .failed(L10n.message(for: error))
         }
@@ -246,7 +272,7 @@ final class AppModel {
     func loadRecentPlays() async {
         recentPlaysState = .loading
         do {
-            recentPlays = try await client.playsRecent(limit: 20)
+            recentPlays = try await retryOnTransport { try await client.playsRecent(limit: 20) }
             recentPlaysState = .loaded
         } catch {
             recentPlaysState = .failed(L10n.message(for: error))
@@ -256,7 +282,7 @@ final class AppModel {
     func loadProfile() async {
         profileState = .loading
         do {
-            profile = try await client.profile()
+            profile = try await retryOnTransport { try await client.profile() }
             profileState = .loaded
         } catch {
             profileState = .failed(L10n.message(for: error))
@@ -266,7 +292,7 @@ final class AppModel {
     func loadPacks() async {
         packsState = .loading
         do {
-            packs = try await client.packs()
+            packs = try await retryOnTransport { try await client.packs() }
             packsState = .loaded
         } catch {
             packsState = .failed(L10n.message(for: error))
@@ -276,7 +302,7 @@ final class AppModel {
     func loadQuotas() async {
         quotasState = .loading
         do {
-            quotas = try await client.quotas()
+            quotas = try await retryOnTransport { try await client.quotas() }
             quotasState = .loaded
         } catch {
             quotasState = .failed(L10n.message(for: error))
@@ -304,7 +330,9 @@ final class AppModel {
     func loadRecommendations() async {
         recommendationsState = .loading
         do {
-            recommendations = try await client.recommendationsForLibrary(limit: 5)
+            recommendations = try await retryOnTransport {
+                try await client.recommendationsForLibrary(limit: 5)
+            }
             recommendationsState = .loaded
         } catch {
             recommendationsState = .failed(L10n.message(for: error))
@@ -407,6 +435,7 @@ final class AppModel {
             await loadPlaylists()
             return playlist
         } catch {
+            if isTransportError(error) { reconnect() }
             playlistError = L10n.message(for: error)
             return nil
         }
@@ -425,6 +454,7 @@ final class AppModel {
             await loadPlaylists()
             return true
         } catch {
+            if isTransportError(error) { reconnect() }
             playlistError = L10n.message(for: error)
             return false
         }
@@ -434,7 +464,7 @@ final class AppModel {
     func loadPlaylist(id: String) async -> PlaylistDetail? {
         playlistDetailState = .loading
         do {
-            let detail = try await client.playlistDetail(id: id)
+            let detail = try await retryOnTransport { try await client.playlistDetail(id: id) }
             playlistDetail = detail
             playlistDetailState = .loaded
             return detail
@@ -460,6 +490,7 @@ final class AppModel {
             }
             return true
         } catch {
+            if isTransportError(error) { reconnect() }
             playlistError = L10n.message(for: error)
             return false
         }
@@ -471,6 +502,7 @@ final class AppModel {
             profile?.displayName = displayName
             return true
         } catch {
+            if isTransportError(error) { reconnect() }
             return false
         }
     }
@@ -483,6 +515,7 @@ final class AppModel {
             }
             return true
         } catch {
+            if isTransportError(error) { reconnect() }
             return false
         }
     }
@@ -510,6 +543,8 @@ final class AppModel {
             try await client.favoriteToggle(kind: kind, id: id, on: on)
             try await refreshFavoritesMirror()
         } catch {
+            // BUG-9: POST не ретраится — только reconnect() без повтора (BUG-9-C).
+            if isTransportError(error) { reconnect() }
             favoriteError = L10n.message(for: error)
         }
     }
@@ -525,6 +560,7 @@ final class AppModel {
         do {
             return try await client.upload(filename: filename, data: data)
         } catch {
+            if isTransportError(error) { reconnect() }
             return nil
         }
     }
