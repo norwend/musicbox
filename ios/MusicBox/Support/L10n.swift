@@ -117,6 +117,7 @@ enum L10n {
     static var feedEmptyDescription: String {
         String(localized: "Recently played tracks and recommendations will appear here.")
     }
+    static var trackNotFound: String { String(localized: "trackNotFound") }
 
     // MARK: Плейлисты
     static var playlists: String { String(localized: "Playlists") }
