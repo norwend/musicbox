@@ -5,6 +5,13 @@
 Сквозное требование: соответствие HIG/Liquid Glass (iOS 26/27) у всех экранов с фазы 1.
 Оценки — грубые, «человеко-недели одного разработчика», без учёта iOS-полировки сверх плана.
 
+> **Feature-freeze (ревизия 2026-12-05).** Заморожены только «экстра» за пределами основной
+> функциональности: фаза 5 (шейдеры/CustomEngine/FFT/EQ), фаза 6 (хабы/DSL/Android),
+> фаза 7 (Funkwhale-интероп) и опциональные дорогие дополнения (HLS-лесенка и пр.).
+> Прослушивание музыки (экран плеера, мини-плеер, Now Playing, очередь, управление
+> воспроизведением) и стриминг (серверный `stream`/Range/транскод) — **основная
+> функциональность**: их чиним и полируем, feature-freeze на них не распространяется.
+
 | Фаза | Содержание | Критерий приёмки | Оценка |
 |---|---|---|---|
 | **0. Проектирование** | этот репозиторий: доки, ADR, OpenAPI; далее — spike модулей, Nix/CI | spike собирается (или fallback в ADR-0001) | сделано (код — след. шаг) |
@@ -12,11 +19,11 @@
 | **2. Аддоны + метаданные + загрузка** (пр.②) | C-ABI SDK, реестр, контент-контракты, паки, discovery-протокол; аддоны: MusicBrainz/AcoustID/CAA/LRCLIB, Bandcamp, Telegram-импорт (TDLib), upload/watch; ручное сопоставление метаданных; плейлисты; офлайн-политика | новый аддон на сервере появляется в телефоне без обновления приложения; неизвестные файлы обогащаются обложками/тегами/текстами | 6–10 |
 | **3. Федерация** (пр.③) | [federation.md](federation.md) §6–8: акторы, WebFinger, HTTP-подписи, Follow/Accept/Undo, Listen, Like, Create/Update/Delete, NodeInfo, allowlist; аудитории «now playing»; RBAC+квоты+GC; шаринг плейлистов; подписанный доступ к аудио; fed-клиент в `mbcore`; экран «Друзья» | два сервера друзей обмениваются «сейчас играет» и плейлистами; аудио наружу не утекает; GC соблюдает «своё — никогда» | 8–12 |
 | **4. last.fm + bridge** (пр.④) | референс-аддон scrobble+recommend (экран «Для тебя», цепочка recommend→Bandcamp); аддоны `bridge.telegram`, `bridge.xmpp` (XEP-0118) | скробблинг идёт; друзья видят «сейчас слушает» в XMPP-клиентах; ядро не тронуто (всё аддонами) | 3–5 |
-| **5. Шейдеры** (пр.⑤) | CustomEngine (AVAudioEngine: FFT-тап, кроссфейд, EQ); шейдер-паки плеера («линзинг», FFT-частицы, палитра k-means) на OpenGL ES 3.0/GLSL — общие с Android; прототип фонов экранов Альбома/Артиста | 60 fps; reduceMotion/Low Power fallback | 4–6 |
-| **6. Хабы + DSL + Android** (пр.⑥) | хабы ([federation.md](federation.md) §9); отдельный проект DSL: кодоген SwiftUI (dogfood) → Compose; Android-клиент (Material 3 Expressive) на том же `mbcore` | один DSL описывает UI; `mbcore` один на обе платформы | 8+ |
-| **7. Самая последняя: Funkwhale-интероп + выделение библиотеки** | выделение `mb.fed` в отдельную библиотеку (границы заложены с фазы 3); урезанная поддержка инстансов Funkwhale: подписка на публичные библиотеки/каналы, импорт и стриминг их `Audio` по их правилам (Follow→Accept→подписанный fetch); **выключатель в настройках** | подключил Funkwhale-под — его публичные библиотеки играют у меня; выключатель реально выключает | 4–6 |
+| **5. Шейдеры** (пр.⑤) | 🚫 FEATURE-FREEZE — CustomEngine (AVAudioEngine: FFT-тап, кроссфейд, EQ); шейдер-паки плеера («линзинг», FFT-частицы, палитра k-means) на OpenGL ES 3.0/GLSL — общие с Android; прототип фонов экранов Альбома/Артиста | 60 fps; reduceMotion/Low Power fallback | 4–6 |
+| **6. Хабы + DSL + Android** (пр.⑥) | 🚫 FEATURE-FREEZE — хабы ([federation.md](federation.md) §9); отдельный проект DSL: кодоген SwiftUI (dogfood) → Compose; Android-клиент (Material 3 Expressive) на том же `mbcore` | один DSL описывает UI; `mbcore` один на обе платформы | 8+ |
+| **7. Самая последняя: Funkwhale-интероп + выделение библиотеки** | 🚫 FEATURE-FREEZE — выделение `mb.fed` в отдельную библиотеку (границы заложены с фазы 3); урезанная поддержка инстансов Funkwhale: подписка на публичные библиотеки/каналы, импорт и стриминг их `Audio` по их правилам (Follow→Accept→подписанный fetch); **выключатель в настройках** | подключил Funkwhale-под — его публичные библиотеки играют у меня; выключатель реально выключает | 4–6 |
 
-Опционально/на потом (не в фазах): Мастодон-интероп (односторонние Listen-посты, фаза 5+),
+Опционально/на потом (не в фазах; 🚫 FEATURE-FREEZE): Мастодон-интероп (односторонние Listen-посты, фаза 5+),
 HLS-лесенка, многопользовательность, ListenBrainz, `bridge.matrix`, интеграционные тесты против
 локального Funkwhale.
 
@@ -55,15 +62,16 @@ favorites, plays/recent. Сборка Swift — в macOS-CI (unsigned .ipa в а
 - **Фаза 1** ✅ — сервер: модули `mb.core/db/library/http`, скан TagLib, SQLite, REST,
   Range-стриминг (бит-в-бит, sha256 в E2E), ETag/If-Range, upload; `mbcore` (API/очередь/транспорт)
   + C-API; SwiftUI-каркас (библиотека/альбом/плеер, буферизация 15 с, обложки AsyncImage).
-  Не сделано из фазы 1: встроенный CUESHEET, WS-события,
-  Now Playing (локскрин/фон) в iOS, офлайн-менеджер в mbcore, UI-переключатель
-  сортировки, прогон iOS в CI.
+  Не сделано из фазы 1: UI-переключатель сортировки.
+  (встроенный CUESHEET, WS-шина `/ws`, Now Playing в iOS, офлайн-менеджер в mbcore и iOS-CI —
+  реализованы позднее, см. инкременты ниже.)
 - **Фаза 2** ✅ по инфраструктуре и аддонам — SDK (ABI v3), реестр (dlopen/enable/persist),
   задачи (SQLite write-through), staging-импорт, паки, discovery (`/providers`);
   аддоны: `musicbrainz`, `coverart` (CAA), `lrclib`, `lastfm` (scrobble+recommend),
   `urlimport` (прямые ссылки → staging), `bridge.telegram`. Ядро — generic-конвейеры.
-  Отложено: Bandcamp-скрейпер, Telegram MTProto-импорт, bridge.xmpp, AcoustID/fingerprint,
-  авто-применение тегов (merge/needs_enrich), офлайн-политика.
+  Отложено: Telegram MTProto-импорт (TDLib), AcoustID/fingerprint,
+  авто-применение тегов (merge/needs_enrich), офлайн-политика,
+  полный Bandcamp email-gate флоу (скрейпер страниц реализован — `org.musicbox.bandcamp`).
   **Критерий приёмки фазы 2 («новый аддон в телефоне без обновления») закрыт серверной
   частью:** WS-шина `/ws` (`job`/`providers`/`provider.event`/`listen`); остаётся
   клиентский discovery-UI (подписка iOS на live-события).
@@ -88,12 +96,13 @@ favorites, plays/recent. Сборка Swift — в macOS-CI (unsigned .ipa в а
   в JSON треков = `[original, alac, aac256, aac128]`, неизвестный fmt → 400. E2E: aac128
   начинается с ADTS-sync 0xFF, alac — с `ftyp`, bad fmt → 400.
 - **iOS-CI починен (инкремент):** nlohmann через `brew --prefix nlohmann-json`,
-  mbcore двумя слайсами (device + `iphonesimulator`), цель iOS 18.0 (Xcode 16.4 на раннере;
-  Liquid Glass 26+ — через `if #available`), авто-выбор симулятора, device-сборка unsigned
+  mbcore двумя слайсами (device + `iphonesimulator`), цель iOS 26.0 (Liquid Glass нативно),
+  авто-выбор симулятора, device-сборка unsigned
   и упаковка `.ipa` в артефакты.
 - **bridge.xmpp (инкремент, фаза 4):** аддон `org.musicbox.bridge.xmpp` — собирает
-  XEP-0118 user-tune stanza и пишет в лог (событие `notify` при Listen); полный
-  TCP+TLS+SASL-транспорт — TODO (нужен живой Jabber-сервер). E2E: включение → publish Listen →
+  XEP-0118 user-tune stanza, пишет в лог (событие `notify` при Listen) и реализует
+  реальный транспорт TCP `host:5222` + SASL PLAIN + resource bind + `<presence><tune>`;
+  STARTTLS/pubsub — TODO (нужен живой Jabber-сервер). E2E: включение → publish Listen →
   в логе `xmpp tune: <title>Alpha</title>`.
 - **Cue-разделение FLAC (инкремент, фаза 1):** модуль `mb.cue` — парсер внешних
   `.cue` (одно-/мультифайловый: FILE-секции, TRACK/TITLE/PERFORMER, INDEX 01; INDEX 00 —
@@ -101,15 +110,36 @@ favorites, plays/recent. Сборка Swift — в macOS-CI (unsigned .ipa в а
   режет их ffmpeg (`-ss`/`-t` по таймкодам, `-map_metadata -1`, flac, теги из cue) в
   `data/split` с детерминированными именами (повторный скан — без перекодирования);
   при сбое ffmpeg — fallback: файл целиком + warning. Юнит-тест парсера (`mb-cue-tests`)
-  и E2E: Cue Album = 3 трека, стрим 206. Не сделано: встроенный CUESHEET (VORBIS_COMMENT).
-- **Фаза 4** ✅ частично — last.fm-аддон (scrobble с md5-подписью, рекомендации) и
-  `bridge.telegram`; не сделано: экран «Для тебя» и цепочка recommend→импорт, bridge.xmpp.
-- **Фазы 5–7** — не начаты: шейдеры/CustomEngine, хабы+DSL+Android, Funkwhale-интероп.
+  и E2E: Cue Album = 3 трека, стрим 206. Встроенный CUESHEET (FLAC metadata block 5) сделан — см. выше.
+- **Фаза 4** ✅ частично — last.fm-аддон (scrobble с md5-подписью, рекомендации),
+  `bridge.telegram` и `bridge.xmpp` (лог + реальный TCP-транспорт); не сделано: экран
+  «Для тебя» и цепочка recommend→импорт.
+- **Фазы 5–7** — 🚫 FEATURE-FREEZE (вне основной функциональности): не начаты — шейдеры/CustomEngine, хабы+DSL+Android, Funkwhale-интероп.
 
-**Остаток по приоритетам:** cue/транскодинг и WS (фаза 1), Bandcamp/Telegram-скрейперы
-(фаза 2), fed-клиент+UI друзей (фаза 3), экраны last.fm (фаза 4), затем фазы 5–7.
+**Остаток по приоритетам:** Telegram MTProto-импорт и AcoustID/fingerprint (фаза 2),
+fed-клиент + UI «Друзья» (фаза 3), экран «Для тебя» + цепочка recommend→импорт (фаза 4);
+фазы 5–7 — 🚫 FEATURE-FREEZE.
 
 ### Журнал инкрементов
+
+- **Ревизия и feature-freeze (2026-12-05):** сверены docs ↔ код (см. `docs/audit/*`, сводка —
+  `docs/audit/report.md`). Заморожены как «экстра» вне основной функциональности: фазы 5–7
+  (шейдеры/CustomEngine/FFT/EQ, хабы/DSL/Android, Funkwhale-интероп) и опциональные
+  HLS-лесенка/Мастодон/ListenBrainz/`bridge.matrix`/многопользовательность. Прослушивание
+  (плеер/мини-плеер/Now Playing/очередь/управление) и стриминг (stream/Range/транскод) —
+  основные, не замораживаются. Исправлены устаревшие/противоречивые статусы: встроенный
+  CUESHEET, WS-шина `/ws`, `bridge.xmpp`, Bandcamp-скрейпер, Now Playing, офлайн-менеджер,
+  iOS-CI, `mb_plugin_abi` 2→3, цель iOS 18→26.
+
+- **Ревизия: фиксы основной функциональности (2026-12-05):** по итогам аудита
+  (`docs/audit/report.md`) реализованы и прошли ревью §core C1–C28 и §ui U1–U23:
+  безопасность (fork/execv вместо shell, SSRF-guard, try/catch detached-потоков, таймауты),
+  модульность (MetadataCandidate-контракт, mb.federation без зависимостей ядра, ABI
+  httpRequest, formSchema/статус-модель аддонов), API/mbcore (playlists raw-array,
+  C-API избранное/рекомендации/обложки/scrobble/очередь/лирика/паки/квоты), iOS
+  (CoreClient→actor, «Swift — только UI», плеер с очередью/синхронными LRC/автопереходом,
+  Now Playing, Liquid Glass/HIG, Поиск/Артист, доступность/локализация). Сборка/ctest/e2e
+  зелёные, `git diff --check` чист.
 
 - **MVP: загрузка файлов извне через mbcore (инкремент, под iOS-экран импорта):**
   в `mbcore` `ApiClient::upload(filename, data)` — `POST /api/v1/upload`
@@ -266,7 +296,7 @@ favorites, plays/recent. Сборка Swift — в macOS-CI (unsigned .ipa в а
 - **ABI доведён до целевого + PATCH метаданных (инкремент 9):** ABI расширен до
   [addons.md §4](addons.md): `httpGet` в контексте (сеть ядра для аддонов),
   `metadataSearch(..., err)`, `metadataFetch`, `importSubmit(..., staging_dir, ...)`,
-  `scrobble`/`recommend` (поля для фазы 4); `mb_plugin_abi = 2` (ревизия на месте — внешних
+  `scrobble`/`recommend` (поля для фазы 4); `mb_plugin_abi = 3` (ревизия на месте — внешних
   потребителей SDK ещё нет). Реализован `PATCH /tracks/{id}/metadata` (название трека,
   год/жанр альбома). E2E: fixtures-аддон качает JSON через `httpGet`; PATCH меняет трек,
   поиск находит новое название, год альбома обновлён.
