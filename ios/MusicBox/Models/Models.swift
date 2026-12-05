@@ -78,7 +78,7 @@ struct Provider: Decodable, Identifiable {
     let name: String
     let version: String?
     let status: String
-    let enabled: Bool
+    var enabled: Bool
     let capabilities: [String]
 }
 
