@@ -16,10 +16,12 @@ struct RootView: View {
             ServerView()
                 .tabItem { Label("Сервер", systemImage: "server.rack") }
         }
-        .environment(player)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MiniPlayerView()
         }
+        // environment — после safeAreaInset: контент инсета не наследует
+        // окружение, применённое до него (краш EnvironmentValues при старте).
+        .environment(player)
         .sheet(isPresented: $showSetup) {
             NavigationStack { ConnectionView() }
         }
