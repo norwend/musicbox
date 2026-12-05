@@ -28,7 +28,7 @@ struct ServerView: View {
                     NavigationLink { ProvidersView() } label: {
                         Label("Аддоны", systemImage: "puzzlepiece.extension")
                     }
-                    NavigationLink { PlaceholderScreen(title: "Импорт") } label: {
+                    NavigationLink { ImportView() } label: {
                         Label("Получить треки извне", systemImage: "square.and.arrow.down")
                     }
                 }

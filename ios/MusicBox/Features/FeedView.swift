@@ -30,6 +30,21 @@ struct FeedView: View {
                         }
                     }
                 }
+                if !model.recommendations.isEmpty {
+                    Section("Рекомендации") {
+                        ForEach(model.recommendations) { card in
+                            HStack(spacing: 12) {
+                                Image(systemName: "sparkles")
+                                VStack(alignment: .leading) {
+                                    Text(card.track)
+                                    Text(card.artist + " · " + card.reason)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
                 Section("Хабы") {
                     NavigationLink { PlaceholderScreen(title: "Хабы") } label: {
                         Label("Мои пространства", systemImage: "square.grid.2x2")
@@ -44,8 +59,14 @@ struct FeedView: View {
                 }
             }
             .navigationTitle("Лента")
-            .task { await model.loadRecentPlays() }
-            .refreshable { await model.loadRecentPlays() }
+            .task {
+                await model.loadRecentPlays()
+                await model.loadRecommendations()
+            }
+            .refreshable {
+                await model.loadRecentPlays()
+                await model.loadRecommendations()
+            }
         }
     }
 }

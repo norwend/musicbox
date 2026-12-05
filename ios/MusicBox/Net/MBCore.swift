@@ -89,6 +89,36 @@ final class CoreClient: @unchecked Sendable {
         return try JSONDecoder().decode(Items<RecentPlay>.self, from: data).items
     }
 
+    /// Загрузка файла на сервер (multipart). Ответ: {"id","status"} — задача импорта.
+    /// Байты передаются как [UInt8]-буфер с указателем; пустой Data даёт NULL-указатель и длину 0.
+    func upload(filename: String, data: Data) throws -> UploadJob {
+        let response = try jsonString { error in
+            data.withUnsafeBytes { rawBuffer in
+                mbcoreUpload(
+                    handle, filename,
+                    rawBuffer.baseAddress?.assumingMemoryBound(to: CChar.self),
+                    rawBuffer.count, error)
+            }
+        }
+        return try JSONDecoder().decode(UploadJob.self, from: response)
+    }
+
+    /// Статус задачи сервера: парсим только id/status/progress, остальное игнорируется.
+    func job(id: String) throws -> JobStatus {
+        let data = try jsonString { error in
+            mbcoreJobGet(handle, id, error)
+        }
+        return try JSONDecoder().decode(JobStatus.self, from: data)
+    }
+
+    /// Рекомендации аддонов для трека.
+    func recommendations(trackId: Int64, limit: Int) throws -> [RecommendationCard] {
+        let data = try jsonString { error in
+            mbcoreRecommendations(handle, trackId, Int32(limit), error)
+        }
+        return try JSONDecoder().decode(Items<RecommendationCard>.self, from: data).items
+    }
+
     /// Включение/выключение провайдера на сервере. JSON-ответ игнорируется.
     func setProviderEnabled(id: String, enabled: Bool) throws {
         _ = try jsonString { error in

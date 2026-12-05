@@ -33,6 +33,7 @@ final class AppModel {
     var favAlbums: [Album] = []
     var favPlaylists: [Playlist] = []
     var recentPlays: [RecentPlay] = []
+    var recommendations: [RecommendationCard] = []
     var isLoading = false
     var errorMessage: String?
 
@@ -124,6 +125,53 @@ final class AppModel {
         defer { isLoading = false }
         do {
             recentPlays = try await Task.detached { try client.playsRecent(limit: 20) }.value
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Загрузка файла на сервер; при ошибке текст кладётся в errorMessage, возвращается nil.
+    func upload(filename: String, data: Data) async -> UploadJob? {
+        let client = self.client
+        do {
+            let job = try await Task.detached {
+                try client.upload(filename: filename, data: data)
+            }.value
+            errorMessage = nil
+            return job
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Статус задачи импорта; при ошибке текст кладётся в errorMessage, возвращается nil.
+    func jobStatus(id: String) async -> JobStatus? {
+        let client = self.client
+        do {
+            let status = try await Task.detached { try client.job(id: id) }.value
+            errorMessage = nil
+            return status
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Рекомендации для первого трека библиотеки (limit 5).
+    /// Если треки ещё не загружены — сначала loadTracks(); пустая библиотека — без запроса.
+    func loadRecommendations() async {
+        if tracks.isEmpty {
+            await loadTracks()
+        }
+        guard !tracks.isEmpty else { return }
+        let trackId = tracks[0].id
+        let client = self.client
+        do {
+            recommendations = try await Task.detached {
+                try client.recommendations(trackId: trackId, limit: 5)
+            }.value
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription

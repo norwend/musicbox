@@ -101,3 +101,26 @@ struct RecentPlay: Decodable, Identifiable {
         case playedAt = "played_at"
     }
 }
+
+/// Задача загрузки файла (mbcoreUpload): ответ 202 {"id","status"}.
+struct UploadJob: Decodable {
+    let id: String
+    let status: String
+}
+
+/// Статус серверной задачи (mbcoreJobGet); остальные поля JSON игнорируются декодером.
+struct JobStatus: Decodable {
+    let id: String
+    let status: String
+    let progress: Int
+}
+
+/// Карточка рекомендации аддона (mbcoreRecommendations).
+struct RecommendationCard: Decodable, Identifiable, Hashable {
+    let source: String
+    let track: String
+    let artist: String
+    let reason: String
+
+    var id: String { "\(source)-\(track)-\(artist)" }
+}

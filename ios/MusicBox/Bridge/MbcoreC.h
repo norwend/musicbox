@@ -11,4 +11,7 @@ char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, in
 char* mbcoreFavorites(MbcoreClient* client, char** out_err);                                  // {"tracks":[...],"albums":[...],"playlists":[...]}
 char* mbcoreFavoriteSet(MbcoreClient* client, const char* kind, const char* item_id, int on, char** out_err); // {"status":"updated"} или NULL+err; kind: "track"|"album"|"playlist"
 char* mbcorePlaysRecent(MbcoreClient* client, int limit, char** out_err);                     // {"items":[{"track":{...},"played_at":"..."}]}
+char* mbcoreUpload(MbcoreClient* client, const char* filename, const char* data, size_t data_len, char** out_err); // {"id","status"} или NULL+err; data — сырые байты, '\0' внутри допустим
+char* mbcoreJobGet(MbcoreClient* client, const char* job_id, char** out_err);                   // полный JSON задачи {id,kind,status,progress,log[],result,error}
+char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, char** out_err); // {"items":[{"source","track","artist","reason","actions"}]}
 #endif
