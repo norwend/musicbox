@@ -68,7 +68,17 @@
 | `org.musicbox.lrclib` | `metadata.lyrics` | server/plugins/examples/lrclib |
 | `org.musicbox.lastfm` | `scrobble`, `recommend` (md5-подпись) | server/plugins/examples/lastfm |
 | `org.musicbox.urlimport` | `import.source` (прямые ссылки → staging) | server/plugins/examples/urlimport |
+| `org.musicbox.telegrambot` | `bot.telegram` (инлайн-поиск, 10-сек превью) | server/plugins/examples/telegrambot |
 | `org.musicbox.example.mock` / `fixtures` | демо-аддоны для E2E | server/plugins/examples |
+
+**Telegram-бот (`org.musicbox.telegrambot`).** Пользователь пишет `@musicbox-server-bot <запрос>`
+в любом чате — бот отвечает inline-результатами: плашка с 10-секундным превью
+(`GET /api/v1/tracks/{id}/preview?token=…`) и кнопка «Открыть на сервере» на `/stream`. Работает
+через Bot API (`getUpdates` long-poll 25 c → `answerInlineQuery`), без вебхука и публичного
+HTTPS у сервера. Конфиг аддона: `token` (бот-токен из @BotFather), `server_url` (адрес MusicBox
+для поиска, напр. `http://192.168.1.10:18080`), `server_token` (Bearer-токен MusicBox) и
+`public_url` (публичный адрес сервера для ссылок; по умолчанию `server_url`). Без `token`
+поллинг не запускается — аддон пишет в лог `telegrambot: no token, idle` и в сеть не ходит.
 
 ## 4. ABI v1 — модуль SDK + `extern "C"` точка входа
 
