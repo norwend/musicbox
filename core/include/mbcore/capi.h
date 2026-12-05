@@ -85,10 +85,10 @@ void mbFree(char* ptr);
 const char* mbcoreVersion(void);
 
 #ifdef __cplusplus
+/* Рекомендации от аддонов: {"items":[{"source","track","artist","reason","actions"}]} */
+char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, char** out_err);
 }
 #endif
 
 #endif /* MBCORE_CAPI_H */
 
-/* Рекомендации от аддонов: {"items":[{"source","track","artist","reason","actions"}]} */
-char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, char** out_err);
