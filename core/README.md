@@ -27,9 +27,13 @@ MBCORE_BASE_URL=http://127.0.0.1:18080 MBCORE_TOKEN=musicbox-dev ./build/core/mb
 |---|---|
 | `include/mbcore/http.hpp` | `HttpRequest/HttpResponse`, интерфейс `HttpClient` |
 | `include/mbcore/models.hpp` | `Artist/Album/Track` |
-| `include/mbcore/api.hpp` | `ApiClient` (albums/album/artists/search/stream_url) |
+| `include/mbcore/api.hpp` | `ApiClient` (albums/album/artists/search/stream_url, upload/job) |
 | `include/mbcore/queue.hpp` | `Queue` (shuffle/repeat/select/advance) |
 | `include/mbcore/library.hpp` | `Library` (альбомы, поиск, избранное) |
 | `include/mbcore/http_posix.hpp` | POSIX-транспорт (dev, Linux/Android) |
 
 Следующий шаг: C-API мост (`mbcore.h`) + SwiftUI-каркас по [docs/client-core.md](../docs/client-core.md).
+
+C-API (`include/mbcore/capi.h`): `mbcoreUpload(filename, data, data_len)` — multipart-загрузка
+файла на `/api/v1/upload` (сырые байты, `\0` допустим) → `{"id","status"}`;
+`mbcoreJobGet(job_id)` — JSON задачи `{"id","kind","status","progress","log","result","error"}`.

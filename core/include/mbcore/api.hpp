@@ -54,6 +54,24 @@ struct RecentPlay {
     std::string played_at;
 };
 
+// Ответ 202 от POST /api/v1/upload: созданная фоновая задача.
+struct UploadJob {
+    std::string id;
+    std::string status;
+};
+
+// Задача сервера из GET /api/v1/jobs/{id}.
+struct Job {
+    std::string id;
+    std::string kind;
+    std::string status;
+    int progress{};
+    std::vector<std::string> log;
+    // result из JSON: объект/массив — сырой JSON, строка — как есть, пусто — результата нет.
+    std::string result_json;
+    std::string error;
+};
+
 class ApiClient {
 public:
     ApiClient(HttpClient& http, std::string baseUrl, std::string token)
@@ -72,6 +90,10 @@ public:
     [[nodiscard]] std::expected<void, ApiError> favoriteSet(const std::string& kind,
                                                             const std::string& id, bool on);
     [[nodiscard]] std::expected<std::vector<RecentPlay>, ApiError> playsRecent(int limit);
+    // Загрузка файла извне: multipart/form-data, поле "files", 202 → UploadJob.
+    [[nodiscard]] std::expected<UploadJob, ApiError> upload(const std::string& filename,
+                                                            const std::string& data);
+    [[nodiscard]] std::expected<Job, ApiError> job(const std::string& id);
 
     [[nodiscard]] std::string streamUrl(std::int64_t track_id) const;
     [[nodiscard]] const std::string& baseUrl() const { return base_url_; }

@@ -128,6 +128,27 @@ json offlineTracksJson(const std::vector<MBCore::OfflineTrack>& tracks) {
     return json{{"items", items}};
 }
 
+// Задача сервера в формате GET /api/v1/jobs/{id}: result — объект/массив как есть,
+// иначе строка; result/error опускаются, когда пустые (как у сервера).
+json jobJson(const MBCore::Job& job) {
+    json value = json{{"id", job.id},
+                      {"kind", job.kind},
+                      {"status", job.status},
+                      {"progress", job.progress},
+                      {"log", job.log}};
+    if (!job.result_json.empty()) {
+        try {
+            auto parsed = json::parse(job.result_json);
+            if (parsed.is_object() || parsed.is_array()) value["result"] = std::move(parsed);
+            else value["result"] = job.result_json;
+        } catch (const std::exception&) {
+            value["result"] = job.result_json;
+        }
+    }
+    if (!job.error.empty()) value["error"] = job.error;
+    return value;
+}
+
 // OfflineManager живёт только внутри вызова; http-клиент клиента не владеется менеджером.
 MBCore::OfflineManager makeOfflineManager(ClientImpl* impl, const std::string& dir) {
     std::shared_ptr<MBCore::HttpClient> http(&impl->http, [](MBCore::HttpClient*) {});
@@ -323,6 +344,32 @@ char* mbcorePlaysRecent(MbcoreClient* client, int limit, char** out_err) {
         items.push_back(json{{"track", trackJson(play.track)}, {"played_at", play.played_at}});
     }
     return finishJsonOrError(json{{"items", items}}, out_err);
+}
+
+char* mbcoreUpload(MbcoreClient* client, const char* filename, const char* data,
+                   size_t data_len, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !filename || (!data && data_len > 0)) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    // data — сырые байты: длина data_len, '\0' внутри допустим (data_len == 0 → пустой файл).
+    auto result = impl->api.upload(filename, data ? std::string(data, data_len) : std::string{});
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"id", result->id}, {"status", result->status}}, out_err);
+}
+
+char* mbcoreJobGet(MbcoreClient* client, const char* job_id, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !job_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.job(job_id);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(jobJson(*result), out_err);
 }
 
 char* mbcoreOfflineDownload(MbcoreClient* client, const char* track_id, const char* title,

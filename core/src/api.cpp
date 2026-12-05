@@ -2,8 +2,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 
 namespace MBCore {
@@ -23,6 +25,14 @@ std::string urlEncode(std::string_view value) {
         }
     }
     return out;
+}
+
+// Случайный multipart-boundary: "mbcore-" + монотонный таймстамп + счётчик
+// (уникален в пределах процесса, серверу важен только совпадающий маркер в теле).
+std::string makeBoundary() {
+    static std::atomic<std::uint64_t> counter{0};
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    return "mbcore-" + std::to_string(stamp) + "-" + std::to_string(counter.fetch_add(1));
 }
 
 Album parse_album(const nlohmann::json& j) {
@@ -278,6 +288,66 @@ std::expected<std::vector<RecentPlay>, ApiError> ApiClient::playsRecent(int limi
             play.played_at = item.value("played_at", "");
             out.push_back(std::move(play));
         }
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<UploadJob, ApiError> ApiClient::upload(const std::string& filename,
+                                                     const std::string& data) {
+    const std::string boundary = makeBoundary();
+    HttpRequest req;
+    req.method = "POST";
+    req.url = base_url_ + "/api/v1/upload";
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "multipart/form-data; boundary=" + boundary;
+    // Тело multipart: одна часть "files" с сырыми байтами файла (data может содержать \0).
+    // filename передаём как есть — путь санитизирует сервер (safeFilename).
+    std::string body;
+    body += "--" + boundary + "\r\n";
+    body += "Content-Disposition: form-data; name=\"files\"; filename=\"" + filename + "\"\r\n";
+    body += "Content-Type: application/octet-stream\r\n";
+    body += "\r\n";
+    body += data;
+    body += "\r\n";
+    body += "--" + boundary + "--\r\n";
+    req.body = std::move(body);
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    try {
+        const auto j = nlohmann::json::parse(response->body);
+        UploadJob out;
+        out.id = j.value("id", "");
+        out.status = j.value("status", "");
+        return out;
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<Job, ApiError> ApiClient::job(const std::string& id) {
+    auto response = get("/api/v1/jobs/" + urlEncode(id));
+    if (!response) return std::unexpected(response.error());
+    try {
+        const auto j = nlohmann::json::parse(response->body);
+        Job out;
+        out.id = j.value("id", "");
+        out.kind = j.value("kind", "");
+        out.status = j.value("status", "");
+        out.progress = j.value("progress", 0);
+        if (j.contains("log") && j["log"].is_array()) {
+            for (const auto& line : j["log"]) {
+                if (line.is_string()) out.log.push_back(line.get<std::string>());
+            }
+        }
+        // result: объект/массив — сырой JSON, строка — как есть, отсутствует — пусто.
+        if (j.contains("result") && !j["result"].is_null()) {
+            if (j["result"].is_string()) out.result_json = j["result"].get<std::string>();
+            else out.result_json = j["result"].dump();
+        }
+        out.error = j.value("error", "");
         return out;
     } catch (const std::exception& e) {
         return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});

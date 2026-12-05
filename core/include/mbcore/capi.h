@@ -56,6 +56,17 @@ char* mbcoreFavoriteSet(MbcoreClient* client, const char* kind, const char* item
                         char** out_err);
 char* mbcorePlaysRecent(MbcoreClient* client, int limit, char** out_err);
 
+/* ---- MVP: загрузка файлов извне и статус задачи ----
+ * mbcoreUpload → JSON {"id":"...","status":"..."} (ответ 202); data — сырые байты
+ * файла длиной data_len (внутри допустим '\0').
+ * mbcoreJobGet → JSON задачи: {"id","kind","status","progress","log":[...],"result","error"}
+ * (result — объект/массив как есть или строка; error/result опускаются, когда пустые).
+ * При ошибке обе возвращают NULL и пишут текст ошибки в *out_err.
+ */
+char* mbcoreUpload(MbcoreClient* client, const char* filename, const char* data,
+                   size_t data_len, char** out_err);
+char* mbcoreJobGet(MbcoreClient* client, const char* job_id, char** out_err);
+
 /* ---- Офлайн-менеджер ----
  * OfflineManager создаётся на лету в каталоге dir (квота — MBCORE_OFFLINE_DEFAULT_QUOTA_BYTES).
  * Возвращают JSON (освобождается mbFree()): download — объект трека, list/remove —

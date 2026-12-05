@@ -82,6 +82,19 @@ HLS-лесенка, многопользовательность, ListenBrainz, 
 
 ### Журнал инкрементов
 
+- **MVP: загрузка файлов извне через mbcore (инкремент, под iOS-экран импорта):**
+  в `mbcore` `ApiClient::upload(filename, data)` — `POST /api/v1/upload`
+  (multipart/form-data, boundary `mbcore-<таймстамп>-<счётчик>`, поле `files`,
+  `Content-Type: application/octet-stream`; data — сырые байты, `\0` внутри допустим;
+  filename передаётся как есть — путь санитизирует сервер), ответ 202 →
+  `UploadJob{id,status}`; `ApiClient::job(id)` — `GET /api/v1/jobs/{urlEncode(id)}` →
+  `Job{id,kind,status,progress,log,result_json,error}` (result — объект/массив сырым
+  JSON или строка, log — массив строк). C-API `mbcoreUpload(filename, data, data_len)`
+  → `{"id","status"}`, `mbcoreJobGet(job_id)` → JSON задачи в формате сервера
+  (result объект — как есть, строка — строкой, result/error опускаются пустыми;
+  ошибки — NULL + out_err). Тесты: юниты mbcore (FakeHttp-ловушка POST
+  `/api/v1/upload`: boundary в `Content-Type`, `name="files"`, `filename`, байты тела;
+  парс 202/job с log/result; мини-HTTP-сервер для C-API: data_len=0 и passthrough job).
 - **MVP: избранное и недавно прослушанное (инкремент):** таблицы `favorites`
   (`kind` + `item_id`, PK, `created`) и `plays` (`track_id` FK ON DELETE CASCADE,
   `position`, `played_at`) в `mb.db`; методы `Db::addFavorite/removeFavorite/isFavorite/

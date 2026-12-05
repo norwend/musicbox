@@ -6,6 +6,8 @@
 #include "mbcore/api.hpp"
 #include "mbcore/capi.h"
 
+#include <nlohmann/json.hpp>
+
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -299,12 +301,146 @@ void testApiPlaysRecent() {
     CHECK(fake.last.url == "http://x/api/v1/plays/recent?limit=5");
 }
 
+void testApiUpload() {
+    MBCore::FakeHttpClient fake({});
+    fake.methodResponse("POST", "http://x/api/v1/upload",
+                       jsonResponse(R"({"id":"job-7","status":"queued"})", 202));
+    MBCore::ApiClient api(fake, "http://x", "tok");
+
+    // Сырые байты FLAC-файла: внутри \0 и не-ASCII — тело multipart их не трогает.
+    std::string data = "fLaC";
+    data.push_back('\0');
+    data += "\x01\x02\xFFraw-flac-bytes";
+
+    auto result = api.upload("song.flac", data);
+    CHECK(result.has_value());
+    if (result) {
+        CHECK(result->id == "job-7");
+        CHECK(result->status == "queued");
+    }
+    CHECK(fake.requests == 1);
+    CHECK(fake.last.method == "POST");
+    CHECK(fake.last.url == "http://x/api/v1/upload");
+    CHECK(fake.last.headers.contains("Authorization"));
+    CHECK(fake.last.headers.contains("Accept"));
+
+    // Content-Type: multipart/form-data с boundary.
+    const auto ctype = fake.last.headers.find("Content-Type");
+    CHECK(ctype != fake.last.headers.end());
+    const std::string ctype_value = ctype != fake.last.headers.end() ? ctype->second : "";
+    const std::string boundary_prefix = "multipart/form-data; boundary=";
+    CHECK(ctype_value.find(boundary_prefix) != std::string::npos);
+    const std::string boundary = ctype_value.substr(boundary_prefix.size());
+    CHECK(boundary.starts_with("mbcore-"));
+
+    // Тело: части "files", filename и байты как есть; рамки с boundary.
+    const std::string& body = fake.last.body;
+    CHECK(body.find("name=\"files\"") != std::string::npos);
+    CHECK(body.find("filename=\"song.flac\"") != std::string::npos);
+    CHECK(body.find("Content-Type: application/octet-stream") != std::string::npos);
+    CHECK(body.find(data) != std::string::npos);
+    CHECK(body.starts_with("--" + boundary + "\r\n"));
+    CHECK(body.ends_with("\r\n--" + boundary + "--\r\n"));
+    CHECK(body.find("Content-Disposition: form-data") != std::string::npos);
+
+    // filename с путём передаётся как есть — санитизирует сервер.
+    auto pathed = api.upload("dir/song.flac", "x");
+    CHECK(pathed.has_value());
+    CHECK(fake.last.body.find("filename=\"dir/song.flac\"") != std::string::npos);
+
+    // Ошибка сервера (400) пробрасывается со статусом.
+    fake.methodResponse("POST", "http://x/api/v1/upload", jsonResponse("no files", 400));
+    auto bad = api.upload("a.flac", "x");
+    CHECK(!bad.has_value());
+    if (!bad) CHECK(bad.error().status == 400);
+}
+
+void testApiJob() {
+    MBCore::FakeHttpClient fake({
+        // result — объект: сохраняется сырым JSON; log — массив строк.
+        {"http://x/api/v1/jobs/job-7",
+         jsonResponse(R"({"id":"job-7","kind":"upload","status":"done","progress":100,
+            "log":["saved 1 file(s), imported 1"],
+            "result":{"saved":1,"saved_bytes":42,"imported":1}})", 200)},
+        // result — строка.
+        {"http://x/api/v1/jobs/job-8",
+         jsonResponse(R"({"id":"job-8","kind":"import:url","status":"failed","progress":20,
+            "log":[],"result":"download failed","error":"403 Forbidden"})", 200)},
+        // result отсутствует; id с символами → urlEncode в пути.
+        {"http://x/api/v1/jobs/job%20x%2Fy",
+         jsonResponse(R"({"id":"job x/y","kind":"upload","status":"queued","progress":0,"log":[]})",
+                      200)},
+    });
+    MBCore::ApiClient api(fake, "http://x", "tok");
+
+    auto done = api.job("job-7");
+    CHECK(done.has_value());
+    if (done) {
+        CHECK(done->id == "job-7");
+        CHECK(done->kind == "upload");
+        CHECK(done->status == "done");
+        CHECK(done->progress == 100);
+        CHECK(done->log.size() == 1);
+        CHECK(done->log[0] == "saved 1 file(s), imported 1");
+        CHECK(done->error.empty());
+        const auto parsed = nlohmann::json::parse(done->result_json);
+        CHECK(parsed.is_object());
+        CHECK(parsed["saved"] == 1);
+        CHECK(parsed["saved_bytes"] == 42);
+        CHECK(parsed["imported"] == 1);
+    }
+    CHECK(fake.last.method == "GET");
+    CHECK(fake.last.url == "http://x/api/v1/jobs/job-7");
+
+    auto failed = api.job("job-8");
+    CHECK(failed.has_value());
+    if (failed) {
+        CHECK(failed->status == "failed");
+        CHECK(failed->progress == 20);
+        CHECK(failed->log.empty());
+        CHECK(failed->result_json == "download failed");
+        CHECK(failed->error == "403 Forbidden");
+    }
+
+    // id с пробелом и слэшем → /api/v1/jobs/job%20x%2Fy.
+    auto queued = api.job("job x/y");
+    CHECK(queued.has_value());
+    if (queued) {
+        CHECK(queued->id == "job x/y");
+        CHECK(queued->status == "queued");
+        CHECK(queued->progress == 0);
+        CHECK(queued->result_json.empty());
+        CHECK(queued->log.empty());
+    }
+    CHECK(fake.last.url == "http://x/api/v1/jobs/job%20x%2Fy");
+    CHECK(fake.requests == 3);
+
+    // 404 → ошибка со статусом.
+    MBCore::FakeHttpClient missing({});
+    MBCore::ApiClient api2(missing, "http://x", "tok");
+    auto gone = api2.job("job-404");
+    CHECK(!gone.has_value());
+    CHECK(gone.error().status == 0);  // транспортная ошибка: нет ответа в фейке
+}
+
 // ---- C-API: mbcoreClientCreate внутри создаёт PosixHttpClient → мини-сервер ----
 
 void testCapiMvp() {
-    MiniServer server([](const std::string& request) -> std::pair<int, std::string> {
+    std::string captured_upload;   // сырой POST /api/v1/upload (заголовки запроса)
+    std::string captured_job_get;  // сырой GET /api/v1/jobs/job-9
+    MiniServer server([&](const std::string& request) -> std::pair<int, std::string> {
         if (request.find("Bearer good-token") == std::string::npos) {
             return {401, R"({"error":"bad token"})"};
+        }
+        if (request.starts_with("POST /api/v1/upload")) {
+            captured_upload = request;
+            return {202, R"({"id":"job-9","status":"queued"})"};
+        }
+        if (request.starts_with("GET /api/v1/jobs/job-9")) {
+            captured_job_get = request;
+            return {200, R"({"id":"job-9","kind":"upload","status":"done","progress":100,
+                "log":["saved 1 file(s), imported 1"],
+                "result":{"saved":1,"saved_bytes":3,"imported":1}})"};
         }
         if (request.starts_with("GET /api/v1/library/tracks")) {
             return {200, R"({"items":[{"id":1,"album_id":1,"title":"Alpha","artist":"Test Artist","album":"Test Album","track_no":1,"duration":100,"format":"flac","playable_formats":["original"],"cover_url":null}]})"};
@@ -407,6 +543,36 @@ void testCapiMvp() {
         mbFree(recent);
     }
 
+    // upload: data_len = 0 → пустой файл, но multipart-рамки и заголовки на месте.
+    char* up = mbcoreUpload(client, "empty.bin", "", 0, &err);
+    CHECK(up != nullptr);
+    CHECK(err == nullptr);
+    if (up) {
+        const std::string text(up);
+        CHECK(text.find("\"id\":\"job-9\"") != std::string::npos);
+        CHECK(text.find("\"status\":\"queued\"") != std::string::npos);
+        mbFree(up);
+    }
+    CHECK(captured_upload.find("POST /api/v1/upload") != std::string::npos);
+    CHECK(captured_upload.find("Content-Type: multipart/form-data; boundary=mbcore-") !=
+          std::string::npos);
+    CHECK(captured_upload.find("Content-Length:") != std::string::npos);
+
+    // job: passthrough с log и result-объектом (как у сервера).
+    char* job = mbcoreJobGet(client, "job-9", &err);
+    CHECK(job != nullptr);
+    CHECK(err == nullptr);
+    if (job) {
+        const std::string text(job);
+        CHECK(text.find("\"status\":\"done\"") != std::string::npos);
+        CHECK(text.find("\"progress\":100") != std::string::npos);
+        CHECK(text.find("\"log\":[\"saved 1 file(s), imported 1\"]") != std::string::npos);
+        CHECK(text.find("\"result\":{") != std::string::npos);
+        CHECK(text.find("\"saved\":1") != std::string::npos);
+        mbFree(job);
+    }
+    CHECK(captured_job_get.find("GET /api/v1/jobs/job-9") != std::string::npos);
+
     // Неверный токен → NULL + текст ошибки в out_err.
     MbcoreClient* bad = mbcoreClientCreate(base.c_str(), "wrong-token");
     CHECK(bad != nullptr);
@@ -430,6 +596,8 @@ int main() {
     testApiFavorites();
     testApiFavoriteSet();
     testApiPlaysRecent();
+    testApiUpload();
+    testApiJob();
     testCapiMvp();
 
     if (g_failures == 0) {
