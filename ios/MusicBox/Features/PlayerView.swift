@@ -230,6 +230,7 @@ struct PlayerView: View {
 
                 TrackMenuButton(
                     track: track,
+                    font: .title2,
                     onOpenAlbum: { pushedAlbum = $0 },
                     onOpenArtist: { pushedArtist = $0 },
                     onError: nil)

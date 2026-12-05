@@ -26,58 +26,67 @@ struct PlaylistDetailView: View {
 
     var body: some View {
         List {
-            header
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-
-            if let first = tracks.first {
-                playRow(first: first)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+            // UIX-14-v2: шапка и «Играть» — Section с прозрачным фоном без
+            // строковых инсетов; треки — следующая Section.
+            Section {
+                header
                     .listRowSeparator(.hidden)
-            }
-
-            if let actionError {
-                ErrorBanner(
-                    message: actionError,
-                    onClose: { self.actionError = nil })
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-            if let message = loadState.errorMessage {
-                ErrorBanner(
-                    message: message,
-                    onRetry: { Task { await load() } })
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-
-            if tracks.isEmpty {
-                if loadState == .loading && detail == nil {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .listRowSeparator(.hidden)
-                } else if loadState == .loaded {
-                    ContentUnavailableView(
-                        L10n.emptyPlaylist,
-                        systemImage: "list.bullet",
-                        description: nil)
-                        .listRowBackground(Color.clear)
+                if let first = tracks.first {
+                    playRow(first: first)
                         .listRowSeparator(.hidden)
                 }
-            } else {
+
+                if let actionError {
+                    ErrorBanner(
+                        message: actionError,
+                        onClose: { self.actionError = nil })
+                        .listRowSeparator(.hidden)
+                }
+                if let message = loadState.errorMessage {
+                    ErrorBanner(
+                        message: message,
+                        onRetry: { Task { await load() } })
+                        .listRowSeparator(.hidden)
+                }
+
+                if tracks.isEmpty {
+                    if loadState == .loading && detail == nil {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .listRowSeparator(.hidden)
+                    } else if loadState == .loaded {
+                        ContentUnavailableView(
+                            L10n.emptyPlaylist,
+                            systemImage: "list.bullet",
+                            description: nil)
+                            .listRowSeparator(.hidden)
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+
+            if !tracks.isEmpty {
                 Section {
                     ForEach(tracks) { track in
-                        trackRow(track)
+                        TrackRow(
+                            track: track,
+                            showsArtwork: true,
+                            showsDuration: true,
+                            showsFavorite: true,
+                            showsMenu: true,
+                            playAction: {
+                                Task { await model.play(track: track, queue: tracks) }
+                            },
+                            onOpenAlbum: { pushedAlbum = $0 },
+                            onOpenArtist: { pushedArtist = $0 },
+                            onError: { actionError = $0 })
                     }
                     .onDelete(perform: deleteTracks)
                 }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -137,44 +146,6 @@ struct PlaylistDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-    }
-
-    private func trackRow(_ track: Track) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                Task { await model.play(track: track, queue: tracks) }
-            } label: {
-                HStack(spacing: 12) {
-                    ArtworkView(
-                        artworkID: model.artworkID(forTrack: track),
-                        placeholderIcon: "music.note")
-                        .frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title)
-                            .font(.body)
-                            .lineLimit(1)
-                        Text(track.artist)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Text(DurationFormat.string(track.duration))
-                        .font(.subheadline)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            TrackMenuButton(
-                track: track,
-                onOpenAlbum: { pushedAlbum = $0 },
-                onOpenArtist: { pushedArtist = $0 },
-                onError: { actionError = $0 })
-        }
     }
 
     private func load() async {

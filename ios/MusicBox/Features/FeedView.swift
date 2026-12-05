@@ -8,6 +8,8 @@ struct FeedView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var trackNotFound = false
     @State private var showAllRecent = false
+    @State private var pushedAlbum: Album?
+    @State private var pushedArtist: Artist?
 
     private var isEmpty: Bool {
         model.recentPlays.isEmpty && model.recommendations.isEmpty
@@ -30,6 +32,8 @@ struct FeedView: View {
             .navigationDestination(isPresented: $showAllRecent) {
                 AllRecentView()
             }
+            .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
+            .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
             .statusOverlay(
                 StatusOverlay(
                     state: feedState,
@@ -103,9 +107,20 @@ struct FeedView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(model.recentPlays.prefix(3))) { play in
-                    RecentPlayRow(
-                        play: play,
-                        queue: model.recentPlays.map(\.track))
+                    TrackRow(
+                        track: play.track,
+                        showsArtwork: true,
+                        showsMenu: true,
+                        trailingText: RelativeDate.format(play.playedAt),
+                        playAction: {
+                            Task {
+                                await model.play(
+                                    track: play.track,
+                                    queue: model.recentPlays.map(\.track))
+                            }
+                        },
+                        onOpenAlbum: { pushedAlbum = $0 },
+                        onOpenArtist: { pushedArtist = $0 })
                 }
             }
         }
@@ -151,43 +166,6 @@ struct FeedView: View {
 
     private func matchedTrack(for card: RecommendationCard) -> Track? {
         model.tracks.first { $0.title == card.track && $0.artist == card.artist }
-    }
-}
-
-/// Строка «Недавнего» (UIX-3-2): обложка 44×44, название/исполнитель, дата.
-struct RecentPlayRow: View {
-    @Environment(AppModel.self) private var model
-    let play: RecentPlay
-    let queue: [Track]
-
-    var body: some View {
-        Button {
-            Task { await model.play(track: play.track, queue: queue) }
-        } label: {
-            HStack(spacing: 12) {
-                ArtworkView(
-                    artworkID: model.artworkID(forTrack: play.track),
-                    placeholderIcon: "music.note")
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(play.track.title)
-                        .font(.body)
-                        .lineLimit(1)
-                    Text(play.track.artist)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Text(RelativeDate.format(play.playedAt))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
