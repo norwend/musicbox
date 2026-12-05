@@ -7,6 +7,9 @@
 
 module;
 
+#include <openssl/crypto.h>
+#include <sys/wait.h>
+
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -99,7 +102,159 @@ std::vector<UploadPart> parseMultipart(const std::string& body, const std::strin
     return parts;
 }
 
+// ---- превью треков: GET /api/v1/tracks/{id}/preview --------------------------
+
+// Каталог кэша превью: <data_dir>/preview (как data/art и data/staging).
+std::filesystem::path previewCacheDir(const std::filesystem::path& data_dir) {
+    return data_dir / "preview";
+}
+
+// Имя кэш-файла: <track_id>-<fmt>-10s.<ext>; у m4a/mp3 расширение совпадает с fmt.
+std::string previewCacheName(std::int64_t track_id, const std::string& fmt) {
+    return std::to_string(track_id) + "-" + fmt + "-10s." + fmt;
+}
+
+std::string previewContentType(const std::string& fmt) {
+    return fmt == "mp3" ? "audio/mpeg" : "audio/mp4";
+}
+
+// Первые 10 секунд трека: -ss 0 -t 10, без видео. m4a — AAC 128k + faststart
+// (сразу играется в Telegram/браузере), mp3 — LAME 192k. Стиль запуска тот же,
+// что у транскодинга стрима (ffmpeg через shell), но результат — файл в кэше.
+std::string previewCommand(const std::string& input, const std::string& fmt,
+                           const std::string& output) {
+    const std::string codec = fmt == "mp3" ? "-vn -c:a libmp3lame -b:a 192k"
+                                           : "-vn -c:a aac -b:a 128k -movflags +faststart";
+    return "ffmpeg -v error -nostdin -y -ss 0 -t 10 -i " + shellQuote(input) + " " +
+           codec + " " + shellQuote(output);
+}
+
+// Отдаёт готовый кэш-файл целиком: 10 секунд — это ≤ ~250 КБ, Range не нужен.
+void sendPreviewFile(tcp::socket& sock, const http::request<http::string_body>& req,
+                     const std::filesystem::path& path, const std::string& fmt) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        Mb::logError("preview: cannot open " + path.string());
+        return sendError(sock, req, http::status::internal_server_error, "preview unavailable");
+    }
+    std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (body.empty()) {
+        Mb::logError("preview: empty cache file " + path.string());
+        return sendError(sock, req, http::status::internal_server_error, "preview unavailable");
+    }
+    http::response<http::string_body> res{http::status::ok, req.version()};
+    res.set(http::field::content_type, previewContentType(fmt));
+    // Превью детерминировано для неизменного трека (путь/10 секунд/кодек).
+    res.set(http::field::cache_control, "public, max-age=3600");
+    res.set(http::field::server, "musicbox/" + std::string(Mb::version));
+    res.body() = std::move(body);
+    res.prepare_payload();  // Content-Length
+    res.keep_alive(false);
+    beast::error_code write_ec;
+    http::write(sock, res, write_ec);
+}
+
+// GET /tracks/{id}/preview: кэш data/preview/<id>-<fmt>-10s.<ext>, при промахе —
+// генерация ffmpeg. Путь трека берём из БД (как stream): трек может быть ещё не
+// просканирован в библиотеку, но путь в tracks уже есть.
+void servePreview(tcp::socket& sock, const http::request<http::string_body>& req,
+                  std::int64_t track_id, const std::string& fmt,
+                  const std::filesystem::path& data_dir, Mb::Db& database) {
+    const auto track = database.track(track_id);
+    if (!track) return sendError(sock, req, http::status::not_found, "track not found");
+
+    const auto cache_dir = previewCacheDir(data_dir);
+    const auto cache_path = cache_dir / previewCacheName(track_id, fmt);
+    const auto cacheReady = [&cache_path]() {
+        std::error_code size_ec;
+        if (!std::filesystem::exists(cache_path, size_ec) || size_ec) return false;
+        const auto size = std::filesystem::file_size(cache_path, size_ec);
+        return !size_ec && size > 0;
+    };
+
+    if (!cacheReady()) {
+        std::error_code fs_ec;
+        std::filesystem::create_directories(cache_dir, fs_ec);
+        if (fs_ec) {
+            Mb::logError("preview: cannot create " + cache_dir.string() + ": " +
+                         fs_ec.message());
+            return sendError(sock, req, http::status::internal_server_error,
+                             "preview cache unavailable");
+        }
+        // Генерацию сериализуем: параллельные запросы ждут готовый файл, а не
+        // запускают второй ffmpeg на тот же трек.
+        static std::mutex generate_mutex;
+        std::lock_guard lock(generate_mutex);
+        if (!cacheReady()) {
+            // Пишем во временный файл рядом и переименовываем: клиент никогда не
+            // увидит недописанный кэш. Расширение у tmp-файла должно совпадать с
+            // fmt — ffmpeg выбирает муксер по расширению.
+            const std::string tmp_path = cache_path.string() + ".tmp." + fmt;
+            std::error_code rm_ec;
+            std::filesystem::remove(tmp_path, rm_ec);
+            const int rc = std::system(previewCommand(track->path, fmt, tmp_path).c_str());
+            if (rc == -1 || (WIFEXITED(rc) && WEXITSTATUS(rc) == 127)) {
+                Mb::logError("preview: ffmpeg unavailable for track " +
+                             std::to_string(track_id) + " (rc=" + std::to_string(rc) + ")");
+                std::filesystem::remove(tmp_path, rm_ec);
+                return sendError(sock, req, http::status::service_unavailable,
+                                 "ffmpeg unavailable");
+            }
+            std::error_code size_ec;
+            const auto tmp_size = std::filesystem::file_size(tmp_path, size_ec);
+            if (rc != 0 || size_ec || tmp_size == 0) {
+                Mb::logError("preview: ffmpeg failed for track " + std::to_string(track_id) +
+                             " (" + fmt + "), rc=" + std::to_string(rc));
+                std::filesystem::remove(tmp_path, rm_ec);
+                return sendError(sock, req, http::status::internal_server_error,
+                                 "preview generation failed");
+            }
+            std::error_code rename_ec;
+            std::filesystem::rename(tmp_path, cache_path, rename_ec);
+            if (rename_ec) {
+                Mb::logError("preview: cannot store " + cache_path.string() + ": " +
+                             rename_ec.message());
+                std::filesystem::remove(tmp_path, rm_ec);
+                return sendError(sock, req, http::status::internal_server_error,
+                                 "preview generation failed");
+            }
+        }
+    }
+
+    sendPreviewFile(sock, req, cache_path, fmt);
+}
+
+// Константное по времени сравнение секретов: длина не скрывается (токен
+// владельца фиксированной длины), содержимое — скрывается.
+bool constantTimeEquals(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    if (a.empty()) return true;
+    return CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
+}
+
 }  // namespace
+
+// Публичный доступ к медиа по токену в query (см. mb.http_shared.hpp).
+// Bearer имеет приоритет: при наличии заголовка Authorization query-токен не
+// принимается, решение остаётся за authorized(). Только GET stream/preview.
+bool mediaQueryTokenAuthorized(const Mb::Config& cfg,
+                               const http::request<http::string_body>& req) {
+    if (!cfg.auth_required) return true;  // авторизация выключена — токен не нужен
+    if (cfg.token.empty()) return false;  // пустой токен не должен пускать никого
+    if (req.method() != http::verb::get) return false;
+    if (req.find(http::field::authorization) != req.end()) return false;
+
+    const Route route = parseTarget(std::string(req.target()));
+    const auto& seg = route.segments;
+    const bool media_route =
+        seg.size() == 5 && seg[0] == "api" && seg[1] == "v1" && seg[2] == "tracks" &&
+        (seg[4] == "stream" || seg[4] == "preview");
+    if (!media_route) return false;
+
+    const auto token = queryParam(route.query, "token");
+    if (!token) return false;
+    return constantTimeEquals(*token, cfg.token);
+}
 
 bool routeMedia(Ctx& ctx) {
     auto& sock = ctx.sock;
@@ -110,6 +265,21 @@ bool routeMedia(Ctx& ctx) {
     auto& database = ctx.database;
     auto& plugins = ctx.plugins;
     auto& jobs = ctx.jobs;
+
+    // GET /api/v1/tracks/{id}/preview?fmt=m4a|mp3 — 10-секундное превью с кэшем
+    // в data/preview. Авторизация — общий гейт (Bearer/подпись/?token=).
+    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "preview" &&
+        req.method() == http::verb::get) {
+        const auto id = pathId(sock, req, seg[3]);
+        if (!id) return true;
+        const auto fmt = queryParam(r.query, "fmt").value_or("m4a");
+        if (fmt != "m4a" && fmt != "mp3") {
+            sendError(sock, req, http::status::bad_request, "fmt must be m4a|mp3");
+            return true;
+        }
+        servePreview(sock, req, *id, fmt, cfg.data_dir, database);
+        return true;
+    }
 
     if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "enrich" &&
         req.method() == http::verb::post) {

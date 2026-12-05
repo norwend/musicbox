@@ -117,17 +117,25 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
 
     const bool health = seg.size() == 3 && seg[2] == "healthz";
 
-    // Подписанный доступ к аудио (federation.md §6): стрим одобренного подписчика
-    // может пройти мимо Bearer-gate, если подпись валидна и актор одобрен.
-    // Проверяем ДО gate, чтобы подписанный GET не требовал токен владельца.
-    bool stream_signed = false;
-    if (seg.size() == 5 && seg[2] == "tracks" && seg[4] == "stream" &&
-        req.method() == http::verb::get) {
+    // Публичное медиа (GET stream/preview) пускаем мимо Bearer-gate двумя
+    // способами: подпись федерации (federation.md §6, одобренный подписчик) и
+    // ?token= для клиентов без заголовков (Telegram-бот). Остальные API — только
+    // Bearer. Порядок проверок: Bearer (authorized) → подпись → query-токен.
+    const bool media_get = seg.size() == 5 && seg[2] == "tracks" &&
+                           (seg[4] == "stream" || seg[4] == "preview") &&
+                           req.method() == http::verb::get;
+    const bool bearer_ok = authorized(cfg, req);
+    bool media_signed = false;
+    bool media_token = false;
+    if (!bearer_ok && media_get) {
+        // Проверяем ДО gate, но только когда Bearer не сработал: подписанный GET
+        // не должен требовать токен владельца.
         std::string reason;
-        stream_signed = signedApprovedFollower(req, cfg, database, reason);
+        media_signed = signedApprovedFollower(req, cfg, database, reason);
+        media_token = mediaQueryTokenAuthorized(cfg, req);
     }
 
-    if (!health && !authorized(cfg, req) && !stream_signed) {
+    if (!health && !bearer_ok && !media_signed && !media_token) {
         return sendError(sock, req, http::status::unauthorized, "bearer token required");
     }
 

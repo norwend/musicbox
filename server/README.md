@@ -54,6 +54,7 @@ inotify-watch (дебаунс 1 с → автоскан) — отключить:
 | GET | `/api/v1/library/tracks` | все треки (limit, default 100) |
 | GET | `/api/v1/search?q=` | поиск (title/artist/album) |
 | GET | `/api/v1/tracks/{id}/stream` | аудио: Range (206), ETag/If-Range; `?fmt=alac\|aac256\|aac128` — транскод (chunked, без перемотки) |
+| GET | `/api/v1/tracks/{id}/preview?fmt=m4a\|mp3&token=…` | 10-секундное превью трека: кэш в `data/preview`, `fmt` по умолчанию `m4a`, отдача с `Cache-Control: public, max-age=3600` |
 | POST | `/api/v1/library/scan` | пересканировать корни |
 | GET | `/api/v1/providers?capability=` | реестр аддонов |
 | PATCH | `/api/v1/providers/{id}` | включить/выключить аддон (`{"enabled": true}`) |
@@ -99,6 +100,11 @@ inotify-watch (дебаунс 1 с → автоскан) — отключить:
 | GET | `/api/v1/jobs` | список задач |
 
 Ошибки — RFC 7807 (`application/problem+json`), авторизация — `Authorization: Bearer <token>`.
+Исключение для медиа: `GET /api/v1/tracks/{id}/stream` и `.../preview` принимают токен
+в query (`?token=<token>`), если заголовка Authorization нет, — это нужно клиентам,
+которые не умеют передавать заголовки (например, Telegram-бот). Для остальных API
+query-токен не действует. Подписанный доступ федерации (HTTP Signature) к stream/preview
+сохраняется.
 
 Проект документации: [../docs/architecture.md](../docs/architecture.md),
 [../docs/api/openapi.yaml](../docs/api/openapi.yaml), [../docs/roadmap.md](../docs/roadmap.md).
