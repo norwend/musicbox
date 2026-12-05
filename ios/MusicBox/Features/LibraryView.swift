@@ -4,7 +4,6 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        NavigationStack {
             List(model.albums) { album in
                 NavigationLink(value: album) {
                     AlbumRow(
@@ -17,10 +16,7 @@ struct LibraryView: View {
                         })
                 }
             }
-            .navigationTitle("Библиотека")
-            .navigationDestination(for: Album.self) { album in
-                AlbumView(album: album)
-            }
+            .navigationTitle("Альбомы")
             .overlay {
                 if model.isLoading && model.albums.isEmpty {
                     ProgressView()
@@ -42,7 +38,6 @@ struct LibraryView: View {
                 await model.loadAlbums()
                 await model.loadFavorites()
             }
-        }
     }
 }
 

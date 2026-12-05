@@ -19,15 +19,26 @@ struct RootView: View {
                     .tabItem { Label("Сервер", systemImage: "server.rack") }
             }
             .overlay(alignment: .bottom) {
-                MiniPlayerView(onTap: { showPlayer = true })
+                MiniPlayerView(onTap: {
+                    if player.currentTrack != nil { showPlayer = true }
+                })
                     .padding(.horizontal, 12)
                     .padding(.bottom, 60)  // «таблетка» парит над tab bar
             }
             .environment(player)
             .sheet(isPresented: $showPlayer) {
-                // Sheet наследует environment от presenting-вью (включая player).
                 if let track = player.currentTrack {
-                    NavigationStack { PlayerView(track: track) }
+                    NavigationStack {
+                        PlayerView(track: track)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button("Готово") { showPlayer = false }
+                                }
+                            }
+                    }
+                    .environment(player)
+                } else {
+                    Text("Ничего не играет")
                 }
             }
         }

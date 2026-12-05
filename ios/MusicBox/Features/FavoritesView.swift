@@ -55,7 +55,12 @@ struct FavoritesView: View {
                             FavoriteTile(title: "Альбомы", icon: "opticaldisc")
                         }
                         .buttonStyle(.plain)
-                        FavoriteTile(title: "Треки", icon: "music.note.list", isActive: true)
+                        NavigationLink {
+                            AllTracksView()
+                        } label: {
+                            FavoriteTile(title: "Треки", icon: "music.note.list")
+                        }
+                        .buttonStyle(.plain)
                         NavigationLink {
                             PlaylistsView()
                         } label: {
@@ -68,6 +73,9 @@ struct FavoritesView: View {
                 }
             }
             .navigationTitle("Избранное")
+            .navigationDestination(for: Album.self) { album in
+                AlbumView(album: album)
+            }
         }
     }
 
