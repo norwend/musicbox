@@ -2,12 +2,14 @@
 
 #include "fake_http.hpp"
 #include "mbcore/api.hpp"
+#include "mbcore/capi.h"
 #include "mbcore/library.hpp"
 #include "mbcore/queue.hpp"
 
 #include <iostream>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -223,6 +225,128 @@ void testApiTransportError() {
     if (!albums) CHECK(albums.error().status == 0);
 }
 
+// API-3 (repair, t18 API3-1/API3-3): mbcoreQueueSetShuffle — чистая обёртка
+// Queue::setShuffle: точный JSON, ошибки NULL+out_err и НЕТ side effect на current.
+void testCapiQueueSetShuffle() {
+    MbcoreClient* client = mbcoreClientCreate("http://127.0.0.1:1/", "");
+    CHECK(client != nullptr);
+    if (!client) return;
+    char* err = nullptr;
+
+    char* set = mbcoreQueueSetTracks(client, R"([{"id":1},{"id":2},{"id":3}])", &err);
+    CHECK(set != nullptr);
+    CHECK(err == nullptr);
+    if (set) {
+        CHECK(std::string(set).find("\"count\":3") != std::string::npos);
+        mbFree(set);
+    }
+
+    // До shuffle current пуст → "null".
+    char* before = mbcoreQueueCurrent(client, &err);
+    CHECK(before != nullptr && std::string(before) == "null");
+    if (before) mbFree(before);
+
+    // Включение shuffle не должно менять current (нет side effect).
+    char* on = mbcoreQueueSetShuffle(client, 1, &err);
+    CHECK(on != nullptr);
+    CHECK(err == nullptr);
+    if (on) {
+        CHECK(std::string(on) == R"({"status":"updated"})");
+        mbFree(on);
+    }
+    char* after = mbcoreQueueCurrent(client, &err);
+    CHECK(after != nullptr && std::string(after) == "null");
+    if (after) mbFree(after);
+
+    // Выключение shuffle также не трогает current.
+    char* off = mbcoreQueueSetShuffle(client, 0, &err);
+    CHECK(off != nullptr);
+    if (off) mbFree(off);
+    char* after_off = mbcoreQueueCurrent(client, &err);
+    CHECK(after_off != nullptr && std::string(after_off) == "null");
+    if (after_off) mbFree(after_off);
+
+    // Ошибка: NULL client → NULL + out_err.
+    err = nullptr;
+    CHECK(mbcoreQueueSetShuffle(nullptr, 1, &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) mbFree(err);
+
+    mbcoreClientDestroy(client);
+}
+
+// API-3 (repair, t18 API3-2/API3-3): цепочка playShuffle на уровне C-API —
+// стартовый трек задаётся явным queueNext() (обёртка current не ставит), затем
+// перемешанный порядок фиксируется, и current/next совпадают со стартовым треком.
+void testCapiQueueShufflePlayChain() {
+    MbcoreClient* client = mbcoreClientCreate("http://127.0.0.1:1/", "");
+    CHECK(client != nullptr);
+    if (!client) return;
+    char* err = nullptr;
+    constexpr int kCount = 5;
+
+    char* set = mbcoreQueueSetTracks(
+        client, R"([{"id":1},{"id":2},{"id":3},{"id":4},{"id":5}])", &err);
+    CHECK(set != nullptr);
+    if (set) mbFree(set);
+
+    char* on = mbcoreQueueSetShuffle(client, 1, &err);
+    CHECK(on != nullptr);
+    if (on) mbFree(on);
+
+    // Явный queueNext вместо queueCurrent: чистая обёртка current не ставит.
+    std::vector<std::string> shuffled;
+    char* first = mbcoreQueueNext(client, &err);
+    CHECK(first != nullptr && std::string(first) != "null");
+    if (first) {
+        shuffled.emplace_back(first);
+        mbFree(first);
+    }
+    for (int i = 1; i < kCount; ++i) {
+        char* next = mbcoreQueueNext(client, &err);
+        CHECK(next != nullptr && std::string(next) != "null");
+        if (next) {
+            shuffled.emplace_back(next);
+            mbFree(next);
+        }
+    }
+    CHECK(shuffled.size() == static_cast<std::size_t>(kCount));
+    if (shuffled.size() != static_cast<std::size_t>(kCount)) {
+        mbcoreClientDestroy(client);
+        return;
+    }
+    // Состав тот же, без дубликатов.
+    CHECK(std::set<std::string>(shuffled.begin(), shuffled.end()).size() ==
+          static_cast<std::size_t>(kCount));
+
+    // Фиксация порядка: shuffle off + tracks = перемешанный список.
+    char* off = mbcoreQueueSetShuffle(client, 0, &err);
+    CHECK(off != nullptr);
+    if (off) mbFree(off);
+    std::string shuffled_json = "[";
+    for (std::size_t i = 0; i < shuffled.size(); ++i) {
+        if (i > 0) shuffled_json += ",";
+        shuffled_json += shuffled[i];
+    }
+    shuffled_json += "]";
+    char* reset = mbcoreQueueSetTracks(client, shuffled_json.c_str(), &err);
+    CHECK(reset != nullptr);
+    if (reset) mbFree(reset);
+
+    // current и next совпадают с запущенным (стартовым) треком.
+    char* start = mbcoreQueueNext(client, &err);
+    CHECK(start != nullptr && std::string(start) == shuffled[0]);
+    if (start) mbFree(start);
+    char* current = mbcoreQueueCurrent(client, &err);
+    CHECK(current != nullptr && std::string(current) == shuffled[0]);
+    if (current) mbFree(current);
+    char* next = mbcoreQueueNext(client, &err);
+    CHECK(next != nullptr && std::string(next) == shuffled[1]);
+    if (next) mbFree(next);
+
+    mbcoreClientDestroy(client);
+}
+
 void testLibrary() {
     MBCore::FakeHttpClient fake({
         {"http://x/api/v1/library/albums?sort=artist",
@@ -254,6 +378,8 @@ int main() {
     testApiSearchEncoding();
     testApiErrorStatus();
     testApiTransportError();
+    testCapiQueueSetShuffle();
+    testCapiQueueShufflePlayChain();
     testLibrary();
 
     if (g_failures == 0) {

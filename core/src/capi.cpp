@@ -706,12 +706,8 @@ char* mbcoreQueueSetShuffle(MbcoreClient* client, int on, char** out_err) {
         return nullptr;
     }
     auto* impl = reinterpret_cast<ClientImpl*>(client);
+    // Чистая обёртка Queue::setShuffle: current не меняем (API-3 / t18 finding API3-1).
     impl->queue.setShuffle(on != 0);
-    // Включение shuffle делает текущим первый трек перемешанного порядка:
-    // AppModel.playShuffle (ui-spec §18 API-3) сразу читает queueCurrent().
-    if (on != 0 && impl->queue.current() == nullptr && !impl->queue.tracks().empty()) {
-        impl->queue.next();
-    }
     return finishJsonOrError(json{{"status", "updated"}}, out_err);
 }
 

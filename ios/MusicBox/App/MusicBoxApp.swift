@@ -283,12 +283,29 @@ final class AppModel {
     }
 
     /// Перемешать (ui-spec §18, API-3): queueSetTracks(tracks) → mbcoreQueueSetShuffle(on:1)
-    /// → queueCurrent() → player.play(track:queue:); стартовый трек — первый перемешанный.
+    /// → queueNext()/queueCurrent() → player.play(track:queue:). mbcoreQueueSetShuffle —
+    /// чистая обёртка и current не ставит, поэтому стартовый трек берём явным queueNext().
+    /// Перемешанный порядок собираем из mbcore и фиксируем в очереди (shuffle off):
+    /// player.play не пере-наполняет очередь, current/next/upNext совпадают с треком.
     func playShuffle(_ tracks: [Track]) async {
+        guard !tracks.isEmpty else { return }
         do {
             _ = try await client.queueSetTracks(tracks)
             try await client.queueSetShuffle(on: true)
+            _ = try await client.queueNext()
             guard let track = try await client.queueCurrent() else { return }
+
+            // Собираем перемешанный порядок: queueNext двигает current по order_.
+            var shuffled = [track]
+            for _ in 1..<tracks.count {
+                guard let next = try await client.queueNext() else { break }
+                shuffled.append(next)
+            }
+            // Фиксируем порядок: shuffle off + tracks = перемешанный список, current — старт.
+            try await client.queueSetShuffle(on: false)
+            _ = try await client.queueSetTracks(shuffled)
+            _ = try await client.queueNext()
+
             let url = try await client.streamUrl(trackId: track.id)
             await player.play(
                 track: track,
@@ -297,7 +314,8 @@ final class AppModel {
                 artworkID: artworkID(forTrack: track),
                 client: client,
                 artworkCacheDir: artworkCacheDir,
-                queue: tracks)
+                queue: shuffled,
+                queueAlreadyPrepared: true)
         } catch {
             playbackError = L10n.message(for: error)
         }

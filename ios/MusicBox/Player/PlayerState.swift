@@ -50,6 +50,9 @@ final class PlayerState {
 
     /// Запуск трека + наполнение очереди mbcore. `queue` — список начиная с
     /// текущего трека ([tapped, ...up-next]); mbcore делает tapped-трек текущим.
+    /// `queueAlreadyPrepared` — очередь mbcore уже наполнена вызывающим (shuffle):
+    /// не пере-наполняем её и не двигаем current, чтобы mbcore current/next/upNext
+    /// совпадали с запущенным треком (t18 finding API3-2).
     func play(
         track: Track,
         streamUrl: URL,
@@ -57,14 +60,15 @@ final class PlayerState {
         artworkID: String? = nil,
         client: CoreClient? = nil,
         artworkCacheDir: String? = nil,
-        queue: [Track] = []
+        queue: [Track] = [],
+        queueAlreadyPrepared: Bool = false
     ) async {
         self.token = token
         self.client = client
         self.artworkCacheDir = artworkCacheDir
         self.upNext = Array(queue.dropFirst())
 
-        if let client, !queue.isEmpty {
+        if !queueAlreadyPrepared, let client, !queue.isEmpty {
             _ = try? await client.queueSetTracks(queue)
             _ = try? await client.queueNext()  // текущим становится queue[0]
         }
