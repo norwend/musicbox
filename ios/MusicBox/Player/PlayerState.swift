@@ -65,7 +65,7 @@ final class PlayerState {
         self.upNext = Array(queue.dropFirst())
 
         if let client, !queue.isEmpty {
-            try? await client.queueSetTracks(queue)
+            _ = try? await client.queueSetTracks(queue)
             _ = try? await client.queueNext()  // текущим становится queue[0]
         }
 
@@ -186,7 +186,7 @@ final class PlayerState {
         itemStatusObservation = nil
         if let itemEndedObserver {
             NotificationCenter.default.removeObserver(itemEndedObserver)
-            itemEndedObserver = nil
+            self.itemEndedObserver = nil
         }
         avPlayer?.pause()
         avPlayer = nil
