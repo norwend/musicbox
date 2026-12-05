@@ -5,62 +5,208 @@ info:
   description: |
     REST API персонального музыкального сервера MusicBox.
     Это целевой контракт; реализованное подмножество — в server/README.md и в
-    docs/roadmap.md («Статус реализации»). Фаза 1 — всё, кроме помеченных `x-phase: 3`
-    (федерация).
-    Авторизация: `Authorization: Bearer <token>` (кроме federation-эндпоинтов — HTTP Signatures).
+    docs/roadmap.md («Статус реализации»).
+
+    База: `servers.url` — корень сервера. Все REST-маршруты живут под `/api/v1`,
+    федерация — от корня (`/federation/*`, `/.well-known/*`, `/nodeinfo/2.1`),
+    WebSocket-шина — `/ws`.
+
+    Авторизация: `Authorization: Bearer <token>` (кроме публичной федерации —
+    HTTP Signatures, и медиа-стрима — подпись/`?token=`).
     Ошибки: RFC 7807 `application/problem+json`. Пагинация: курсорная (`cursor`, `limit`, `next_cursor`).
+
+    Маршруты, помеченные `x-plan`, ещё не реализованы в коде — это план по
+    `docs/specs/auth.md` (AUTH-4), `docs/specs/plugins-v4.md` (PLUG-4…PLUG-6) и
+    `docs/specs/ui-spec.md` §18 (API-1).
 servers:
-  - url: https://{host}/api/v1
+  - url: https://{host}
+    description: Корень сервера (REST — под /api/v1, федерация и /ws — от корня)
     variables:
       host:
         default: music.example.com
 tags:
+  - name: health
   - name: auth
+  - name: profile
   - name: library
   - name: tracks
   - name: playlists
   - name: ingestion
   - name: providers
+  - name: plugins
   - name: federation
 paths:
-  /auth/login:
+  # ---- служебное (без Bearer) ----
+  /api/v1/healthz:
+    get:
+      tags: [health]
+      operationId: getHealthz
+      summary: Проверка живости (без Bearer)
+      security: []
+      responses:
+        "200":
+          description: Сервер жив
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version]
+                properties:
+                  status: { type: string, example: ok }
+                  version: { type: string }
+
+  # ---- авторизация владельца (план: AUTH-4, фаза 5) ----
+  /api/v1/auth/login:
+    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
     post:
       tags: [auth]
-      summary: Вход по паролю владельца (фаза 1 — один пользователь)
+      operationId: authLogin
+      x-plan: AUTH-4
+      summary: Вход владельца по паролю (план, AUTH-4)
+      security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [password]
+              required: [username, password]
               properties:
-                password: { type: string }
+                username: { type: string }
+                password: { type: string, format: password }
       responses:
         "200":
-          description: Токен доступа
+          description: Токен доступа и профиль владельца
           content:
             application/json:
               schema:
                 type: object
+                required: [token, expires_at]
                 properties:
                   token: { type: string }
-                  expires_at: { type: string, format: date-time }
+                  expires_at: { type: integer, format: int64, description: "unix-время" }
+                  profile: { $ref: "#/components/schemas/Profile" }
+        "400":
+          description: "invalid_request (нет username/password или это не строки)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401":
+          description: "invalid_credentials"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503":
+          description: "auth_not_configured (пароль не задан при старте)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /api/v1/auth/logout:
+    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
+    post:
+      tags: [auth]
+      operationId: authLogout
+      x-plan: AUTH-4
+      summary: Выход — отзыв текущей сессии (план, AUTH-4)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "204":
+          description: Сессия помечена revoked (bootstrap-токен не отзывается)
         "401": { $ref: "#/components/responses/Problem" }
 
-  /library/albums:
-    get:
-      tags: [library]
-      summary: Список альбомов с сортировкой и фильтрами
-      parameters:
-        - { $ref: "#/components/parameters/sortAlbums" }
-        - { $ref: "#/components/parameters/year" }
-        - { $ref: "#/components/parameters/genre" }
-        - { $ref: "#/components/parameters/cursor" }
-        - { $ref: "#/components/parameters/limit" }
+  /api/v1/auth/change-password:
+    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
+    post:
+      tags: [auth]
+      operationId: authChangePassword
+      x-plan: AUTH-4
+      summary: Смена пароля владельца (план, AUTH-4)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [old_password, new_password]
+              properties:
+                old_password: { type: string, format: password }
+                new_password: { type: string, format: password }
       responses:
         "200":
-          description: Страница альбомов
+          description: Новый токен; все прочие сессии отозваны
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at]
+                properties:
+                  token: { type: string }
+                  expires_at: { type: integer, format: int64, description: "unix-время" }
+        "400":
+          description: "invalid_request (нет полей) или invalid_password (политика)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401":
+          description: "invalid_credentials (старый пароль неверен)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  # ---- профиль владельца (реализовано) ----
+  /api/v1/profile:
+    get:
+      tags: [profile]
+      operationId: getProfile
+      summary: Профиль владельца
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Профиль
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Profile" }
+        "401": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [profile]
+      operationId: updateProfile
+      summary: Изменить display_name (1..100 символов)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "200":
+          description: Обновлённый профиль
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Profile" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  # ---- библиотека ----
+  /api/v1/library/albums:
+    get:
+      tags: [library]
+      operationId: listAlbums
+      summary: Список альбомов с сортировкой
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/sortAlbums" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 500 }
+      responses:
+        "200":
+          description: Альбомы (без курсора — отдаётся срез по limit)
           content:
             application/json:
               schema:
@@ -69,12 +215,14 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Album" }
-                  next_cursor: { type: [string, "null"] }
         "401": { $ref: "#/components/responses/Problem" }
 
-  /library/albums/{id}:
+  /api/v1/library/albums/{id}:
     get:
       tags: [library]
+      operationId: getAlbum
+      summary: Альбом с треками
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
       responses:
@@ -90,21 +238,49 @@ paths:
                       tracks:
                         type: array
                         items: { $ref: "#/components/schemas/Track" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
-  /library/artists:
+  /api/v1/library/albums/{id}/favorite:
+    post:
+      tags: [library]
+      operationId: favoriteAlbum
+      summary: Добавить альбом в избранное
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "204": { description: Добавлено }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [library]
+      operationId: unfavoriteAlbum
+      summary: Убрать альбом из избранного
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "204": { description: Убрано }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/library/artists:
     get:
       tags: [library]
+      operationId: listArtists
       summary: Список исполнителей
+      security: [{ BearerAuth: [] }]
       parameters:
-        - name: sort
+        - name: limit
           in: query
-          schema: { type: string, enum: [name, album_count], default: name }
-        - { $ref: "#/components/parameters/cursor" }
-        - { $ref: "#/components/parameters/limit" }
+          schema: { type: integer, minimum: 1, maximum: 500, default: 500 }
       responses:
         "200":
-          description: Страница исполнителей
+          description: Исполнители
           content:
             application/json:
               schema:
@@ -113,44 +289,24 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Artist" }
-                  next_cursor: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Problem" }
 
-  /library/artists/{id}:
+  /api/v1/library/tracks:
     get:
       tags: [library]
-      parameters:
-        - { $ref: "#/components/parameters/id" }
-      responses:
-        "200":
-          description: Исполнитель с альбомами и появлениями
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/Artist"
-                  - type: object
-                    properties:
-                      albums:
-                        type: array
-                        items: { $ref: "#/components/schemas/Album" }
-                      appears_on:
-                        type: array
-                        items: { $ref: "#/components/schemas/Album" }
-        "404": { $ref: "#/components/responses/Problem" }
-
-  /library/tracks:
-    get:
-      tags: [library]
-      summary: Треки по фильтрам (recent/favorites/needs_enrich)
+      operationId: listTracks
+      summary: Треки по фильтрам (recent/favorites/needs_enrich/missing)
+      security: [{ BearerAuth: [] }]
       parameters:
         - name: filter
           in: query
           schema: { type: string, enum: [recent, favorites, needs_enrich, missing] }
-        - { $ref: "#/components/parameters/cursor" }
-        - { $ref: "#/components/parameters/limit" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
       responses:
         "200":
-          description: Страница треков
+          description: Треки
           content:
             application/json:
               schema:
@@ -159,73 +315,177 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Track" }
-                  next_cursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
 
-  /library/years:
-    get:
+  /api/v1/library/enrich:
+    post:
       tags: [library]
-      summary: "Фасеты: годы и жанры библиотеки"
+      operationId: enrichLibrary
+      summary: Массовое обогащение библиотеки (job)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                apply: { type: string, enum: [tags, covers, lyrics, all], default: tags }
+                scope: { type: string, enum: [missing, all], default: missing }
+                limit: { type: integer, minimum: 1, maximum: 500, default: 50 }
       responses:
-        "200":
-          description: Распределение по годам/жанрам
+        "202":
+          description: Задача поставлена
           content:
             application/json:
               schema:
                 type: object
+                required: [id, status, kind]
                 properties:
-                  years:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        year: { type: integer }
-                        album_count: { type: integer }
-                  genres:
-                    type: array
-                    items: { type: string }
+                  id: { type: string }
+                  status: { type: string, example: queued }
+                  kind: { type: string, example: enrich }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
 
-  /search:
+  /api/v1/library/scan:
+    post:
+      tags: [ingestion]
+      operationId: scanLibrary
+      summary: Пересканировать корни библиотеки
+      security: [{ BearerAuth: [] }]
+      responses:
+        "202":
+          description: Задача поставлена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, kind]
+                properties:
+                  id: { type: string }
+                  status: { type: string, example: queued }
+                  kind: { type: string, example: scan }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/search:
     get:
       tags: [library]
-      summary: Полнотекстовый поиск (FTS5)
+      operationId: search
+      summary: Полнотекстовый поиск (FTS5, только треки)
+      security: [{ BearerAuth: [] }]
       parameters:
         - name: q
           in: query
           required: true
           schema: { type: string, minLength: 1 }
-        - { $ref: "#/components/parameters/cursor" }
-        - { $ref: "#/components/parameters/limit" }
       responses:
         "200":
-          description: Результаты поиска
+          description: Найденные треки
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  albums:  { type: array, items: { $ref: "#/components/schemas/Album" } }
-                  artists: { type: array, items: { $ref: "#/components/schemas/Artist" } }
-                  tracks:  { type: array, items: { $ref: "#/components/schemas/Track" } }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Track" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
 
-  /tracks/{id}:
+  /api/v1/favorites:
     get:
-      tags: [tracks]
-      parameters:
-        - { $ref: "#/components/parameters/id" }
+      tags: [library]
+      operationId: listFavorites
+      summary: Избранное (треки, альбомы, плейлисты)
+      security: [{ BearerAuth: [] }]
       responses:
         "200":
-          description: Трек
+          description: Избранное
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Track" }
+              schema:
+                type: object
+                properties:
+                  tracks:
+                    type: array
+                    items: { $ref: "#/components/schemas/Track" }
+                  albums:
+                    type: array
+                    items: { $ref: "#/components/schemas/Album" }
+                  playlists:
+                    type: array
+                    items: { $ref: "#/components/schemas/Playlist" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/plays/recent:
+    get:
+      tags: [library]
+      operationId: listRecentPlays
+      summary: Недавние прослушивания (дедуп по треку)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Недавние прослушивания
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        track: { $ref: "#/components/schemas/Track" }
+                        played_at: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/recommendations:
+    get:
+      tags: [library]
+      operationId: getRecommendations
+      summary: Рекомендации от провайдеров recommend
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: track_id
+          in: query
+          required: true
+          schema: { type: integer, format: int64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 5 }
+      responses:
+        "200":
+          description: Карточки рекомендаций и ошибки провайдеров
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object, additionalProperties: true } }
+                  errors: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
-  /tracks/{id}/stream:
+  # ---- треки ----
+  /api/v1/tracks/{id}/stream:
     get:
       tags: [tracks]
+      operationId: streamTrack
       summary: |
-        Стрим аудио. Обязательна поддержка Range (206, If-Range).
+        Стрим аудио. Обязательна поддержка Range (206, If-Range, ETag).
         fmt=original доступен для MP3/AAC/ALAC; alac/aac256/aac128 — транскод для любых форматов.
+        Доступ: Bearer, подпись федерации (одобренный подписчик) или ?token=.
+      security:
+        - BearerAuth: []
+        - {}
       parameters:
         - { $ref: "#/components/parameters/id" }
         - name: fmt
@@ -238,6 +498,7 @@ paths:
             Content-Length: { schema: { type: integer } }
             Content-Type: { schema: { type: string } }
             Accept-Ranges: { schema: { type: string, example: bytes } }
+            ETag: { schema: { type: string } }
           content:
             audio/*: { schema: { type: string, format: binary } }
         "206":
@@ -245,20 +506,76 @@ paths:
           headers:
             Content-Range: { schema: { type: string, example: "bytes 0-1023/52428800" } }
             Accept-Ranges: { schema: { type: string, example: bytes } }
+            ETag: { schema: { type: string } }
           content:
             audio/*: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
-        "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "416": { description: Range Not Satisfiable }
+        "500": { $ref: "#/components/responses/Problem" }
 
-  /tracks/{id}/lyrics:
+  /api/v1/tracks/{id}/preview:
     get:
       tags: [tracks]
+      operationId: previewTrack
+      summary: 10-секундное превью трека (кэш в data/preview)
+      security:
+        - BearerAuth: []
+        - {}
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - name: fmt
+          in: query
+          schema: { type: string, enum: [m4a, mp3], default: m4a }
+      responses:
+        "200":
+          description: Аудио-превью
+          content:
+            audio/*: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+        "503": { description: ffmpeg недоступен }
+
+  /api/v1/tracks/{id}/favorite:
+    post:
+      tags: [tracks]
+      operationId: favoriteTrack
+      summary: Добавить трек в избранное
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "204": { description: Добавлено }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [tracks]
+      operationId: unfavoriteTrack
+      summary: Убрать трек из избранного
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "204": { description: Убрано }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/tracks/{id}/lyrics:
+    get:
+      tags: [tracks]
+      operationId: getLyrics
+      summary: Тексты (обычные и/или синхронизированные LRC), кэш track_lyrics
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
       responses:
         "200":
-          description: Тексты (обычные и/или синхронизированные LRC)
+          description: Тексты
           content:
             application/json:
               schema:
@@ -267,12 +584,16 @@ paths:
                   plain: { type: [string, "null"] }
                   synced: { type: [string, "null"] }
                   source: { type: string, example: lrclib }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
-  /tracks/{id}/scrobble:
+  /api/v1/tracks/{id}/scrobble:
     post:
       tags: [tracks]
+      operationId: scrobbleTrack
       summary: Событие воспроизведения (для last.fm/bridge/Listen)
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
       requestBody:
@@ -286,15 +607,27 @@ paths:
                 event: { type: string, enum: [start, play, pause, complete] }
                 position: { type: number, description: "секунды" }
                 duration: { type: number }
-                source: { type: string, enum: [local, remote], default: local }
       responses:
-        "202": { description: Принято (обработка асинхронная) }
+        "202":
+          description: Событие принято
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scrobbled: { type: boolean }
+                  providers: { type: array, items: { type: string } }
+                  errors: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
-  /tracks/{id}/metadata:
+  /api/v1/tracks/{id}/metadata:
     patch:
       tags: [tracks]
+      operationId: updateTrackMetadata
       summary: Ручная правка метаданных (source=manual)
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
       requestBody:
@@ -305,7 +638,11 @@ paths:
               type: object
               properties:
                 title: { type: string }
-                artists: { type: array, items: { type: string } }
+                artist: { type: string }
+                artists:
+                  type: array
+                  items: { type: string }
+                  description: "альтернатива artist: берётся первый элемент"
                 album: { type: string }
                 year: { type: integer }
                 genre: { type: [string, "null"] }
@@ -325,59 +662,110 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Track" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
-  /tracks/{id}/enrich:
+  /api/v1/tracks/{id}/enrich:
     post:
       tags: [tracks]
-      summary: Запустить обогащение метаданных (конвейер аддонов)
+      operationId: enrichTrack
+      summary: Запустить обогащение метаданных трека (job)
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                force: { type: boolean, default: false }
       responses:
         "202":
           description: Задача поставлена
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Job" }
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { type: string, example: queued }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
-  /artwork/{id}:
+  /api/v1/tracks/{id}/menu:
+    # план: PLUG-5 — в коде ещё не реализовано (фаза 6).
+    get:
+      tags: [plugins]
+      operationId: getTrackMenu
+      x-plan: PLUG-5
+      summary: Меню трека от плагинов (план, PLUG-5)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "200":
+          description: Агрегированные пункты меню всех плагинов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [plugin, id, title, action]
+                      properties:
+                        plugin: { type: string }
+                        id: { type: string }
+                        title: { type: string }
+                        symbol: { type: string, description: "SF Symbols; клиент валидирует" }
+                        action:
+                          type: object
+                          properties:
+                            type: { type: string, example: plugin_action }
+                            action_id: { type: string }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/artwork/{id}:
     get:
       tags: [library]
-      summary: Обложка
+      operationId: getArtwork
+      summary: Обложка альбома (id альбома)
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
         - name: size
           in: query
+          description: "принимается, но варианты не генерируются: отдаётся сохранённый JPEG"
           schema: { type: integer, enum: [128, 256, 512, 1200], default: 512 }
       responses:
         "200":
           description: JPEG
           content:
             image/jpeg: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
-  /playlists:
+  # ---- плейлисты ----
+  /api/v1/playlists:
     get:
       tags: [playlists]
+      operationId: listPlaylists
+      summary: Плейлисты пользователя
+      security: [{ BearerAuth: [] }]
       responses:
         "200":
-          description: Плейлисты пользователя
+          description: Плейлисты
           content:
             application/json:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Playlist" }
+        "401": { $ref: "#/components/responses/Problem" }
     post:
       tags: [playlists]
+      operationId: createPlaylist
       summary: Создать плейлист
+      security: [{ BearerAuth: [] }]
       requestBody:
         required: true
         content:
@@ -391,15 +779,27 @@ paths:
                 visibility: { type: string, enum: [private, friends, public], default: private }
       responses:
         "201":
+          description: Созданный плейлист
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Playlist" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
 
-  /playlists/{id}:
+  /api/v1/playlists/{id}:
     parameters:
       - { $ref: "#/components/parameters/id" }
     get:
       tags: [playlists]
+      operationId: getPlaylist
+      x-plan: API-1
+      summary: Плейлист с треками (детали)
+      description: |
+        план API-1 (ui-spec §18): детали отдают треки в поле `items`.
+        Текущая реализация в коде отдаёт то же содержимое в поле `tracks`
+        (дельта зафиксирована; серверная задача API-1 переведёт на `items`).
+      security: [{ BearerAuth: [] }]
       responses:
         "200":
           description: Плейлист с треками
@@ -410,12 +810,17 @@ paths:
                   - $ref: "#/components/schemas/Playlist"
                   - type: object
                     properties:
-                      tracks:
+                      items:
                         type: array
                         items: { $ref: "#/components/schemas/Track" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
-    put:
+    patch:
       tags: [playlists]
+      operationId: updatePlaylist
+      summary: Изменить плейлист
+      security: [{ BearerAuth: [] }]
       requestBody:
         required: true
         content:
@@ -428,20 +833,32 @@ paths:
                 visibility: { type: string, enum: [private, friends, public] }
       responses:
         "200":
+          description: Обновлённый плейлист
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Playlist" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [playlists]
+      operationId: deletePlaylist
+      summary: Удалить плейлист
+      security: [{ BearerAuth: [] }]
       responses:
         "204": { description: Удалён }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
-  /playlists/{id}/items:
+  /api/v1/playlists/{id}/items:
     parameters:
       - { $ref: "#/components/parameters/id" }
     post:
       tags: [playlists]
+      operationId: addPlaylistItems
       summary: Добавить треки
+      security: [{ BearerAuth: [] }]
       requestBody:
         required: true
         content:
@@ -454,9 +871,14 @@ paths:
                 position: { type: integer }
       responses:
         "204": { description: Добавлено }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [playlists]
+      operationId: removePlaylistItems
       summary: Убрать треки
+      security: [{ BearerAuth: [] }]
       requestBody:
         required: true
         content:
@@ -468,11 +890,43 @@ paths:
                 track_ids: { type: array, items: { type: string } }
       responses:
         "204": { description: Убрано }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
-  /upload:
+  /api/v1/playlists/{id}/favorite:
+    post:
+      tags: [playlists]
+      operationId: favoritePlaylist
+      summary: Добавить плейлист в избранное
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "204": { description: Добавлено }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [playlists]
+      operationId: unfavoritePlaylist
+      summary: Убрать плейлист из избранного
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      responses:
+        "204": { description: Убрано }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  # ---- загрузка/импорт/задачи ----
+  /api/v1/upload:
     post:
       tags: [ingestion]
+      operationId: uploadFiles
       summary: Загрузка файлов на сервер (multipart)
+      security: [{ BearerAuth: [] }]
       requestBody:
         required: true
         content:
@@ -484,39 +938,77 @@ paths:
                 files:
                   type: array
                   items: { type: string, format: binary }
-                album_hint: { type: string }
       responses:
         "202":
+          description: Задача поставлена
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Job" }
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { type: string, example: queued }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
 
-  /import:
+  /api/v1/import:
     post:
       tags: [ingestion]
+      operationId: importFromProvider
       summary: Импорт из источника-аддона
+      security: [{ BearerAuth: [] }]
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [source, params]
+              required: [source]
               properties:
                 source: { type: string, example: bandcamp }
                 params: { type: object, additionalProperties: true }
       responses:
         "202":
+          description: Задача поставлена
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Job" }
-        "404":
-          description: Неизвестный/выключенный источник
-          $ref: "#/components/responses/Problem"
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { type: string, example: queued }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
 
-  /jobs/{id}:
+  /api/v1/jobs:
     get:
       tags: [ingestion]
+      operationId: listJobs
+      summary: Все задачи
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Задачи
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Job" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/jobs/{id}:
+    get:
+      tags: [ingestion]
+      operationId: getJob
+      summary: Статус задачи
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
       responses:
@@ -525,59 +1017,39 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Job" }
+        "401": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
-  /library/scan:
-    post:
-      tags: [ingestion]
-      summary: Пересканировать корни библиотеки
-      responses:
-        "202":
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Job" }
-
-  /library/organize:
-    post:
-      tags: [ingestion]
-      summary: |
-        Опциональная «организация»: копии/hardlink в data/organized/.
-        Оригиналы не перемещаются никогда.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                mode: { type: string, enum: [hardlink, copy], default: hardlink }
-      responses:
-        "202":
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Job" }
-
-  /providers:
+  # ---- провайдеры/аддоны ----
+  /api/v1/providers:
     get:
       tags: [providers]
+      operationId: listProviders
       summary: Аддоны сервера (discovery для клиента)
+      security: [{ BearerAuth: [] }]
       parameters:
         - name: capability
           in: query
           schema: { type: string, example: import.source }
       responses:
         "200":
-          description: Активные аддоны с формами и конфигами
+          description: Активные аддоны с формами
           content:
             application/json:
               schema:
-                type: array
-                items: { $ref: "#/components/schemas/Provider" }
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Provider" }
+        "401": { $ref: "#/components/responses/Problem" }
 
-  /providers/{id}:
+  /api/v1/providers/{id}:
     patch:
       tags: [providers]
-      summary: Включить/выключить/настроить аддон
+      operationId: setProviderEnabled
+      summary: Включить/выключить аддон
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
       requestBody:
@@ -586,19 +1058,25 @@ paths:
           application/json:
             schema:
               type: object
+              required: [enabled]
               properties:
                 enabled: { type: boolean }
-                config: { type: object, additionalProperties: true }
       responses:
         "200":
+          description: Обновлённый аддон
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Provider" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
-  /providers/{id}/config:
+  /api/v1/providers/{id}/config:
     get:
       tags: [providers]
+      operationId: getProviderConfig
       summary: Конфиг аддона-провайдера из БД
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
       responses:
@@ -609,10 +1087,14 @@ paths:
               schema:
                 type: object
                 properties:
-                  config: { type: object, additionalProperties: true, nullable: true }
+                  config: { type: [object, "null"], additionalProperties: true }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     patch:
       tags: [providers]
+      operationId: setProviderConfig
       summary: Задать конфиг аддона (сохраняется в БД и применяется через configure)
+      security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
       requestBody:
@@ -621,55 +1103,217 @@ paths:
           application/json:
             schema:
               type: object
+              required: [config]
               properties:
                 config: { type: object, additionalProperties: true }
-              required: [config]
       responses:
         "200":
+          description: Обновлённый аддон
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Provider" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
-  /packs:
-    get:
+  /api/v1/providers/{id}/search:
+    post:
       tags: [providers]
-      summary: Клиентские паки (после авторизации)
+      operationId: searchProvider
+      summary: Поиск через metadata-провайдер
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string }
       responses:
         "200":
-          description: Манифесты паков
+          description: Ответ провайдера (JSON как есть)
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { description: "provider disabled" }
+        "502": { description: "Ошибка провайдера" }
+
+  /api/v1/packs:
+    get:
+      tags: [providers]
+      operationId: listPacks
+      summary: Клиентские паки (после авторизации)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Манифесты паков из packs_dir
           content:
             application/json:
               schema:
-                type: array
-                items: { $ref: "#/components/schemas/Pack" }
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Pack" }
+        "401": { $ref: "#/components/responses/Problem" }
 
-  /packs/{id}/activate:
-    post:
-      tags: [providers]
-      parameters:
-        - { $ref: "#/components/parameters/id" }
+  # ---- лента и меню плагинов (план: PLUG-4…PLUG-6, фаза 6) ----
+  /api/v1/feed:
+    # план: PLUG-4 — в коде ещё не реализовано (фаза 6).
+    get:
+      tags: [plugins]
+      operationId: getFeed
+      x-plan: PLUG-4
+      summary: Агрегированная лента (ядро + секции плагинов) (план, PLUG-4)
+      security: [{ BearerAuth: [] }]
       responses:
         "200":
-          description: Пак активирован (манифест + URL ресурсов)
+          description: Секции ленты (recent, recommendations, plugin:*)
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Pack" }
+              schema:
+                type: object
+                properties:
+                  sections:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, title, kind]
+                      properties:
+                        id: { type: string, example: "plugin:org.musicbox.example.mock" }
+                        title: { type: string }
+                        kind: { type: string, enum: [recent, cards] }
+                        items: { type: array, items: { type: object, additionalProperties: true } }
+        "401": { $ref: "#/components/responses/Problem" }
 
+  /api/v1/plugins/menu/profile:
+    # план: PLUG-6 — в коде ещё не реализовано (фаза 6).
+    get:
+      tags: [plugins]
+      operationId: getPluginProfileMenu
+      x-plan: PLUG-6
+      summary: Пункты «Расширения» для профиля (план, PLUG-6)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Пункты меню плагинов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/plugins/menu/server:
+    # план: PLUG-6 — в коде ещё не реализовано (фаза 6).
+    get:
+      tags: [plugins]
+      operationId: getPluginServerMenu
+      x-plan: PLUG-6
+      summary: Пункты «Расширения» для вкладки «Сервер» (план, PLUG-6)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Пункты меню плагинов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/plugins/{plugin_id}/actions/{action_id}:
+    # план: PLUG-5 — в коде ещё не реализовано (фаза 6).
+    post:
+      tags: [plugins]
+      operationId: runPluginAction
+      x-plan: PLUG-5
+      summary: Выполнить действие пункта меню плагина (план, PLUG-5)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: action_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                track: { $ref: "#/components/schemas/Track" }
+      responses:
+        "200":
+          description: Ответ плагина (toast/navigate или {})
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  toast: { type: string }
+                  navigate:
+                    type: object
+                    properties:
+                      type: { type: string, example: url }
+                      url: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404":
+          description: "unknown_action"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  # ---- WebSocket-шина ----
   /ws:
     get:
       tags: [providers]
+      operationId: openEventBus
       summary: |
         WebSocket-шина событий: library.updated, track.enriched, providers.changed,
         pack.updated, import_complete; (фаза 3) friend.now_playing, friend_activity.
+        Токен передаётся в query `?token=` (headerless-клиенты).
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: false
+          schema: { type: string }
       responses:
         "101":
-          description: Переключение протокола (обмен JSON-сообщениями)
+          description: Переключение протокола (обмен JSON-сообщениями, текстовые фреймы)
+        "401": { $ref: "#/components/responses/Problem" }
 
+  # ---- федерация: публичные маршруты (x-phase: 3; HTTP Signatures / без Bearer) ----
   /.well-known/webfinger:
     x-phase: 3
     get:
       tags: [federation]
+      operationId: getWebfinger
       summary: WebFinger (RFC 7033)
+      security: []
       parameters:
         - name: resource
           in: query
@@ -679,22 +1323,43 @@ paths:
         "200":
           description: JSON Resource Descriptor
           content:
-            application/jrd+json: {}
+            application/jrd+json: { schema: { type: object, additionalProperties: true } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /.well-known/nodeinfo:
     x-phase: 3
     get:
       tags: [federation]
+      operationId: getNodeInfoDiscovery
+      summary: Ссылка на NodeInfo 2.1
+      security: []
       responses:
         "200":
-          description: Ссылка на NodeInfo 2.1
+          description: Discovery-документ
           content:
-            application/json: {}
+            application/json: { schema: { type: object, additionalProperties: true } }
+
+  /nodeinfo/2.1:
+    x-phase: 3
+    get:
+      tags: [federation]
+      operationId: getNodeInfo
+      summary: NodeInfo 2.1
+      security: []
+      responses:
+        "200":
+          description: NodeInfo
+          content:
+            application/json: { schema: { type: object, additionalProperties: true } }
 
   /federation/actors/{name}:
     x-phase: 3
     get:
       tags: [federation]
+      operationId: getActor
+      summary: ActivityPub Actor (JSON-LD)
+      security: []
       parameters:
         - name: name
           in: path
@@ -702,29 +1367,435 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: ActivityPub Actor (JSON-LD)
+          description: ActivityPub Actor
           content:
-            application/activity+json: {}
+            application/activity+json: { schema: { type: object, additionalProperties: true } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /federation/inbox:
+    x-phase: 3
+    post:
+      tags: [federation]
+      operationId: receiveInbox
+      summary: Приём активностей (HTTP Signatures обязательны)
+      security: []
+      responses:
+        "202": { description: Принято }
+        "401": { $ref: "#/components/responses/Problem" }
 
   /federation/actors/{name}/inbox:
     x-phase: 3
     post:
       tags: [federation]
-      summary: Приём активностей (HTTP Signatures обязательны)
+      operationId: receiveActorInbox
+      summary: Приём активностей для актора (HTTP Signatures обязательны)
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
       responses:
         "202": { description: Принято }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /federation/actors/{name}/outbox:
     x-phase: 3
     get:
       tags: [federation]
+      operationId: getOutbox
+      summary: OrderedCollection исходящих активностей
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
       responses:
         "200":
-          description: OrderedCollection активностей
+          description: OrderedCollection
           content:
-            application/activity+json: {}
+            application/activity+json: { schema: { type: object, additionalProperties: true } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /federation/actors/{name}/followers:
+    x-phase: 3
+    get:
+      tags: [federation]
+      operationId: getActorFollowers
+      summary: OrderedCollection подписчиков актора
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OrderedCollection
+          content:
+            application/activity+json: { schema: { type: object, additionalProperties: true } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  # ---- федерация: API владельца (x-phase: 3; Bearer) ----
+  /api/v1/federation/settings:
+    x-phase: 3
+    get:
+      tags: [federation]
+      operationId: getFederationSettings
+      summary: Настройки федерации
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Настройки
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  now_playing_audience: { type: string, enum: [public, followers, off] }
+        "401": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [federation]
+      operationId: updateFederationSettings
+      summary: Изменить настройки федерации
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [now_playing_audience]
+              properties:
+                now_playing_audience: { type: string, enum: [public, followers, off] }
+      responses:
+        "200":
+          description: Настройки
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  now_playing_audience: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/federation/publish:
+    x-phase: 3
+    post:
+      tags: [federation]
+      operationId: publishActivity
+      summary: Опубликовать Listen/Like
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type: { type: string, enum: [Listen, Like] }
+                object: { type: object, additionalProperties: true }
+      responses:
+        "202":
+          description: Активность сохранена и поставлена в очередь доставки
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  type: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { description: "federation/now playing выключены" }
+        "429": { description: "Listen троттлится (1 раз в 5 минут на трек)" }
+
+  /api/v1/federation/follow:
+    x-phase: 3
+    post:
+      tags: [federation]
+      operationId: followActor
+      summary: Подписаться на удалённого актора
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor]
+              properties:
+                actor: { type: string, description: "URL удалённого актора" }
+      responses:
+        "202":
+          description: Follow отправлен в очередь
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  type: { type: string, example: Follow }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { description: "Не удалось загрузить документ актора" }
+        "409": { description: "federation выключена" }
+        "502": { description: "У актора нет inbox" }
+
+  /api/v1/federation/activities:
+    x-phase: 3
+    get:
+      tags: [federation]
+      operationId: listActivities
+      summary: Активности (входящие/исходящие)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: direction
+          in: query
+          schema: { type: string, enum: [in, out], default: in }
+      responses:
+        "200":
+          description: Активности
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object, additionalProperties: true } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/federation/followers:
+    x-phase: 3
+    get:
+      tags: [federation]
+      operationId: listFederationFollowers
+      summary: Подписчики (с одобрением)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Подписчики
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        actor: { type: string }
+                        inbox: { type: string }
+                        approved: { type: boolean }
+        "401": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [federation]
+      operationId: updateFollower
+      summary: Подтвердить/отклонить подписчика
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, approved]
+              properties:
+                actor: { type: string }
+                approved: { type: boolean }
+      responses:
+        "200":
+          description: Обновлено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: updated }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/federation/queue:
+    x-phase: 3
+    get:
+      tags: [federation]
+      operationId: getDeliveryQueue
+      summary: Очередь доставки (сводка)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: "Строки вида '<inbox> | attempts=N | <last_error>'"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/federation/blocked:
+    x-phase: 3
+    get:
+      tags: [federation]
+      operationId: listBlockedDomains
+      summary: Заблокированные домены
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Домены
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [federation]
+      operationId: blockDomain
+      summary: Заблокировать домен
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              properties:
+                domain: { type: string }
+      responses:
+        "202":
+          description: Заблокировано
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: blocked }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/federation/tracks:
+    x-phase: 3
+    post:
+      tags: [federation]
+      operationId: seedFederatedTrack
+      summary: Плейсхолдер federated-трека (до обработки Create(Track))
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, track]
+              properties:
+                actor: { type: string }
+                size_bytes: { type: integer, format: int64 }
+                track:
+                  type: object
+                  required: [title]
+                  properties:
+                    title: { type: string }
+                    artist: { type: string }
+                    album: { type: string }
+                    year: { type: integer }
+                    track_no: { type: integer }
+                    duration: { type: integer }
+                    format: { type: string }
+      responses:
+        "201":
+          description: Созданный federated-трек
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Track" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/federation/quotas:
+    x-phase: 3
+    get:
+      tags: [federation]
+      operationId: listQuotas
+      summary: Квоты по акторам
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Квоты
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        actor: { type: string }
+                        max_bytes: { type: integer, format: int64 }
+        "401": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [federation]
+      operationId: setQuota
+      summary: Задать квоту актора
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, max_bytes]
+              properties:
+                actor: { type: string }
+                max_bytes: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: Обновлённая квота
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  actor: { type: string }
+                  max_bytes: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /api/v1/federation/gc:
+    x-phase: 3
+    post:
+      tags: [federation]
+      operationId: runFederationGc
+      summary: GC federated-треков по квотам
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Результат GC
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: integer }
+                  freed_bytes: { type: integer, format: int64 }
+                  actors: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/Problem" }
 
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: "Authorization: Bearer <token>"
+
   parameters:
     id:
       name: id
@@ -773,6 +1844,14 @@ components:
         detail: { type: string }
         instance: { type: string }
 
+    Profile:
+      type: object
+      required: [display_name, actor, instance]
+      properties:
+        display_name: { type: string, maxLength: 100 }
+        actor: { type: string }
+        instance: { type: string }
+
     Artist:
       type: object
       required: [id, name]
@@ -812,10 +1891,10 @@ components:
         year: { type: [integer, "null"] }
         genre: { type: [string, "null"] }
         format: { type: string, example: flac }
-        playable_formats: { type: array, items: { type: string }, example: [alac, aac256, aac128] }
+        playable_formats: { type: array, items: { type: string }, example: [original, alac, aac256, aac128] }
         artwork_id: { type: [string, "null"] }
         mbid: { type: [string, "null"] }
-        favorite: { type: boolean, description: "дельта: не заполняется в Track; избранное — GET /favorites" }
+        favorite: { type: boolean, description: "дельта: не заполняется в Track; избранное — GET /api/v1/favorites" }
         needs_enrich: { type: boolean }
         import_warnings: { type: array, items: { type: string } }
         provenance: { type: string, description: "источник: local или federated:<actor>" }
@@ -849,6 +1928,7 @@ components:
               level: { type: string, enum: [info, warn, error] }
               message: { type: string }
         result: { type: object, additionalProperties: true }
+        error: { type: string }
 
     Provider:
       type: object
@@ -858,7 +1938,7 @@ components:
         name: { type: string }
         version: { type: string }
         capabilities: { type: array, items: { type: string } }
-        formSchema: { type: object, additionalProperties: true }
+        formSchema: { type: [object, "null"], additionalProperties: true }
         configSchema: { type: object, additionalProperties: true }
         config: { type: object, additionalProperties: true }
         enabled: { type: boolean }
