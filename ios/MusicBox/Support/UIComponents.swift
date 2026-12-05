@@ -53,7 +53,7 @@ struct AlbumTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
-                .aspectRatio(1, contentMode: .fit)
+                .aspectRatio(1, contentMode: .fill)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             Text(album.title)
                 .font(.subheadline.weight(.semibold))
