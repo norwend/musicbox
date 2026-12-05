@@ -711,6 +711,18 @@ char* mbcoreQueueSetShuffle(MbcoreClient* client, int on, char** out_err) {
     return finishJsonOrError(json{{"status", "updated"}}, out_err);
 }
 
+char* mbcoreQueueUpcoming(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    json items = json::array();
+    for (const auto& track : impl->queue.upcoming()) items.push_back(trackJson(track));
+    return finishJsonOrError(json{{"items", items}}, out_err);
+}
+
 char* mbcoreLyrics(MbcoreClient* client, int64_t track_id, char** out_err) {
     if (out_err) *out_err = nullptr;
     if (!client) {

@@ -237,6 +237,14 @@ actor CoreClient {
         }
     }
 
+    /// Треки после текущего в порядке воспроизведения mbcore (current не меняет).
+    func queueUpcoming() throws -> [Track] {
+        let data = try jsonString { error in
+            mbcoreQueueUpcoming(handle, error)
+        }
+        return try JSONDecoder().decode(Items<Track>.self, from: data).items
+    }
+
     /// Текст песни: GET /api/v1/tracks/{id}/lyrics → {plain,synced,source}.
     func lyrics(trackId: Int64) throws -> Lyrics {
         let data = try jsonString { error in

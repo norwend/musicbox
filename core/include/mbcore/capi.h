@@ -121,7 +121,9 @@ char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event,
  * Очередь — клиентское состояние MBCore::Queue (mbcoreQueueSetTracks наполняет,
  * mbcoreQueueCurrent/Next/Previous возвращают Track JSON или "null", когда
  * трека нет; mbcoreQueueSetShuffle включает/выключает shuffle — обёртка
- * Queue::setShuffle). mbcoreLyrics/Packs/Quotas — GET-пасsthrough соответствующих
+ * Queue::setShuffle, current не меняет; mbcoreQueueUpcoming возвращает
+ * {"items":[Track…]} — треки после current в порядке воспроизведения, current
+ * не меняет). mbcoreLyrics/Packs/Quotas — GET-пасsthrough соответствующих
  * эндпоинтов ({plain,synced,source} / {items:[...]} / {items:[{actor,max_bytes}]}).
  * Ошибки — NULL + out_err; строки освобождаются mbFree().
  */
@@ -130,6 +132,7 @@ char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err);
 char* mbcoreQueueNext(MbcoreClient* client, char** out_err);
 char* mbcoreQueuePrevious(MbcoreClient* client, char** out_err);
 char* mbcoreQueueSetShuffle(MbcoreClient* client, int on, char** out_err);
+char* mbcoreQueueUpcoming(MbcoreClient* client, char** out_err);
 char* mbcoreLyrics(MbcoreClient* client, int64_t track_id, char** out_err);
 char* mbcorePacks(MbcoreClient* client, char** out_err);
 char* mbcoreQuotas(MbcoreClient* client, char** out_err);

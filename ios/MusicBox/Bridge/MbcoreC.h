@@ -31,6 +31,7 @@ char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err);                 
 char* mbcoreQueueNext(MbcoreClient* client, char** out_err);                                 // Track JSON или "null"; делает его текущим
 char* mbcoreQueuePrevious(MbcoreClient* client, char** out_err);                             // Track JSON или "null"
 char* mbcoreQueueSetShuffle(MbcoreClient* client, int on, char** out_err);                  // {"status":"updated"} или NULL+err
+char* mbcoreQueueUpcoming(MbcoreClient* client, char** out_err);                            // {"items":[Track...]} — треки после current в порядке воспроизведения
 char* mbcoreLyrics(MbcoreClient* client, int64_t track_id, char** out_err);                  // {"plain","synced","source"}
 char* mbcorePacks(MbcoreClient* client, char** out_err);                                     // {"items":[...]}
 char* mbcoreQuotas(MbcoreClient* client, char** out_err);                                    // {"items":[{"actor","max_bytes"}]}

@@ -145,6 +145,56 @@ void testQueueShuffleCompositionNoDuplicates() {
     CHECK(!order.empty() && wrapped && wrapped->id == order.front());
 }
 
+// API-3 (B): Queue::upcoming() — треки после current в порядке order_; без current —
+// все треки в порядке order_; состояние не мутирует.
+void testQueueUpcoming() {
+    std::vector<MBCore::Track> tracks;
+    for (int i = 1; i <= 6; ++i) tracks.push_back(makeTrack(i, "T" + std::to_string(i)));
+
+    MBCore::Queue q;
+    q.setTracks(tracks);
+    q.setShuffle(true, 20261205);
+
+    // Без current — все треки в порядке воспроизведения; current не появился.
+    const auto all = q.upcoming();
+    CHECK(all.size() == tracks.size());
+    CHECK(q.currentIndex() == std::nullopt);
+    CHECK(q.current() == nullptr);
+
+    // Порядок upcoming совпадает с последовательностью next().
+    std::vector<std::int64_t> by_next;
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        auto track = q.next();
+        CHECK(track.has_value());
+        if (!track) break;
+        by_next.push_back(track->id);
+    }
+    CHECK(by_next.size() == tracks.size());
+    CHECK(all.size() == by_next.size());
+    for (std::size_t i = 0; i < all.size() && i < by_next.size(); ++i) {
+        CHECK(all[i].id == by_next[i]);
+    }
+
+    // С current — только треки после него; upcoming не мутирует current.
+    q.setTracks(tracks);
+    q.setShuffle(true, 20261205);  // тот же seed → тот же order_
+    CHECK(q.next().has_value());
+    CHECK(q.next().has_value());
+    const auto rest = q.upcoming();
+    CHECK(rest.size() == tracks.size() - 2);
+    CHECK(q.currentIndex().has_value());
+    if (q.current()) CHECK(q.current()->id == by_next[1]);
+    CHECK(!rest.empty() && rest[0].id == by_next[2]);
+
+    // Без shuffle — порядок tracks_, после current.
+    q.setShuffle(false, 20261205);
+    CHECK(q.select(3));
+    const auto tail = q.upcoming();
+    CHECK(tail.size() == tracks.size() - 4);
+    CHECK(!tail.empty() && tail[0].id == tracks[4].id);
+    CHECK(q.currentIndex() == 3);
+}
+
 void testQueueRemove() {
     MBCore::Queue q;
     q.setTracks({makeTrack(1, "A"), makeTrack(2, "B"), makeTrack(3, "C")});
@@ -275,9 +325,74 @@ void testCapiQueueSetShuffle() {
     mbcoreClientDestroy(client);
 }
 
-// API-3 (repair, t18 API3-2/API3-3): цепочка playShuffle на уровне C-API —
-// стартовый трек задаётся явным queueNext() (обёртка current не ставит), затем
-// перемешанный порядок фиксируется, и current/next совпадают со стартовым треком.
+// API-3 (B): mbcoreQueueUpcoming → {"items":[Track…]}, NULL+out_err; current не меняет.
+void testCapiQueueUpcoming() {
+    MbcoreClient* client = mbcoreClientCreate("http://127.0.0.1:1/", "");
+    CHECK(client != nullptr);
+    if (!client) return;
+    char* err = nullptr;
+
+    char* set = mbcoreQueueSetTracks(
+        client, R"([{"id":1},{"id":2},{"id":3},{"id":4}])", &err);
+    CHECK(set != nullptr);
+    if (set) mbFree(set);
+
+    // Без current — все треки в порядке order_ (shuffle off → исходный порядок).
+    char* all = mbcoreQueueUpcoming(client, &err);
+    CHECK(all != nullptr);
+    CHECK(err == nullptr);
+    if (all) {
+        const std::string json(all);
+        CHECK(json.find("\"items\"") != std::string::npos);
+        CHECK(json.find("\"id\":1") != std::string::npos);
+        CHECK(json.find("\"id\":4") != std::string::npos);
+        mbFree(all);
+    }
+    char* current = mbcoreQueueCurrent(client, &err);
+    CHECK(current != nullptr && std::string(current) == "null");
+    if (current) mbFree(current);
+
+    // После queueNext upcoming — остаток после current, current не меняется.
+    char* first = mbcoreQueueNext(client, &err);
+    CHECK(first != nullptr && std::string(first) != "null");
+    const std::string first_json = first ? std::string(first) : "";
+    if (first) mbFree(first);
+
+    char* rest = mbcoreQueueUpcoming(client, &err);
+    CHECK(rest != nullptr);
+    const std::string rest_json = rest ? std::string(rest) : "";
+    if (rest) mbFree(rest);
+
+    char* current_after = mbcoreQueueCurrent(client, &err);
+    CHECK(current_after != nullptr && std::string(current_after) == first_json);
+    if (current_after) mbFree(current_after);
+
+    CHECK(rest_json.find(first_json) == std::string::npos);  // текущего нет в upcoming
+    std::size_t items = 0;
+    for (std::size_t pos = rest_json.find("\"id\":"); pos != std::string::npos;
+         pos = rest_json.find("\"id\":", pos + 1)) {
+        ++items;
+    }
+    CHECK(items == 3);
+    char* second = mbcoreQueueNext(client, &err);
+    CHECK(second != nullptr);
+    if (second) {
+        CHECK(rest_json.find(std::string(second)) != std::string::npos);  // upcoming[0]
+        mbFree(second);
+    }
+
+    // Ошибка: NULL client → NULL + out_err.
+    err = nullptr;
+    CHECK(mbcoreQueueUpcoming(nullptr, &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) mbFree(err);
+
+    mbcoreClientDestroy(client);
+}
+
+// API-3 (B): цепочка playShuffle на C-API — setTracks → setShuffle(1) → queueNext
+// (first) → queueUpcoming (остаток порядка); current/next совпадают, upcoming не
+// мутирует current и его первый элемент == следующий next().
 void testCapiQueueShufflePlayChain() {
     MbcoreClient* client = mbcoreClientCreate("http://127.0.0.1:1/", "");
     CHECK(client != nullptr);
@@ -294,55 +409,36 @@ void testCapiQueueShufflePlayChain() {
     CHECK(on != nullptr);
     if (on) mbFree(on);
 
-    // Явный queueNext вместо queueCurrent: чистая обёртка current не ставит.
-    std::vector<std::string> shuffled;
+    // first = queueNext(): чистая обёртка setShuffle current не ставит.
     char* first = mbcoreQueueNext(client, &err);
     CHECK(first != nullptr && std::string(first) != "null");
-    if (first) {
-        shuffled.emplace_back(first);
-        mbFree(first);
-    }
-    for (int i = 1; i < kCount; ++i) {
-        char* next = mbcoreQueueNext(client, &err);
-        CHECK(next != nullptr && std::string(next) != "null");
-        if (next) {
-            shuffled.emplace_back(next);
-            mbFree(next);
-        }
-    }
-    CHECK(shuffled.size() == static_cast<std::size_t>(kCount));
-    if (shuffled.size() != static_cast<std::size_t>(kCount)) {
-        mbcoreClientDestroy(client);
-        return;
-    }
-    // Состав тот же, без дубликатов.
-    CHECK(std::set<std::string>(shuffled.begin(), shuffled.end()).size() ==
-          static_cast<std::size_t>(kCount));
+    const std::string first_json = first ? std::string(first) : "";
+    if (first) mbFree(first);
 
-    // Фиксация порядка: shuffle off + tracks = перемешанный список.
-    char* off = mbcoreQueueSetShuffle(client, 0, &err);
-    CHECK(off != nullptr);
-    if (off) mbFree(off);
-    std::string shuffled_json = "[";
-    for (std::size_t i = 0; i < shuffled.size(); ++i) {
-        if (i > 0) shuffled_json += ",";
-        shuffled_json += shuffled[i];
-    }
-    shuffled_json += "]";
-    char* reset = mbcoreQueueSetTracks(client, shuffled_json.c_str(), &err);
-    CHECK(reset != nullptr);
-    if (reset) mbFree(reset);
-
-    // current и next совпадают с запущенным (стартовым) треком.
-    char* start = mbcoreQueueNext(client, &err);
-    CHECK(start != nullptr && std::string(start) == shuffled[0]);
-    if (start) mbFree(start);
+    // upcoming = остаток перемешанного порядка; current после него не изменился.
+    char* upcoming = mbcoreQueueUpcoming(client, &err);
+    CHECK(upcoming != nullptr && err == nullptr);
+    const std::string upcoming_json = upcoming ? std::string(upcoming) : "";
+    if (upcoming) mbFree(upcoming);
     char* current = mbcoreQueueCurrent(client, &err);
-    CHECK(current != nullptr && std::string(current) == shuffled[0]);
+    CHECK(current != nullptr && std::string(current) == first_json);
     if (current) mbFree(current);
-    char* next = mbcoreQueueNext(client, &err);
-    CHECK(next != nullptr && std::string(next) == shuffled[1]);
-    if (next) mbFree(next);
+
+    std::size_t items = 0;
+    for (std::size_t pos = upcoming_json.find("\"id\":"); pos != std::string::npos;
+         pos = upcoming_json.find("\"id\":", pos + 1)) {
+        ++items;
+    }
+    CHECK(items == static_cast<std::size_t>(kCount) - 1);
+    CHECK(upcoming_json.find(first_json) == std::string::npos);
+
+    // Следующий next() == upcoming[0] → current/next/upNext согласованы.
+    char* second = mbcoreQueueNext(client, &err);
+    CHECK(second != nullptr);
+    if (second) {
+        CHECK(upcoming_json.find(std::string(second)) != std::string::npos);
+        mbFree(second);
+    }
 
     mbcoreClientDestroy(client);
 }
@@ -372,6 +468,7 @@ int main() {
     testQueueRepeatOne();
     testQueueShuffleDeterministic();
     testQueueShuffleCompositionNoDuplicates();
+    testQueueUpcoming();
     testQueueRemove();
     testApiAlbums();
     testApiAlbumDetail();
@@ -379,6 +476,7 @@ int main() {
     testApiErrorStatus();
     testApiTransportError();
     testCapiQueueSetShuffle();
+    testCapiQueueUpcoming();
     testCapiQueueShufflePlayChain();
     testLibrary();
 

@@ -24,6 +24,10 @@ public:
     [[nodiscard]] std::optional<std::size_t> currentIndex() const { return current_; }
     [[nodiscard]] const Track* current() const;
 
+    // Треки после current в порядке order_ (без current — все в порядке order_).
+    // Состояние не меняет.
+    [[nodiscard]] std::vector<Track> upcoming() const;
+
     void setShuffle(bool on, unsigned seed = std::random_device{}());
     void setRepeat(RepeatMode mode);
     [[nodiscard]] bool shuffle() const { return shuffle_; }

@@ -282,23 +282,26 @@ final class AppModel {
         }
     }
 
-    /// Перемешать (ui-spec §18, API-3, решение владельца C): порядок перемешивается в
-    /// Swift; `PlayerState.play` синхронизирует очередь mbcore (заполнение и переход к
-    /// первому треку), поэтому shuffle-флаг не включается. C-API перемешивания остаётся
-    /// чистой обёрткой и здесь не вызывается.
+    /// Перемешать (ui-spec §18, API-3, вариант B): перемешивание в mbcore —
+    /// queueSetTracks(tracks) → mbcoreQueueSetShuffle(on:1) → queueNext (first) →
+    /// mbcoreQueueUpcoming (upcoming) → player.play(track: first, queue: [first]+upcoming,
+    /// queueAlreadyPrepared: true); Swift порядок не собирает.
     func playShuffle(_ tracks: [Track]) async {
-        let shuffled = tracks.shuffled()
-        guard let track = shuffled.first else { return }
         do {
-            let url = try await client.streamUrl(trackId: track.id)
+            _ = try await client.queueSetTracks(tracks)
+            try await client.queueSetShuffle(on: true)
+            guard let first = try await client.queueNext() else { return }
+            let upcoming = try await client.queueUpcoming()
+            let url = try await client.streamUrl(trackId: first.id)
             await player.play(
-                track: track,
+                track: first,
                 streamUrl: url,
                 token: token,
-                artworkID: artworkID(forTrack: track),
+                artworkID: artworkID(forTrack: first),
                 client: client,
                 artworkCacheDir: artworkCacheDir,
-                queue: shuffled)
+                queue: [first] + upcoming,
+                queueAlreadyPrepared: true)
         } catch {
             playbackError = L10n.message(for: error)
         }

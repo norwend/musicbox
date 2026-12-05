@@ -48,6 +48,21 @@ const Track* Queue::current() const {
     return &tracks_[*current_];
 }
 
+std::vector<Track> Queue::upcoming() const {
+    std::vector<Track> result;
+    if (tracks_.empty()) return result;
+    std::size_t start = 0;
+    if (current_) {
+        const auto it = std::find(order_.begin(), order_.end(), *current_);
+        if (it != order_.end()) {
+            start = static_cast<std::size_t>(std::distance(order_.begin(), it)) + 1;
+        }
+    }
+    if (start < order_.size()) result.reserve(order_.size() - start);
+    for (std::size_t i = start; i < order_.size(); ++i) result.push_back(tracks_[order_[i]]);
+    return result;
+}
+
 void Queue::setShuffle(bool on, unsigned seed) {
     shuffle_ = on;
     rng_.seed(seed);
