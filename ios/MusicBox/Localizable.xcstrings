@@ -318,6 +318,18 @@
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Отмечайте альбомы сердцем, чтобы они появлялись здесь." } }
       }
     },
+    "noFavoriteAlbumsShort" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных альбомов" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных альбомов" } }
+      }
+    },
+    "noFavoritePlaylistsShort" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных плейлистов" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных плейлистов" } }
+      }
+    },
     "No Favorite Playlists" : {
       "localizations" : {
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет избранных плейлистов" } }
