@@ -234,14 +234,21 @@ const MbPluginV1* mbPluginEntry() {
 
 | Событие | `bridge.telegram` (бот) | `bridge.xmpp` (XEP-0118/0163) |
 |---|---|---|
-| `now_playing` | сообщение в чат («слушаю X»), команда `/np` | публикация User Tune (pubsub) |
+| `now_playing` | сообщение в чат («слушаю X»), команда `/np` | presence с User Tune (XEP-0118) |
 | `friend_activity` | «друг Y слушает X» (по настройке) | — |
 | `import_complete` | «импорт завершён: N треков» | — |
 | `hub_updated` | ссылка на хаб | — |
 
-XMPP: лёгкий встроенный клиент или Prosody-компонент — решение при реализации (ADR-0005
-ссылается); друзья видят «сейчас слушает» в своих XMPP-клиентах **без нашего приложения**.
-Будущее: `bridge.matrix`. Аддон `import.telegram` (скачивание) — отдельный, к bridge отношения не имеет.
+XMPP-аддон (`org.musicbox.bridge.xmpp`) — минимальный реальный транспорт на сырых
+POSIX-сокетах: TCP `host:5222` → XML-стрим → **SASL PLAIN** → новый стрим →
+resource bind → `<presence/>` (available) + `<presence><tune>` (XEP-0118) → закрытие
+стрима. Креды — из `configure()` (`jid`, `password`, `host`, опционально `port`) или из
+`event.credentials.xmpp`; без `jid`/`password` аддон не ходит в сеть, а пишет stanza в
+лог ядра (test/mode). STARTTLS **не реализован** (TODO): пароль и присутствие идут
+открытым текстом, поэтому допустим только доверенный сервер или localhost/туннель;
+публикация через pubsub/PEP (XEP-0163) — тоже TODO. Друзья видят «сейчас слушает» в
+своих XMPP-клиентах **без нашего приложения**. Будущее: `bridge.matrix`. Аддон
+`import.telegram` (скачивание) — отдельный, к bridge отношения не имеет.
 
 ## 8. Discovery-протокол (клиентская часть)
 
