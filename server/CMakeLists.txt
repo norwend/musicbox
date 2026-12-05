@@ -88,5 +88,9 @@ add_executable(mb-tags-tests tests/test_tags.cpp)
 target_link_libraries(mb-tags-tests PRIVATE mb_modules)
 add_test(NAME mb-tags-tests COMMAND mb-tags-tests)
 
+add_executable(mb-cover-tests tests/test_cover.cpp)
+target_link_libraries(mb-cover-tests PRIVATE mb_modules)
+add_test(NAME mb-cover-tests COMMAND mb-cover-tests)
+
 add_executable(mb-ws-probe tests/ws_probe.cpp)
 target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)

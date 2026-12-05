@@ -65,7 +65,7 @@ struct TagUpdate {
 class Db {
 public:
     explicit Db(const std::filesystem::path& file)
-        : db_(open(file)) {
+        : data_dir_(file.parent_path()), db_(open(file)) {
         exec("PRAGMA journal_mode=WAL;");
         exec("PRAGMA foreign_keys=ON;");
         exec(R"(
@@ -234,6 +234,18 @@ public:
         std::lock_guard lock(mu_);
         return queryId("SELECT id FROM tracks WHERE path = ?;", path).has_value();
     }
+
+    // Альбом уже проиндексированного трека: нужен сканеру, чтобы дозаполнить
+    // обложку у существующей библиотеки (trackExists короткозамыкает импорт).
+    std::optional<std::int64_t> albumIdForTrackPath(const std::string& path) {
+        std::lock_guard lock(mu_);
+        return queryId("SELECT album_id FROM tracks WHERE path = ?;", path);
+    }
+
+    // Каталог данных сервера (data/): родитель файла БД. Сканер использует его
+    // как каталог обложек по умолчанию (data/art), чтобы вызовы scan() без
+    // явного art_dir (watch, import, rescan) тоже извлекали встроенные обложки.
+    [[nodiscard]] const std::filesystem::path& dataDir() const { return data_dir_; }
 
     std::int64_t insertTrack(std::int64_t album_id, std::int64_t artist_id, const std::string& title,
                               int track_no, int duration, const std::string& format, const std::string& path,
@@ -1284,6 +1296,7 @@ private:
         return rows;
     }
 
+    std::filesystem::path data_dir_;
     sqlite3* db_ = nullptr;
     std::mutex mu_;
 };

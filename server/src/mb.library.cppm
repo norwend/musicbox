@@ -4,6 +4,11 @@ module;
 #include <taglib/fileref.h>
 #include <taglib/tag.h>
 #include <taglib/audioproperties.h>
+#include <taglib/mpegfile.h>
+#include <taglib/id3v2tag.h>
+#include <taglib/attachedpictureframe.h>
+#include <taglib/flacfile.h>
+#include <taglib/flacpicture.h>
 
 export module mb.library;
 
@@ -26,9 +31,11 @@ ScanStats scan(Db& database, const std::vector<std::filesystem::path>& roots);
 
 // split_dir: куда ffmpeg складывает части cue-файлов; пустой путь — cue не обрабатывать.
 // provenance: источник индексируемых треков ("local" — владелец, "federated:<actor>" — друг).
+// art_dir: куда сохранять встроенные обложки (data/art). Пусто — <каталог БД>/art.
 ScanStats scan(Db& database, const std::vector<std::filesystem::path>& roots,
                const std::filesystem::path& split_dir,
-               const std::string& provenance = "local");
+               const std::string& provenance = "local",
+               const std::filesystem::path& art_dir = {});
 
 }  // namespace Mb
 
@@ -77,12 +84,90 @@ std::string fnv1aHex(const std::string& value) {
     return hex.str();
 }
 
+// Встроенная обложка из тегов: ID3v2 APIC (MP3) или FLAC PICTURE. Предпочитаем
+// FrontCover, иначе — первую картинку. Пустой вектор — обложки нет.
+std::vector<std::uint8_t> embeddedCover(TagLib::File* file) {
+    if (!file) return {};
+    if (auto* flac = dynamic_cast<TagLib::FLAC::File*>(file)) {
+        const auto pictures = flac->pictureList();
+        const TagLib::FLAC::Picture* chosen = nullptr;
+        for (const auto* picture : pictures) {
+            if (!picture) continue;
+            if (picture->type() == TagLib::FLAC::Picture::FrontCover) {
+                chosen = picture;
+                break;
+            }
+            if (!chosen) chosen = picture;
+        }
+        if (!chosen) return {};
+        const TagLib::ByteVector bytes = chosen->data();
+        return std::vector<std::uint8_t>(bytes.data(), bytes.data() + bytes.size());
+    }
+    if (auto* mpeg = dynamic_cast<TagLib::MPEG::File*>(file)) {
+        const TagLib::ID3v2::Tag* tag = mpeg->ID3v2Tag();
+        if (!tag) return {};
+        const TagLib::ID3v2::FrameList& frames = tag->frameList("APIC");
+        const TagLib::ID3v2::AttachedPictureFrame* chosen = nullptr;
+        for (const auto* frame : frames) {
+            const auto* picture =
+                dynamic_cast<const TagLib::ID3v2::AttachedPictureFrame*>(frame);
+            if (!picture) continue;
+            if (picture->type() == TagLib::ID3v2::AttachedPictureFrame::FrontCover) {
+                chosen = picture;
+                break;
+            }
+            if (!chosen) chosen = picture;
+        }
+        if (!chosen) return {};
+        const TagLib::ByteVector bytes = chosen->picture();
+        return std::vector<std::uint8_t>(bytes.data(), bytes.data() + bytes.size());
+    }
+    return {};
+}
+
+// Сохраняет обложку как data/art/{album_id}.jpg (BUG-5) и пишет cover_path в БД.
+bool saveAlbumCover(Mb::Db& database, std::int64_t album_id,
+                    const std::filesystem::path& art_dir,
+                    const std::vector<std::uint8_t>& bytes) {
+    if (bytes.empty() || art_dir.empty()) return false;
+    std::error_code ec;
+    std::filesystem::create_directories(art_dir, ec);
+    if (ec) return false;
+    const auto cover_path = art_dir / (std::to_string(album_id) + ".jpg");
+    std::ofstream out(cover_path, std::ios::binary);
+    if (!out) return false;
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    if (!out) return false;
+    database.setAlbumCover(album_id, cover_path.string());
+    return true;
+}
+
+// Заполняет cover_path встроенной обложкой, если он ещё пуст (обложку от
+// аддона-обогащения не перезаписываем). Открывает файл заново — используется
+// для уже проиндексированных треков, которые рескан пропускает.
+void ensureAlbumCover(Mb::Db& database, std::int64_t album_id,
+                      const std::filesystem::path& track_path,
+                      const std::filesystem::path& art_dir) {
+    if (art_dir.empty()) return;
+    const auto album = database.album(album_id);
+    if (!album || !album->cover_path.empty()) return;
+    TagLib::FileRef file(track_path.string().c_str());
+    if (file.isNull() || !file.file()) return;
+    saveAlbumCover(database, album_id, art_dir, embeddedCover(file.file()));
+}
+
 void indexFile(Mb::Db& database, const std::filesystem::path& path, Mb::ScanStats& stats,
-               const std::string& provenance) {
+               const std::string& provenance, const std::filesystem::path& art_dir) {
     const std::string path_str = path.string();
     try {
         if (database.trackExists(path_str)) {
             ++stats.skipped;
+            // Бэкфилл для библиотек, проиндексированных до фикса BUG-5.
+            if (const auto album_id = database.albumIdForTrackPath(path_str)) {
+                ensureAlbumCover(database, *album_id, path, art_dir);
+            }
             return;
         }
         TagLib::FileRef file(path_str.c_str());
@@ -111,6 +196,13 @@ void indexFile(Mb::Db& database, const std::filesystem::path& path, Mb::ScanStat
         database.insertTrack(album_id, artist_id, title, track_no,
                              file.audioProperties()->lengthInSeconds(), formatOf(path), path_str,
                              provenance, size_bytes);
+        // Встроенная обложка из тегов (ID3v2 APIC / FLAC PICTURE) → data/art/{album_id}.jpg.
+        if (!art_dir.empty()) {
+            if (const auto album_row = database.album(album_id);
+                !album_row || album_row->cover_path.empty()) {
+                saveAlbumCover(database, album_id, art_dir, embeddedCover(file.file()));
+            }
+        }
         ++stats.added;
     } catch (const std::exception&) {
         ++stats.failed;
@@ -129,8 +221,12 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
 }
 
 Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path>& roots,
-                       const std::filesystem::path& split_dir, const std::string& provenance) {
+                       const std::filesystem::path& split_dir, const std::string& provenance,
+                       const std::filesystem::path& art_dir) {
     ScanStats stats;
+    // По умолчанию обложки лежат рядом с БД: <data>/art (так их создаёт main.cpp).
+    const std::filesystem::path covers_dir =
+        art_dir.empty() ? database.dataDir() / "art" : art_dir;
 
     // 1) Собрать cue-листы и «занятые» ими аудиофайлы.
     std::vector<CueEntry> cues;
@@ -192,7 +288,7 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
                     continue;
                 }
             }
-            indexFile(database, path, stats, provenance);
+            indexFile(database, path, stats, provenance, covers_dir);
         }
     }
 
@@ -248,11 +344,11 @@ Mb::ScanStats Mb::scan(Mb::Db& database, const std::vector<std::filesystem::path
                         std::cerr << "[warn] cue split failed: " << entry.cue_path.string()
                                   << " track " << track.number << '\n';
                         // Fallback по доке: файл целиком.
-                        indexFile(database, audio, stats, provenance);
+                        indexFile(database, audio, stats, provenance, covers_dir);
                         continue;
                     }
                 }
-                indexFile(database, out_path, stats, provenance);
+                indexFile(database, out_path, stats, provenance, covers_dir);
             }
         }
     }
