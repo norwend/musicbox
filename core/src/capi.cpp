@@ -699,6 +699,22 @@ char* mbcoreQueuePrevious(MbcoreClient* client, char** out_err) {
     return finishJsonOrError(trackJson(*previous), out_err);
 }
 
+char* mbcoreQueueSetShuffle(MbcoreClient* client, int on, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    impl->queue.setShuffle(on != 0);
+    // Включение shuffle делает текущим первый трек перемешанного порядка:
+    // AppModel.playShuffle (ui-spec §18 API-3) сразу читает queueCurrent().
+    if (on != 0 && impl->queue.current() == nullptr && !impl->queue.tracks().empty()) {
+        impl->queue.next();
+    }
+    return finishJsonOrError(json{{"status", "updated"}}, out_err);
+}
+
 char* mbcoreLyrics(MbcoreClient* client, int64_t track_id, char** out_err) {
     if (out_err) *out_err = nullptr;
     if (!client) {

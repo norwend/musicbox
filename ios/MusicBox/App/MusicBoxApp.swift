@@ -282,6 +282,27 @@ final class AppModel {
         }
     }
 
+    /// Перемешать (ui-spec §18, API-3): queueSetTracks(tracks) → mbcoreQueueSetShuffle(on:1)
+    /// → queueCurrent() → player.play(track:queue:); стартовый трек — первый перемешанный.
+    func playShuffle(_ tracks: [Track]) async {
+        do {
+            _ = try await client.queueSetTracks(tracks)
+            try await client.queueSetShuffle(on: true)
+            guard let track = try await client.queueCurrent() else { return }
+            let url = try await client.streamUrl(trackId: track.id)
+            await player.play(
+                track: track,
+                streamUrl: url,
+                token: token,
+                artworkID: artworkID(forTrack: track),
+                client: client,
+                artworkCacheDir: artworkCacheDir,
+                queue: tracks)
+        } catch {
+            playbackError = L10n.message(for: error)
+        }
+    }
+
     /// Закрыть баннер ошибки воспроизведения (UIX-13).
     func clearPlaybackError() {
         playbackError = nil

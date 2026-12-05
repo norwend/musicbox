@@ -230,6 +230,13 @@ actor CoreClient {
         return try Self.trackOrNull(data)
     }
 
+    /// Включает/выключает перемешивание очереди mbcore (Queue::setShuffle).
+    func queueSetShuffle(on: Bool) throws {
+        _ = try jsonString { error in
+            mbcoreQueueSetShuffle(handle, on ? 1 : 0, error)
+        }
+    }
+
     /// Текст песни: GET /api/v1/tracks/{id}/lyrics → {plain,synced,source}.
     func lyrics(trackId: Int64) throws -> Lyrics {
         let data = try jsonString { error in

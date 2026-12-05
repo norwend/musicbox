@@ -6,6 +6,7 @@
 #include "mbcore/queue.hpp"
 
 #include <iostream>
+#include <set>
 #include <string>
 
 namespace {
@@ -104,6 +105,42 @@ void testQueueShuffleDeterministic() {
     const auto second = collect();
     CHECK(first.size() == 20);
     CHECK(first == second);
+}
+
+void testQueueShuffleCompositionNoDuplicates() {
+    std::vector<MBCore::Track> tracks;
+    for (int i = 1; i <= 20; ++i) tracks.push_back(makeTrack(i, "T" + std::to_string(i)));
+
+    MBCore::Queue q;
+    q.setTracks(tracks);
+    q.setShuffle(true, 54321);
+    q.setRepeat(MBCore::RepeatMode::all);
+
+    std::vector<std::int64_t> order;
+    std::set<std::int64_t> ids;
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        auto track = q.next();
+        CHECK(track.has_value());
+        if (!track) break;
+        order.push_back(track->id);
+        ids.insert(track->id);
+    }
+
+    // Состав тот же: все треки исходного списка ровно по одному разу.
+    CHECK(order.size() == tracks.size());
+    CHECK(ids.size() == tracks.size());
+    for (const auto& track : tracks) CHECK(ids.contains(track.id));
+
+    // Порядок изменён (seed фиксирован — тест детерминирован).
+    bool same_order = true;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        if (order[i] != tracks[i].id) same_order = false;
+    }
+    CHECK(!same_order);
+
+    // Круг завершён: следующий next() снова начинает перемешанный порядок.
+    const auto wrapped = q.next();
+    CHECK(!order.empty() && wrapped && wrapped->id == order.front());
 }
 
 void testQueueRemove() {
@@ -210,6 +247,7 @@ int main() {
     testQueueRepeatAll();
     testQueueRepeatOne();
     testQueueShuffleDeterministic();
+    testQueueShuffleCompositionNoDuplicates();
     testQueueRemove();
     testApiAlbums();
     testApiAlbumDetail();
