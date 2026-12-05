@@ -56,15 +56,12 @@ struct RootView: View {
                 .padding(.bottom, 8)
             }
         }
+        // UIX-5-7: в плеере нет кнопки «Готово» — закрытие свайпом вниз (системный
+        // лист + DragGesture по обложке в PlayerView).
         .sheet(isPresented: $showPlayer) {
             NavigationStack {
                 if let track = model.player.currentTrack {
                     PlayerView(track: track)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button(L10n.done) { showPlayer = false }
-                            }
-                        }
                 } else {
                     Text(L10n.nothingPlaying)
                 }

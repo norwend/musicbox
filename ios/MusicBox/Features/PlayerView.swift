@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Полноэкранный плеер: обложка, blur-фон-расширение, слайдер прогресса,
-/// управление, очередь-шит и синхронные тексты (docs/ios.md §3, ui-and-shaders.md §2).
+/// Полноэкранный плеер (UIX-5): blur-фон, обложка r8, кастомный слайдер,
+/// контролы двух рядов, шит очереди и синхронные тексты.
 struct PlayerView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let track: Track
     /// Контекст очереди (например, треки альбома); из него строится up-next.
     var queue: [Track] = []
@@ -14,6 +16,8 @@ struct PlayerView: View {
     @State private var showLyrics = false
     @State private var scrubTime: Double = 0
     @State private var isScrubbing = false
+    @State private var pushedAlbum: Album?
+    @State private var pushedArtist: Artist?
 
     @ScaledMetric(relativeTo: .largeTitle) private var playButtonSize: CGFloat = 64
 
@@ -31,6 +35,7 @@ struct PlayerView: View {
                         .font(.title2.bold())
                         .multilineTextAlignment(.center)
                     Text(track.artist)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                 }
 
@@ -45,6 +50,8 @@ struct PlayerView: View {
         }
         .navigationTitle(track.album)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
+        .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
         .task { await start() }
         .sheet(isPresented: $showQueue) {
             queueSheet.presentationDetents([.medium, .large])
@@ -68,12 +75,13 @@ struct PlayerView: View {
                     .scaledToFill()
                     .blur(radius: 60)
                     .scaleEffect(1.2)
-                Color.black.opacity(0.35)  // затемнение по спецификации «blur + затемнение»
+                Color.black.opacity(0.35)
             }
         }
         .ignoresSafeArea()
     }
 
+    /// UIX-5-2: обложка maxWidth∞ / aspectRatio 1 / скругление r8 (было 24).
     private var cover: some View {
         Group {
             if let artwork = model.player.artwork {
@@ -86,79 +94,166 @@ struct PlayerView: View {
         }
         .frame(maxWidth: .infinity)
         .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .gesture(
+            DragGesture(minimumDistance: 60)
+                .onEnded { value in
+                    if value.translation.height > 80 {
+                        dismiss()
+                    }
+                })
     }
 
+    /// UIX-5-4: кастомный слайдер — зона 28, дорожка/прогресс 4, точка 12/16.
     private var progressSection: some View {
         VStack(spacing: 6) {
-            Slider(value: sliderValue, in: 0...sliderMax) { editing in
-                isScrubbing = editing
-                if !editing {
-                    model.player.seek(to: scrubTime)
+            GeometryReader { geo in
+                let width = geo.size.width
+                let fraction = CGFloat(min(max(displayedTime / sliderMax, 0), 1))
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.quaternary)
+                        .frame(height: 4)
+                    Capsule()
+                        .fill(.tint)
+                        .frame(width: width * fraction, height: 4)
+                    Circle()
+                        .fill(.white)
+                        .frame(
+                            width: isScrubbing ? 16 : 12,
+                            height: isScrubbing ? 16 : 12)
+                        .shadow(radius: 2)
+                        .position(x: width * fraction, y: 14)
+                        .animation(reduceMotion ? nil : .snappy, value: isScrubbing)
                 }
+                .frame(width: width, height: 28)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            isScrubbing = true
+                            scrubTime = time(at: value.location.x, width: width)
+                        }
+                        .onEnded { value in
+                            scrubTime = time(at: value.location.x, width: width)
+                            isScrubbing = false
+                            model.player.seek(to: scrubTime)
+                        })
+                .accessibilityLabel(L10n.elapsedTime)
             }
-            .accessibilityLabel(L10n.elapsedTime)
+            .frame(height: 28)
+
             HStack {
                 Text(DurationFormat.string(Int(displayedTime)))
-                    .monospacedDigit()
                     .font(.caption)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text(DurationFormat.string(Int(model.player.duration)))
-                    .monospacedDigit()
                     .font(.caption)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
         }
     }
 
+    /// UIX-5-5: главный ряд (spacing 56) и второй ряд (spacing 48).
     private var controls: some View {
-        HStack(spacing: 48) {
-            Button {
-                model.player.toggle()
-            } label: {
-                Image(systemName: model.player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: playButtonSize))
-                    .symbolRenderingMode(.hierarchical)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(model.player.isPlaying ? L10n.pause : L10n.play)
-            .frame(minWidth: 44, minHeight: 44)
+        VStack(spacing: 24) {
+            HStack(spacing: 56) {
+                Button {
+                    model.player.previousTrack()
+                } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.title)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.previous)
 
-            Button {
-                showLyrics = true
-            } label: {
-                Image(systemName: "text.bubble")
-                    .font(.title2)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.lyrics)
-            .frame(minWidth: 44, minHeight: 44)
+                Button {
+                    model.player.toggle()
+                } label: {
+                    Image(systemName: model.player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: playButtonSize))
+                        .symbolRenderingMode(.hierarchical)
+                        .frame(minWidth: 64, minHeight: 64)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.player.isPlaying ? L10n.pause : L10n.play)
 
-            Button {
-                showQueue = true
-            } label: {
-                Image(systemName: "list.bullet")
-                    .font(.title2)
+                Button {
+                    model.player.nextTrack()
+                } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.title)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.next)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.queue)
-            .frame(minWidth: 44, minHeight: 44)
+
+            HStack(spacing: 48) {
+                Button {
+                    Task {
+                        await model.toggleFavorite(
+                            kind: "track",
+                            id: String(track.id))
+                    }
+                } label: {
+                    Image(systemName: favorite ? "heart.fill" : "heart")
+                        .font(.title2)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(favorite ? L10n.removeFromFavorites : L10n.addToFavorites)
+
+                Button {
+                    showLyrics = true
+                } label: {
+                    Image(systemName: "text.bubble")
+                        .font(.title2)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.lyrics)
+
+                Button {
+                    showQueue = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.title2)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.queue)
+
+                TrackMenuButton(
+                    track: track,
+                    onOpenAlbum: { pushedAlbum = $0 },
+                    onOpenArtist: { pushedArtist = $0 },
+                    onError: nil)
+            }
         }
     }
 
+    private var favorite: Bool {
+        model.isFavorite(kind: "track", id: String(track.id))
+    }
+
+    /// UIX-5-6: очередь с мини-обложками 42×42 (r6), метками и переходом к треку.
     private var queueSheet: some View {
         NavigationStack {
             List {
                 Section(L10n.nowPlaying) {
                     if let current = model.player.currentTrack {
-                        Label("\(current.title) · \(current.artist)", systemImage: "music.note")
+                        queueRow(current, systemImage: "music.note")
                     }
                 }
                 if !model.player.upNext.isEmpty {
                     Section(L10n.upNext) {
                         ForEach(model.player.upNext) { track in
-                            Label("\(track.title) · \(track.artist)", systemImage: "forward.fill")
+                            queueRow(track, systemImage: "forward.fill")
                         }
                     }
                 }
@@ -170,6 +265,32 @@ struct PlayerView: View {
                 }
             }
         }
+    }
+
+    private func queueRow(_ track: Track, systemImage: String) -> some View {
+        Button {
+            Task { await model.play(track: track, queue: queueForPlay) }
+        } label: {
+            HStack(spacing: 12) {
+                ArtworkView(
+                    artworkID: model.artworkID(forTrack: track),
+                    placeholderIcon: "music.note")
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                Label("\(track.title) · \(track.artist)", systemImage: systemImage)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// UIX-5-6: очередь для model.play — upNext + текущий трек.
+    private var queueForPlay: [Track] {
+        var tracks = model.player.upNext
+        if let current = model.player.currentTrack {
+            tracks.append(current)
+        }
+        return tracks
     }
 
     private var lyricsSheet: some View {
@@ -222,10 +343,10 @@ struct PlayerView: View {
         isScrubbing ? scrubTime : model.player.currentTime
     }
 
-    private var sliderValue: Binding<Double> {
-        Binding(
-            get: { displayedTime },
-            set: { scrubTime = $0 })
+    private func time(at x: CGFloat, width: CGFloat) -> Double {
+        guard width > 0 else { return 0 }
+        let fraction = min(max(x / width, 0), 1)
+        return Double(fraction) * sliderMax
     }
 
     private func isCurrent(_ line: SyncedLine) -> Bool {
