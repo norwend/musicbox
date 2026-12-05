@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Экран альбома (UIX-7): стеклянная кнопка «назад», большая обложка с параллаксом,
 /// название/исполнитель/год, строка действий и треки в варианте UIX-14 «альбом».
@@ -103,6 +104,12 @@ struct AlbumView: View {
                     ProgressView()
                 }
             }
+        }
+        // Возвращаем системный свайп-назад, который сбрасывается при скрытой back-кнопке.
+        .background {
+            SwipeBackEnabler()
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
         }
     }
 
@@ -213,14 +220,14 @@ struct AlbumView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
+                        Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
+                    }
                     TrackMenuButton(
                         track: track,
                         onOpenAlbum: { pushedAlbum = $0 },
                         onOpenArtist: { pushedArtist = $0 },
                         onError: { actionError = $0 })
-                    FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
-                        Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
-                    }
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 4)
@@ -239,4 +246,32 @@ struct AlbumView: View {
             loadState = .failed(L10n.message(for: error))
         }
     }
+}
+
+/// Возвращает системный свайп-назад: при `navigationBarBackButtonHidden(true)` UIKit
+/// отключает `interactivePopGestureRecognizer`; сбрасываем delegate и включаем жест.
+private final class SwipeBackHostController: UIViewController {
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        enableSwipeBack()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        enableSwipeBack()
+    }
+
+    private func enableSwipeBack() {
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        navigationController?.interactivePopGestureRecognizer?.delegate = nil
+    }
+}
+
+/// Невидимый мост к UINavigationController для восстановления свайпа-назад (UIX-7).
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController {
+        SwipeBackHostController()
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }
