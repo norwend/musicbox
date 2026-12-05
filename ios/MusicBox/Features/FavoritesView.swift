@@ -5,6 +5,10 @@ import SwiftUI
 struct FavoritesView: View {
     @Environment(AppModel.self) private var model
 
+    @State private var pushedAlbum: Album?
+    @State private var pushedArtist: Artist?
+    @State private var actionError: String?
+
     private var favoritesAreEmpty: Bool {
         model.favTracks.isEmpty && model.favAlbums.isEmpty && model.favPlaylists.isEmpty
     }
@@ -12,6 +16,18 @@ struct FavoritesView: View {
     var body: some View {
         NavigationStack {
             List {
+                // Локальный баннер UIX-13 (например, albumNotFound из меню ⋮).
+                if let actionError {
+                    Section {
+                        ErrorBanner(
+                            message: actionError,
+                            onClose: { self.actionError = nil })
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
+
                 // Ошибка toggle избранного — баннер первой секцией, контент не прячется (BUG-4).
                 if let favoriteError = model.favoriteError {
                     Section {
@@ -35,6 +51,11 @@ struct FavoritesView: View {
                                     TrackRow(track: track)
                                 }
                                 .buttonStyle(.plain)
+                                TrackMenuButton(
+                                    track: track,
+                                    onOpenAlbum: { pushedAlbum = $0 },
+                                    onOpenArtist: { pushedArtist = $0 },
+                                    onError: { actionError = $0 })
                                 FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
                                     Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
                                 }
@@ -57,6 +78,8 @@ struct FavoritesView: View {
                 }
             }
             .navigationTitle(L10n.favorites)
+            .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
+            .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
             .statusOverlay(
                 StatusOverlay(
                     state: model.favoritesState,

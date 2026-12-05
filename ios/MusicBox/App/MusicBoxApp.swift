@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct MusicBoxApp: App {
@@ -57,6 +58,10 @@ final class AppModel {
     private(set) var player = PlayerState()
     private(set) var playbackError: String?
 
+    // MARK: Тост (UIX-10-4)
+    private(set) var toast: String?
+    private var toastTask: Task<Void, Never>?
+
     var baseURL: String {
         didSet { UserDefaults.standard.set(baseURL, forKey: Keys.baseURL) }
     }
@@ -97,6 +102,8 @@ final class AppModel {
     /// Ошибка обновления избранного (toggle): показывается баннером, не полноэкранной
     /// ошибкой и не прячет контент (BUG-4).
     private(set) var favoriteError: String?
+    /// Ошибка операций с плейлистами (создание/добавление трека) — UIX-9-4/UIX-10-3.
+    private(set) var playlistError: String?
     private(set) var recentPlaysState: LoadState = .idle
     private(set) var recommendationsState: LoadState = .idle
     private(set) var profileState: LoadState = .idle
@@ -364,6 +371,60 @@ final class AppModel {
     /// Закрыть баннер ошибки воспроизведения (UIX-13).
     func clearPlaybackError() {
         playbackError = nil
+    }
+
+    // MARK: Тост (UIX-10-4)
+
+    /// Показать тост: текст + VoiceOver-анонс, автоскрытие через 2 с.
+    func showToast(_ message: String) {
+        toast = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    /// Скрыть тост немедленно.
+    func clearToast() {
+        toastTask?.cancel()
+        toastTask = nil
+        toast = nil
+    }
+
+    // MARK: Плейлисты (UIX-9-4 / UIX-10-3)
+
+    /// Создать плейлист (API-4): созданный Playlist или nil (текст ошибки — playlistError).
+    func playlistCreate(name: String, description: String) async -> Playlist? {
+        do {
+            let playlist = try await client.playlistCreate(name: name, description: description)
+            playlistError = nil
+            await loadPlaylists()
+            return playlist
+        } catch {
+            playlistError = L10n.message(for: error)
+            return nil
+        }
+    }
+
+    /// Сбросить текст ошибки операций с плейлистами (UIX-9-4/UIX-10-3).
+    func clearPlaylistError() {
+        playlistError = nil
+    }
+
+    /// Добавить трек в плейлист (API-5); успех — для тоста UIX-10-4.
+    func playlistAddTrack(playlistID: String, trackID: String) async -> Bool {
+        do {
+            try await client.playlistAddTrack(playlistID: playlistID, trackID: trackID)
+            playlistError = nil
+            await loadPlaylists()
+            return true
+        } catch {
+            playlistError = L10n.message(for: error)
+            return false
+        }
     }
 
     func saveProfile(displayName: String) async -> Bool {

@@ -9,6 +9,9 @@ struct AlbumView: View {
     @State private var detail: AlbumDetail?
     @State private var loadState: LoadState = .idle
     @State private var showError = false
+    @State private var pushedAlbum: Album?
+    @State private var pushedArtist: Artist?
+    @State private var actionError: String?
 
     private let heroHeight: CGFloat = 300
 
@@ -16,6 +19,14 @@ struct AlbumView: View {
         ScrollView {
             VStack(spacing: 0) {
                 heroHeader
+
+                // Локальный баннер UIX-13 (например, albumNotFound из меню ⋮).
+                if let actionError {
+                    ErrorBanner(
+                        message: actionError,
+                        onClose: { self.actionError = nil })
+                        .padding(.vertical, 8)
+                }
 
                 if let detail {
                     actionsRow(detail)
@@ -37,6 +48,8 @@ struct AlbumView: View {
         .navigationTitle(album.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationDestination(item: $pushedAlbum) { AlbumView(album: $0) }
+        .navigationDestination(item: $pushedArtist) { ArtistView(artist: $0) }
         .task { await load() }
         .overlay {
             if loadState == .loading && detail == nil {
@@ -158,6 +171,11 @@ struct AlbumView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    TrackMenuButton(
+                        track: track,
+                        onOpenAlbum: { pushedAlbum = $0 },
+                        onOpenArtist: { pushedArtist = $0 },
+                        onError: { actionError = $0 })
                     FavoriteButton(isFavorite: model.isFavorite(kind: "track", id: String(track.id))) {
                         Task { await model.toggleFavorite(kind: "track", id: String(track.id)) }
                     }

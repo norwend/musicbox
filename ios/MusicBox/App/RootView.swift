@@ -35,16 +35,25 @@ struct RootView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.player.currentTrack != nil {
-                MiniPlayerView(onTap: { showPlayer = true })
-                    // Контент safeAreaInset не наследует окружение, применённое к
-                    // модифицируемому виду: без явного environment(model.player) первый
-                    // рендер мини-плеера (момент старта воспроизведения) падает с
-                    // assertionFailure в EnvironmentValues.subscript — см. crash log
-                    // EXC_BREAKPOINT / EnvironmentBox.update → MiniPlayerView.
-                    .environment(model.player)
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 8)
+            if model.player.currentTrack != nil || model.toast != nil {
+                VStack(spacing: 8) {
+                    if model.player.currentTrack != nil {
+                        MiniPlayerView(onTap: { showPlayer = true })
+                        // Контент safeAreaInset не наследует окружение, применённое к
+                        // модифицируемому виду: без явного environment(model.player) первый
+                        // рендер мини-плеера (момент старта воспроизведения) падает с
+                        // assertionFailure в EnvironmentValues.subscript — см. crash log
+                        // EXC_BREAKPOINT / EnvironmentBox.update → MiniPlayerView.
+                        .environment(model.player)
+                        .padding(.horizontal, 28)
+                    }
+                    // Тост UIX-10-4 — внизу, ниже мини-плеера (или один, если плеер скрыт).
+                    if let toast = model.toast {
+                        ToastView(message: toast)
+                            .padding(.horizontal, 28)
+                    }
+                }
+                .padding(.bottom, 8)
             }
         }
         .sheet(isPresented: $showPlayer) {

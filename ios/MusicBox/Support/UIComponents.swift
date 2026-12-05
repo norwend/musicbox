@@ -210,3 +210,164 @@ extension View {
             }
     }
 }
+
+// MARK: - Градиент-заглушка плейлиста (UIX-9-2)
+
+/// Плейлист-заглушка: только системный accent-градиент + белая иконка.
+struct PlaylistArtwork: View {
+    var size: CGFloat = 56
+    var cornerRadius: CGFloat = 6
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color.accentColor.opacity(0.65),
+                        Color.accentColor.opacity(0.25),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing))
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: "music.note.list")
+                    .font(.title2)
+                    .foregroundStyle(.white)
+            }
+    }
+}
+
+// MARK: - Тост (UIX-10-4)
+
+/// Капсула с текстом: `.ultraThinMaterial`, `.footnote`, паддинги 12/8, радиус 12.
+struct ToastView: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .font(.footnote)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .accessibilityLabel(message)
+    }
+}
+
+// MARK: - Меню «⋮» трека (UIX-10-1)
+
+/// Меню «⋮» трека: Информация, к альбому, к исполнителю, «Играть далее»,
+/// «Добавить в плейлист»; «Дополнительно» скрыт до фазы PLUG.
+/// Пункта «В избранное» нет (сердечко — отдельная кнопка).
+struct TrackMenuButton: View {
+    @Environment(AppModel.self) private var model
+    let track: Track
+    /// Пуш альбома; экран-владелец стека передаёт свой @State + navigationDestination.
+    var onOpenAlbum: ((Album) -> Void)?
+    /// Пуш артиста; экран-владелец стека передаёт свой @State + navigationDestination.
+    var onOpenArtist: ((Artist) -> Void)?
+    /// Локальный баннер экрана (UIX-13), например albumNotFound.
+    var onError: ((String) -> Void)?
+
+    @State private var showInfo = false
+    @State private var showAddToPlaylist = false
+
+    var body: some View {
+        Menu {
+            Button {
+                showInfo = true
+            } label: {
+                Label(L10n.trackInfo, systemImage: "info.circle")
+            }
+            Button {
+                openAlbum()
+            } label: {
+                Label(L10n.goToAlbum, systemImage: "opticaldisc")
+            }
+            Button {
+                openArtist()
+            } label: {
+                Label(L10n.goToArtist, systemImage: "music.mic")
+            }
+            Button {
+                playNext()
+            } label: {
+                Label(L10n.playNext, systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            Button {
+                showAddToPlaylist = true
+            } label: {
+                Label(L10n.addToPlaylist, systemImage: "text.badge.plus")
+            }
+            Divider()
+            // «Дополнительно» (UIX-10-1 п.7) заполнится в фазе PLUG; пока пункт скрыт.
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.subheadline)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.more)
+        .sheet(isPresented: $showInfo) {
+            TrackInfoSheet(track: track)
+        }
+        .sheet(isPresented: $showAddToPlaylist) {
+            AddToPlaylistSheet(track: track)
+        }
+    }
+
+    private func openAlbum() {
+        Task {
+            if model.albumsState != .loaded {
+                await model.loadAlbums()
+            }
+            if let album = model.albums.first(where: { $0.id == track.albumId }) {
+                onOpenAlbum?(album)
+            } else if let onError {
+                onError(L10n.albumNotFound)
+            } else {
+                model.showToast(L10n.albumNotFound)
+            }
+        }
+    }
+
+    private func openArtist() {
+        let artist = model.artists.first { $0.name == track.artist }
+            ?? Artist(id: 0, name: track.artist)
+        onOpenArtist?(artist)
+    }
+
+    private func playNext() {
+        Task {
+            if await model.playNext(track: track) {
+                model.showToast(L10n.willPlayNext)
+            }
+        }
+    }
+}
+
+/// Шит «Информация о треке» (UIX-10-1 п.1): medium, строки из Track.
+private struct TrackInfoSheet: View {
+    let track: Track
+
+    var body: some View {
+        NavigationStack {
+            List {
+                LabeledContent(L10n.trackTitle, value: track.title)
+                LabeledContent(L10n.trackArtist, value: track.artist)
+                LabeledContent(L10n.trackAlbum, value: track.album)
+                LabeledContent(L10n.trackDuration, value: duration)
+                LabeledContent(L10n.trackFormat, value: track.format)
+            }
+            .navigationTitle(L10n.trackInfo)
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+
+    /// Длительность m:ss (UIX-10-1).
+    private var duration: String {
+        String(format: "%d:%02d", track.duration / 60, track.duration % 60)
+    }
+}

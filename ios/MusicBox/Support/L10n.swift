@@ -150,6 +150,32 @@ enum L10n {
     static var appearanceLight: String { String(localized: "appearance.light") }
     static var appearanceDark: String { String(localized: "appearance.dark") }
 
+    // MARK: Меню трека (UIX-10)
+    static var trackInfo: String { String(localized: "trackInfo") }
+    static var goToAlbum: String { String(localized: "goToAlbum") }
+    static var goToArtist: String { String(localized: "goToArtist") }
+    static var playNext: String { String(localized: "playNext") }
+    static var addToPlaylist: String { String(localized: "addToPlaylist") }
+    static var more: String { String(localized: "more") }
+    static var albumNotFound: String { String(localized: "albumNotFound") }
+    static var trackTitle: String { String(localized: "track.title") }
+    static var trackArtist: String { String(localized: "track.artist") }
+    static var trackAlbum: String { String(localized: "track.album") }
+    static var trackDuration: String { String(localized: "track.duration") }
+    static var trackFormat: String { String(localized: "track.format") }
+
+    // MARK: Плейлисты: создание/добавление (UIX-9-4 / UIX-10-3)
+    static var newPlaylist: String { String(localized: "newPlaylist") }
+    static var playlistName: String { String(localized: "playlistName") }
+    static var playlistDescription: String { String(localized: "playlistDescription") }
+    static var playlistCreate: String { String(localized: "playlistCreate") }
+    static var playlistCreated: String { String(localized: "playlistCreated") }
+    static var noPlaylistsToAdd: String { String(localized: "noPlaylistsToAdd") }
+    static var willPlayNext: String { String(localized: "willPlayNext") }
+    static func addedToPlaylist(_ name: String) -> String {
+        String(format: String(localized: "addedToPlaylist"), name)
+    }
+
     // MARK: Ошибки
     static var errorGeneric: String { String(localized: "Something went wrong.") }
     static var errorNoConnection: String { String(localized: "error.noConnection") }

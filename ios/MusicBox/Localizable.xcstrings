@@ -459,6 +459,126 @@
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Тёмная" } }
       }
     },
+    "trackInfo" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Информация о треке" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Информация о треке" } }
+      }
+    },
+    "goToAlbum" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Перейти к альбому" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Перейти к альбому" } }
+      }
+    },
+    "goToArtist" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Перейти к исполнителю" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Перейти к исполнителю" } }
+      }
+    },
+    "playNext" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Играть далее" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Играть далее" } }
+      }
+    },
+    "addToPlaylist" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Добавить в плейлист" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Добавить в плейлист" } }
+      }
+    },
+    "more" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Дополнительно" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Дополнительно" } }
+      }
+    },
+    "albumNotFound" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Альбом не найден" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Альбом не найден" } }
+      }
+    },
+    "track.title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Название" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Название" } }
+      }
+    },
+    "track.artist" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Исполнитель" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Исполнитель" } }
+      }
+    },
+    "track.album" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Альбом" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Альбом" } }
+      }
+    },
+    "track.duration" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Длительность" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Длительность" } }
+      }
+    },
+    "track.format" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Формат" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Формат" } }
+      }
+    },
+    "newPlaylist" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Новый плейлист…" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Новый плейлист…" } }
+      }
+    },
+    "playlistName" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Название" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Название" } }
+      }
+    },
+    "playlistDescription" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Описание" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Описание" } }
+      }
+    },
+    "playlistCreate" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Создать" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Создать" } }
+      }
+    },
+    "playlistCreated" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Плейлист создан" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Плейлист создан" } }
+      }
+    },
+    "addedToPlaylist" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Добавлено в «%@»" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Добавлено в «%@»" } }
+      }
+    },
+    "willPlayNext" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Будет играть следующим" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Будет играть следующим" } }
+      }
+    },
+    "noPlaylistsToAdd" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Нет плейлистов. Создайте первый" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет плейлистов. Создайте первый" } }
+      }
+    },
     "Something went wrong." : {
       "localizations" : {
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Что-то пошло не так." } }
