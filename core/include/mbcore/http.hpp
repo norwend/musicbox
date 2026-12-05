@@ -29,6 +29,17 @@ struct HttpResponse {
 
 struct TransportError {
     std::string message;
+    // Значения стабильны, используются для ретраев в ApiClient.
+    // 0 — generic; 1 — connect_timeout; 2 — send_timeout; 3 — recv_timeout;
+    // 4 — dns; 5 — io (соединение закрыто/разорвано).
+    int kind = 0;
+
+    static constexpr int kGeneric = 0;
+    static constexpr int kConnectTimeout = 1;
+    static constexpr int kSendTimeout = 2;
+    static constexpr int kRecvTimeout = 3;
+    static constexpr int kDns = 4;
+    static constexpr int kIo = 5;
 };
 
 class HttpClient {

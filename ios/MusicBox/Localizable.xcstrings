@@ -436,6 +436,36 @@
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Внутренняя ошибка." } }
       }
     },
+    "error.noConnection" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Нет соединения с сервером" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Нет соединения с сервером" } }
+      }
+    },
+    "error.server" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Ошибка сервера" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Ошибка сервера" } }
+      }
+    },
+    "error.timeout" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Сервер не отвечает (тайм-аут)" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сервер не отвечает (тайм-аут)" } }
+      }
+    },
+    "error.internal" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Внутренняя ошибка сервера" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Внутренняя ошибка сервера" } }
+      }
+    },
+    "error.invalidArg" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Некорректный запрос" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Некорректный запрос" } }
+      }
+    },
     "Quotas" : {
       "localizations" : {
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Квоты" } }

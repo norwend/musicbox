@@ -131,6 +131,7 @@ json favoritesJson(const MBCore::Favorites& favorites) {
 }
 
 int finishError(const MBCore::ApiError& error, char** out_err) {
+    // BUG-1: коды возврата не меняем (MBCORE_ERR_TRANSPORT = 2), текст — ApiError.message.
     if (out_err) *out_err = dupString(error.message);
     return error.status == 0 ? MBCORE_ERR_TRANSPORT : MBCORE_ERR_HTTP;
 }

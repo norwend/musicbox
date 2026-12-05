@@ -139,10 +139,11 @@ enum L10n {
 
     // MARK: Ошибки
     static var errorGeneric: String { String(localized: "Something went wrong.") }
-    static var errorTransport: String { String(localized: "Network error.") }
-    static var errorHTTP: String { String(localized: "Server error.") }
-    static var errorInvalidArgument: String { String(localized: "Invalid request.") }
-    static var errorInternal: String { String(localized: "Internal error.") }
+    static var errorNoConnection: String { String(localized: "error.noConnection") }
+    static var errorServer: String { String(localized: "error.server") }
+    static var errorTimeout: String { String(localized: "error.timeout") }
+    static var errorInternal: String { String(localized: "error.internal") }
+    static var errorInvalidArg: String { String(localized: "error.invalidArg") }
 
     // MARK: Настройки: квоты/паки
     static var quotas: String { String(localized: "Quotas") }
@@ -173,10 +174,13 @@ enum L10n {
     static func message(for error: Error) -> String {
         if let mb = error as? MBCoreError {
             switch mb.code {
-            case MBCORE_ERR_TRANSPORT: return errorTransport
-            case MBCORE_ERR_HTTP: return errorHTTP
-            case MBCORE_ERR_INVALID_ARG: return errorInvalidArgument
+            case MBCORE_ERR_TRANSPORT:
+                // BUG-1: подстрока timeout в тексте транспортной ошибки → error.timeout.
+                return mb.message.contains("timeout") ? errorTimeout : errorNoConnection
+            case MBCORE_ERR_HTTP:
+                return mb.message.isEmpty ? errorServer : mb.message
             case MBCORE_ERR_INTERNAL: return errorInternal
+            case MBCORE_ERR_INVALID_ARG: return errorInvalidArg
             default: return errorGeneric
             }
         }

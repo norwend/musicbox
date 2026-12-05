@@ -37,5 +37,9 @@ add_executable(mbcore-offline-tests tests/test_offline.cpp tests/fake_http.hpp)
 target_link_libraries(mbcore-offline-tests PRIVATE mbcore)
 add_test(NAME mbcore-offline-tests COMMAND mbcore-offline-tests)
 
+add_executable(mbcore-http-timeout-tests tests/test_http_timeout.cpp)
+target_link_libraries(mbcore-http-timeout-tests PRIVATE mbcore Threads::Threads)
+add_test(NAME mbcore-http-timeout-tests COMMAND mbcore-http-timeout-tests)
+
 add_executable(mbcore-integration tests/integration.cpp)
 target_link_libraries(mbcore-integration PRIVATE mbcore)

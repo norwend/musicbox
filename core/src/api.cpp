@@ -109,6 +109,17 @@ Profile parse_profile(const nlohmann::json& j) {
     return p;
 }
 
+// BUG-1: ретраить можно только безопасные GET без тела.
+bool isRetryableRequest(const HttpRequest& request) {
+    return (request.method.empty() || request.method == "GET") && request.body.empty();
+}
+
+// BUG-1: таймауты и разрывы — да; DNS (4) и generic (0) — нет.
+bool isRetryableTransportKind(int kind) {
+    return kind == TransportError::kConnectTimeout || kind == TransportError::kSendTimeout ||
+           kind == TransportError::kRecvTimeout || kind == TransportError::kIo;
+}
+
 }  // namespace
 
 std::string ApiClient::trimSlash(std::string url) {
@@ -117,8 +128,19 @@ std::string ApiClient::trimSlash(std::string url) {
 }
 
 std::expected<HttpResponse, ApiError> ApiClient::send(const HttpRequest& request) {
+    // BUG-1: ровно один повтор только для безопасного GET без тела и только
+    // при таймауте/разрыве (kind 1, 2, 3, 5). DNS (4) и generic (0) не ретраим.
     auto response = http_.send(request);
-    if (!response) return std::unexpected(ApiError{response.error().message, 0});
+    int attempts = 1;
+    if (!response && isRetryableRequest(request) && isRetryableTransportKind(response.error().kind)) {
+        response = http_.send(request);
+        ++attempts;
+    }
+    if (!response) {
+        std::string message = "transport: " + response.error().message;
+        if (attempts > 1) message += " (после 1 повтора)";
+        return std::unexpected(ApiError{std::move(message), 0});
+    }
     if (!response->ok()) return std::unexpected(ApiError{response->body, response->status});
     return std::move(*response);
 }

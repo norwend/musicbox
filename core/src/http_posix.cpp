@@ -2,15 +2,22 @@
 
 #include <array>
 #include <cctype>
+#include <cerrno>
+#include <chrono>
 #include <optional>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
+#include <poll.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include <charconv>
 #include <cstring>
+#include <string>
+#include <string_view>
 
 namespace MBCore {
 
@@ -50,22 +57,35 @@ std::string trim(std::string s) {
     return s;
 }
 
-bool writeAll(int fd, std::string_view data) {
+std::optional<TransportError> writeAll(int fd, std::string_view data) {
     while (!data.empty()) {
         const auto written = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
-        if (written <= 0) return false;
+        if (written < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                return TransportError{"send timeout", TransportError::kSendTimeout};
+            }
+            return TransportError{"send failed", TransportError::kIo};
+        }
+        if (written == 0) return TransportError{"send failed", TransportError::kIo};
         data.remove_prefix(static_cast<std::size_t>(written));
     }
-    return true;
+    return std::nullopt;
 }
 
-std::optional<std::string> readAll(int fd) {
+std::expected<std::string, TransportError> readAll(int fd) {
     std::string out;
     std::array<char, 64 * 1024> buffer{};
     for (;;) {
         const auto got = ::recv(fd, buffer.data(), buffer.size(), 0);
-        if (got < 0) return std::nullopt;
-        if (got == 0) break;
+        if (got < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                // Частичный ответ при таймауте не используем: это ошибка kind 3.
+                return std::unexpected(
+                    TransportError{"recv timeout", TransportError::kRecvTimeout});
+            }
+            return std::unexpected(TransportError{"recv failed", TransportError::kIo});
+        }
+        if (got == 0) break;  // штатный EOF — не ошибка
         out.append(buffer.data(), static_cast<std::size_t>(got));
     }
     return out;
@@ -133,20 +153,80 @@ std::expected<HttpResponse, TransportError> PosixHttpClient::send(const HttpRequ
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* resolved = nullptr;
-    if (getaddrinfo(parsed->host.c_str(), parsed->port.c_str(), &hints, &resolved) != 0 || !resolved) {
-        return std::unexpected(TransportError{"getaddrinfo failed"});
+    const int gai = getaddrinfo(parsed->host.c_str(), parsed->port.c_str(), &hints, &resolved);
+    if (gai != 0) {
+        return std::unexpected(
+            TransportError{"dns: " + std::string(gai_strerror(gai)), TransportError::kDns});
+    }
+    if (!resolved) {
+        return std::unexpected(TransportError{"dns: no addresses", TransportError::kDns});
     }
 
+    // Неблокирующий connect с дедлайном: poll(POLLOUT) + SO_ERROR.
     int fd = -1;
+    bool timed_out = false;
     for (addrinfo* ai = resolved; ai != nullptr; ai = ai->ai_next) {
         fd = ::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) continue;
-        if (::connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) break;
-        ::close(fd);
-        fd = -1;
+        const int flags = ::fcntl(fd, F_GETFL, 0);
+        if (flags < 0 || ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+            ::close(fd);
+            fd = -1;
+            continue;
+        }
+        if (::connect(fd, ai->ai_addr, ai->ai_addrlen) != 0) {
+            if (errno != EINPROGRESS) {
+                ::close(fd);
+                fd = -1;
+                continue;
+            }
+            pollfd wait{};
+            wait.fd = fd;
+            wait.events = POLLOUT;
+            int ready = ::poll(&wait, 1, static_cast<int>(connect_timeout_.count()));
+            while (ready < 0 && errno == EINTR) {
+                ready = ::poll(&wait, 1, static_cast<int>(connect_timeout_.count()));
+            }
+            if (ready == 0) {
+                ::close(fd);
+                fd = -1;
+                timed_out = true;
+                break;
+            }
+            if (ready < 0) {
+                ::close(fd);
+                fd = -1;
+                continue;
+            }
+            int so_error = 0;
+            socklen_t so_len = sizeof so_error;
+            if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_error, &so_len) < 0 ||
+                so_error != 0) {
+                ::close(fd);
+                fd = -1;
+                continue;
+            }
+        }
+        // Восстанавливаем исходный (блокирующий) режим.
+        if (::fcntl(fd, F_SETFL, flags) < 0) {
+            ::close(fd);
+            fd = -1;
+            continue;
+        }
+        break;
     }
     freeaddrinfo(resolved);
-    if (fd < 0) return std::unexpected(TransportError{"connect failed"});
+    if (fd < 0) {
+        return std::unexpected(TransportError{timed_out ? "connect timeout" : "connect failed",
+                                             TransportError::kConnectTimeout});
+    }
+
+    // Таймауты send/recv на установленном соединении.
+    timeval io_timeout{};
+    io_timeout.tv_sec = static_cast<time_t>(io_timeout_.count() / 1000);
+    io_timeout.tv_usec = static_cast<suseconds_t>((io_timeout_.count() % 1000) * 1000);
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &io_timeout, sizeof io_timeout);
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &io_timeout, sizeof io_timeout);
 
     std::string wire = request.method + " " + parsed->target + " HTTP/1.1\r\n";
     wire += "Host: " + parsed->host + ":" + parsed->port + "\r\n";
@@ -156,13 +236,13 @@ std::expected<HttpResponse, TransportError> PosixHttpClient::send(const HttpRequ
     wire += "\r\n";
     wire += request.body;
 
-    if (!writeAll(fd, wire)) {
+    if (const auto error = writeAll(fd, wire)) {
         ::close(fd);
-        return std::unexpected(TransportError{"send failed"});
+        return std::unexpected(*error);
     }
     auto raw = readAll(fd);
     ::close(fd);
-    if (!raw) return std::unexpected(TransportError{"recv failed"});
+    if (!raw) return std::unexpected(raw.error());
 
     return parseResponse(*raw);
 }
