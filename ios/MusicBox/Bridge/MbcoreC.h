@@ -7,6 +7,7 @@
 char* mbcoreTracks(MbcoreClient* client, char** out_err);                                  // {"items":[track...]}
 char* mbcorePlaylists(MbcoreClient* client, char** out_err);                               // {"items":[playlist...]}
 char* mbcorePlaylistDetail(MbcoreClient* client, const char* playlist_id, char** out_err); // плейлист с "items":[Track...] или NULL+err (API-1)
+char* mbcorePlaylistCreate(MbcoreClient* client, const char* name, const char* description, char** out_err); // JSON плейлиста или NULL+err (API-4)
 char* mbcoreProviders(MbcoreClient* client, char** out_err);                               // {"items":[provider...]}
 char* mbcoreProviderSetEnabled(MbcoreClient* client, const char* provider_id, int enabled, char** out_err); // {"status":"updated"} или NULL+err
 char* mbcoreFavorites(MbcoreClient* client, char** out_err);                                  // {"tracks":[...],"albums":[...],"playlists":[...]}

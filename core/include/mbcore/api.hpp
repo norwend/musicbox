@@ -106,6 +106,9 @@ public:
     [[nodiscard]] std::expected<std::vector<Playlist>, ApiError> playlists();
     // API-1: детали плейлиста с треками (items).
     [[nodiscard]] std::expected<PlaylistDetail, ApiError> playlist(std::int64_t id);
+    // API-4: создание плейлиста (POST /api/v1/playlists → Playlist).
+    [[nodiscard]] std::expected<Playlist, ApiError> playlistCreate(const std::string& name,
+                                                                   const std::string& description);
     [[nodiscard]] std::expected<std::vector<Provider>, ApiError> providers();
     [[nodiscard]] std::expected<void, ApiError> providerSetEnabled(const std::string& id, bool enabled);
     [[nodiscard]] std::expected<Favorites, ApiError> favorites();

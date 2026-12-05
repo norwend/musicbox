@@ -268,6 +268,24 @@ std::expected<PlaylistDetail, ApiError> ApiClient::playlist(std::int64_t id) {
     }
 }
 
+std::expected<Playlist, ApiError> ApiClient::playlistCreate(const std::string& name,
+                                                           const std::string& description) {
+    HttpRequest req;
+    req.method = "POST";
+    req.url = base_url_ + "/api/v1/playlists";
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    req.body = nlohmann::json{{"name", name}, {"description", description}}.dump();
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    try {
+        return parse_playlist(nlohmann::json::parse(response->body));
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
 std::expected<std::vector<Provider>, ApiError> ApiClient::providers() {
     auto response = get("/api/v1/providers");
     if (!response) return std::unexpected(response.error());

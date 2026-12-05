@@ -87,6 +87,14 @@ actor CoreClient {
         return try JSONDecoder().decode(PlaylistDetail.self, from: data)
     }
 
+    /// Создать плейлист (API-4): POST /api/v1/playlists → Playlist.
+    func playlistCreate(name: String, description: String) throws -> Playlist {
+        let data = try jsonString { error in
+            mbcorePlaylistCreate(handle, name, description, error)
+        }
+        return try JSONDecoder().decode(Playlist.self, from: data)
+    }
+
     func providers() throws -> [Provider] {
         let data = try jsonString { error in
             mbcoreProviders(handle, error)

@@ -324,6 +324,35 @@ void testApiPlaylistDetail() {
     if (!missing) CHECK(missing.error().status == 404);
 }
 
+// API-4: ApiClient::playlistCreate — POST /playlists с name/description → Playlist.
+void testApiPlaylistCreate() {
+    MBCore::FakeHttpClient fake({});
+    MBCore::HttpResponse created;
+    created.status = 201;
+    created.body =
+        R"({"id":5,"name":"New","description":"desc","visibility":"private","track_count":0,
+            "cover_url":null,"shared":false})";
+    fake.methodResponse("POST", "http://x/api/v1/playlists", created);
+
+    MBCore::ApiClient api(fake, "http://x", "tok");
+    auto playlist = api.playlistCreate("New", "desc");
+    CHECK(playlist.has_value());
+    if (playlist) {
+        CHECK(playlist->id == "5");
+        CHECK(playlist->name == "New");
+        CHECK(playlist->description == "desc");
+        CHECK(playlist->visibility == "private");
+        CHECK(playlist->track_count == 0);
+    }
+    CHECK(fake.requests == 1);
+    CHECK(fake.last.method == "POST");
+    CHECK(fake.last.url == "http://x/api/v1/playlists");
+    CHECK(fake.last.body.find("\"name\":\"New\"") != std::string::npos);
+    CHECK(fake.last.body.find("\"description\":\"desc\"") != std::string::npos);
+    CHECK(fake.last.headers.contains("Content-Type"));
+    CHECK(fake.last.headers.contains("Authorization"));
+}
+
 void testApiSearchEncoding() {
     MBCore::FakeHttpClient fake({
         {"http://x/api/v1/search?q=a%20b%26c",
@@ -649,6 +678,7 @@ int main() {
     testApiAlbums();
     testApiAlbumDetail();
     testApiPlaylistDetail();
+    testApiPlaylistCreate();
     testApiSearchEncoding();
     testApiErrorStatus();
     testApiTransportError();

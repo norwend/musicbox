@@ -332,6 +332,20 @@ char* mbcorePlaylistDetail(MbcoreClient* client, const char* playlist_id, char**
     return finishJsonOrError(value, out_err);
 }
 
+char* mbcorePlaylistCreate(MbcoreClient* client, const char* name, const char* description,
+                           char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !name) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    // API-4: POST /api/v1/playlists; пустая description — пустая строка.
+    auto result = impl->api.playlistCreate(name, description ? description : "");
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(playlistJson(*result), out_err);
+}
+
 char* mbcoreProviders(MbcoreClient* client, char** out_err) {
     if (out_err) *out_err = nullptr;
     if (!client) {

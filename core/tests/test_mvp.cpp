@@ -1027,6 +1027,63 @@ void testCapiPlaylistDetail() {
     mbcoreClientDestroy(client);
 }
 
+// API-4: mbcorePlaylistCreate — POST /playlists через C-API (MiniServer):
+// тело name/description, ответ — JSON плейлиста; ошибки NULL+out_err.
+void testCapiPlaylistCreate() {
+    std::string create_request;
+    MiniServer server([&](const std::string& request) -> std::pair<int, std::string> {
+        if (request.find("Bearer good-token") == std::string::npos) {
+            return {401, R"({"error":"bad token"})"};
+        }
+        if (request.starts_with("POST /api/v1/playlists ")) {
+            create_request = request;
+            if (request.find("\"name\":\"\"") != std::string::npos) {
+                return {400, R"({"error":"name is required"})"};
+            }
+            return {201, R"({"id":5,"name":"New","description":"desc","visibility":"private",
+                "track_count":0,"cover_url":null,"shared":false})"};
+        }
+        return {404, R"({"error":"not found"})"};
+    });
+    const std::string base = "http://127.0.0.1:" + std::to_string(server.port()) + "/";
+    MbcoreClient* client = mbcoreClientCreate(base.c_str(), "good-token");
+    CHECK(client != nullptr);
+    char* err = nullptr;
+
+    char* created = mbcorePlaylistCreate(client, "New", "desc", &err);
+    CHECK(created != nullptr);
+    CHECK(err == nullptr);
+    if (created) {
+        const std::string json(created);
+        CHECK(json.find("\"id\":\"5\"") != std::string::npos);
+        CHECK(json.find("\"name\":\"New\"") != std::string::npos);
+        CHECK(json.find("\"description\":\"desc\"") != std::string::npos);
+        mbFree(created);
+    }
+    // Тело POST содержит name/description, Content-Type и Bearer.
+    CHECK(create_request.find("POST /api/v1/playlists ") != std::string::npos);
+    CHECK(create_request.find("\"name\":\"New\"") != std::string::npos);
+    CHECK(create_request.find("\"description\":\"desc\"") != std::string::npos);
+    CHECK(create_request.find("Content-Type: application/json") != std::string::npos);
+    CHECK(create_request.find("Bearer good-token") != std::string::npos);
+
+    // Пустое имя → сервер 400 → NULL+out_err.
+    char* bad = mbcorePlaylistCreate(client, "", "", &err);
+    CHECK(bad == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+
+    // NULL client / NULL name → NULL+out_err.
+    CHECK(mbcorePlaylistCreate(nullptr, "x", "", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+    CHECK(mbcorePlaylistCreate(client, nullptr, "", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) mbFree(err);
+
+    mbcoreClientDestroy(client);
+}
+
 }  // namespace
 
 int main() {
@@ -1045,6 +1102,7 @@ int main() {
     testCapiFavoritesAndExtras();
     testCapiQueueAndExtras();
     testCapiPlaylistDetail();
+    testCapiPlaylistCreate();
 
     if (g_failures == 0) {
         std::cout << "mbcore-mvp-tests: all checks passed\n";
