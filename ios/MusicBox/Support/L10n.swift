@@ -16,6 +16,13 @@ enum L10n {
     static var retry: String { String(localized: "Retry") }
     static var close: String { String(localized: "Close") }
 
+    // MARK: Поиск
+    static var searchPlaceholder: String { String(localized: "searchPlaceholder") }
+    static var searchNothing: String { String(localized: "searchNothing") }
+    static var searchNothingDescription: String {
+        String(localized: "searchNothingDescription")
+    }
+
     // MARK: Библиотека
     static var albums: String { String(localized: "Albums") }
     static var artists: String { String(localized: "Artists") }

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Каркас приложения: вкладки (Библиотека — главная) + мини-плеер над таб-баром.
+/// Каркас приложения: вкладки Лента | Избранное | Сервер | Поиск (UIX-1-1) +
+/// мини-плеер над таб-баром.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var showPlayer = false
@@ -8,9 +9,6 @@ struct RootView: View {
 
     var body: some View {
         TabView {
-            Tab(L10n.library, systemImage: "opticaldisc") {
-                LibraryView()
-            }
             Tab(L10n.feed, systemImage: "sparkles.rectangle.stack") {
                 FeedView()
             }
@@ -19,6 +17,9 @@ struct RootView: View {
             }
             Tab(L10n.settings, systemImage: "server.rack") {
                 ServerView()
+            }
+            Tab(L10n.search, systemImage: "magnifyingglass") {
+                SearchTabView()
             }
         }
         // Глобальный баннер ошибки воспроизведения (UIX-13-2 — safeAreaInset сверху).

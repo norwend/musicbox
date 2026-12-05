@@ -26,6 +26,24 @@
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Поиск" } }
       }
     },
+    "searchPlaceholder" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Поиск в библиотеке" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Поиск в библиотеке" } }
+      }
+    },
+    "searchNothing" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Ничего не найдено" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Ничего не найдено" } }
+      }
+    },
+    "searchNothingDescription" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Попробуйте изменить запрос" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Попробуйте изменить запрос" } }
+      }
+    },
     "Done" : {
       "localizations" : {
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Готово" } }

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Главный экран «Библиотека»: сетки альбомов/артистов/годов/жанров + сегменты,
-/// крупный заголовок (docs/ios.md §3, docs/ui-and-shaders.md §2 п.4).
-struct LibraryView: View {
+/// BrowseLibraryView (бывший LibraryView): сетки альбомов/артистов/годов/жанров +
+/// сегменты. Показывается вкладкой «Поиск» при пустом запросе (UIX-6-2).
+struct BrowseLibraryView: View {
     @Environment(AppModel.self) private var model
 
     enum Segment: String, CaseIterable, Identifiable {
@@ -22,52 +22,28 @@ struct LibraryView: View {
     @State private var segment: Segment = .albums
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                Picker(L10n.library, selection: $segment) {
-                    ForEach(Segment.allCases) { segment in
-                        Text(segment.title).tag(segment)
-                    }
+        ScrollView {
+            Picker(L10n.library, selection: $segment) {
+                ForEach(Segment.allCases) { segment in
+                    Text(segment.title).tag(segment)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.bottom, 4)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.bottom, 4)
 
-                content
-            }
-            .navigationTitle(L10n.library)
-            .navigationDestination(for: Album.self) { album in
-                AlbumView(album: album)
-            }
-            .navigationDestination(for: Artist.self) { artist in
-                ArtistView(artist: artist)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        SearchView()
-                    } label: {
-                        Label(L10n.search, systemImage: "magnifyingglass")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        ImportView()
-                    } label: {
-                        Label(L10n.addMusic, systemImage: "plus")
-                    }
-                }
-            }
-            .task { await model.loadAlbums() }
-            .task(id: segment) {
-                if segment == .artists {
-                    await model.loadArtists()
-                }
-            }
-            .refreshable {
-                await model.loadAlbums()
+            content
+        }
+        .navigationTitle(L10n.search)
+        .task { await model.loadAlbums() }
+        .task(id: segment) {
+            if segment == .artists {
                 await model.loadArtists()
             }
+        }
+        .refreshable {
+            await model.loadAlbums()
+            await model.loadArtists()
         }
     }
 
