@@ -48,6 +48,15 @@ jobs:
           else
             echo "::warning::Xcode 26 not found, building with iOS target 18.0 on current Xcode"
           fi
+      - name: Bootstrap Xcode iOS platform (CI-9)
+        run: |
+          sudo xcodebuild -runFirstLaunch || true
+          if ! xcodebuild -showsdks 2>/dev/null | grep -q iphonesimulator; then
+            echo "::warning::iOS SDK missing, downloading platform (slow)"
+            sudo xcodebuild -downloadPlatform iOS
+          fi
+          xcrun simctl list runtimes
+          xcrun simctl list devices available
       - name: Build mbcore for iOS (device + simulator)
         run: |
           cmake -S core -B build/mbcore-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DNLOHMANN_INCLUDE_DIR="$(brew --prefix nlohmann-json)/include"
@@ -60,9 +69,13 @@ jobs:
         run: xcodegen generate --spec ios/project.yml --project ios
       - name: Build app (simulator)
         run: |
-          DEST="$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone [0-9][^ ]*\) (.*$/\1/p' | head -1)"
-          echo "simulator: $DEST"
-          xcodebuild -project ios/MusicBox.xcodeproj -scheme MusicBox -destination "platform=iOS Simulator,name=$DEST" -derivedDataPath build/xcode build
+          UDID="$(xcrun simctl list devices available | grep -iE 'iPhone' | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')"
+          if [ -z "$UDID" ]; then
+            echo "::error::no available iPhone simulator (see runtimes above)"
+            exit 1
+          fi
+          echo "simulator udid: $UDID"
+          xcodebuild -project ios/MusicBox.xcodeproj -scheme MusicBox -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/xcode build
       - name: Build app (device, unsigned)
         run: xcodebuild -project ios/MusicBox.xcodeproj -scheme MusicBox -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: Package unsigned .ipa
