@@ -4,6 +4,10 @@
  * Формат tests.txt — строки, поля через TAB:
  *     <op>	<args JSON>	<ожидаемая подстрока>
  * Пустая третья колонка означает «ожидается пустой результат».
+ *
+ * Операции: metadataSearch, metadataFetch, importSubmit, configure, notify,
+ * scrobble (ops v1). dlopen/dlsym в репозитории живут только здесь и в
+ * server/src/mb.plugins_impl.cpp — аддоны точку входа не пишут (MB_PLUGIN).
  */
 import mb.plugin;
 import std;
@@ -62,6 +66,9 @@ int main(int argc, char* argv[]) {
         if (op == "metadataSearch") rc = p->ops.metadataSearch(&ctx, args.c_str(), &out, &err);
         else if (op == "metadataFetch") rc = p->ops.metadataFetch(&ctx, args.c_str(), &out, &err);
         else if (op == "importSubmit") rc = p->ops.importSubmit(&ctx, args.c_str(), "", &out, &err);
+        else if (op == "configure") rc = p->configure(&ctx, args.c_str());
+        else if (op == "notify") rc = p->ops.notify(&ctx, args.c_str(), &err);
+        else if (op == "scrobble") rc = p->ops.scrobble(&ctx, args.c_str(), &err);
         else { std::printf("  FAIL line %d: unknown op '%s'\n", lineno, op.c_str()); ++failed; continue; }
 
         const bool ok = (rc == 0) && ((expect.empty() && !out) || (out && std::strstr(out, expect.c_str())));

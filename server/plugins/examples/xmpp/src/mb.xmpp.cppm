@@ -1,10 +1,13 @@
-/* mb.xmpp.cppm — bridge.xmpp: интерфейс модуля примера (docs/specs/modules.md MOD-2-3).
+/* mb.xmpp.cppm — bridge.xmpp: интерфейс модуля примера (docs/specs/modules.md MOD-2-3/MOD-3).
  *
  * Логика транспорта — в implementation partition `mb.xmpp_impl.cpp`
- * (`module mb.xmpp:impl;`); здесь только объявление класса аддона. GMF-заголовки
- * ниже — C/POSIX-набор модуля (GMF не наследуется между юнитами модуля, поэтому
- * impl-партиция повторяет свой набор в собственном GMF; это C-заголовки, а не
- * бизнес-код — правила MOD-2 не нарушаются).
+ * (`module mb.xmpp:impl;`); здесь объявление класса аддона и точка входа
+ * (`MB_PLUGIN(XmppBridge);` внизу — одна строка, без extern-деклараций и
+ * ABI-типов). Макрос живёт в sdk/mb_kit_entry.h; его include — только в GMF
+ * (header unit CMake 4.5 не поддерживает — fallback по §MOD-3, ADR-0013).
+ * GMF-заголовки ниже — C/POSIX-набор модуля (GMF не наследуется между юнитами
+ * модуля, поэтому impl-партиция повторяет свой набор в собственном GMF; это
+ * C-заголовки, а не бизнес-код — правила MOD-2 не нарушаются).
  *
  * Два режима работы (см. mb.xmpp_impl.cpp):
  *   - без кредов (jid/password пусты) — stanza уходит в лог ядра: test/mode для E2E;
@@ -30,6 +33,8 @@ module;
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <mb_kit_entry.h>
+
 export module mb.xmpp;
 
 import mb.kit;
@@ -51,3 +56,5 @@ private:
     std::string host_;
     int port_ = 5222;
 };
+
+MB_PLUGIN(XmppBridge);

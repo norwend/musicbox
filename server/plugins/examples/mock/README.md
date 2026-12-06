@@ -7,10 +7,13 @@
 
 ## Что демонстрирует
 
-1. **Аддон = класс**: `src/MockAddon.cpp` — класс `MockAddon : public Mb::Addon` с
-   переопределениями `id()`, `manifest()`, `metadata_search()`, `import_submit()`; помощники
+1. **Аддон = класс**: `src/mb.mock.cppm` — класс `MockAddon : public Mb::Addon` с
+   переопределениями `id()`, `manifest()`, `metadataSearch()`, `importSubmit()`; помощники
    `log()/emit()/param()`. Всё на `std::string`, исключения можно бросать — их поймает мост.
-2. **Точка входа — три строки**: `mbPluginEntry()` возвращает `Mb::Bridge<MockAddon>::vtable()`.
+2. **Точка входа — одна строка**: `MB_PLUGIN(MockAddon);` (макрос из
+   `../../sdk/mb_kit_entry.h`): ни extern-деклараций, ни типов ABI, ни атрибутов.
+   Header units CMake 4.5 не поддерживает, поэтому include макроса — ровно в GMF
+   модуля (fallback по §MOD-3, ADR-0013).
 3. **SDK как обычные модули**: `../../sdk/mb.plugin.cppm` (ABI), `../../sdk/mb.json.cppm`
    (nlohmann за GMF) и `../../sdk/mb.kit.cppm` (эргономика, реэкспортирует ABI, `json`
    и `std` — аддону хватает одного `import mb.kit;`).
@@ -23,8 +26,7 @@
 
 ```sh
 cmake -S . -B build -G Ninja
-cmake --build build              # SDK-модули, аддон, хост и харнесс
-./build/mb_host_demo ./build/libmock_addon.so
+cmake --build build              # SDK-модули, аддон и харнесс
 ./build/mb_harness ./build/libmock_addon.so tests.txt
 ```
 
@@ -34,29 +36,28 @@ cmake --build build              # SDK-модули, аддон, хост и х�
 
 | Файл | Роль |
 |---|---|
-| `src/mock_addon.cpp` | аддон: класс на `mb.kit` + точка входа |
-| `host/mb_host_demo.cpp` | мини-«ядро» на голом ABI (`import mb.plugin;` + `dlopen`) |
+| `src/mb.mock.cppm` | аддон: класс на `mb.kit` + одна строка `MB_PLUGIN(MockAddon)` |
 | `tests.txt` | декларативные тесты для харнесса |
 | `CMakeLists.txt` | единственная сборка (CMake + Ninja) |
 
-SDK живёт в [`../../sdk`](../../sdk/mb.plugin.cppm): ABI-модуль, `mb.kit`, харнесс.
+SDK живёт в [`../../sdk`](../../sdk/mb.plugin.cppm): ABI-модуль, `mb.kit`,
+`mb_kit_entry.h` (макрос `MB_PLUGIN`), харнесс. `dlopen/dlsym` в репозитории
+остаются только в харнессе и в ядре (`server/src/mb.plugins_impl.cpp`).
 
 ## Создание нового аддона
 
 Вместо копирования этого примера — скаффолдер:
 
 ```sh
-server/plugins/mb-addon.sh new my-source      # каркас: src/addon.cpp, Makefile, tests.txt
-server/plugins/mb-addon.sh build my-source    # собрать
-server/plugins/mb-addon.sh test my-source     # локальные тесты
+server/plugins/mb-addon.sh new my-source      # каркас: src/mb.<name>.cppm, CMakeLists.txt, tests.txt
+server/plugins/mb-addon.sh build my-source    # собрать (CMake + Ninja)
+server/plugins/mb-addon.sh test my-source     # локальные тесты через mb_harness
 ```
 
 ## Заметки
 
-- Здесь только подмножество SDK из `docs/addons.md` §4: `metadata_search` и `import_submit`
-  (полная версия добавит `http_get`, `import_fetch`, `scrobble`, `recommend`).
-- Глобальные C-имена вроде `stderr` модуль `std` не экспортирует — в хосте используется
-  `std::cerr` (всё из `<iostream>` через `import std;` доступно).
+- Здесь только подмножество SDK из `docs/addons.md` §4: `metadataSearch` и `importSubmit`
+  (полная версия добавит `httpGet`, `httpRequest`, `scrobble`, `recommend`).
 - `runtime: "shared"` — аддон загружается в процесс ядра (`dlopen`); для тяжёлых/опасных
   зависимостей предусмотрен `runtime: "process"` (TDLib уже живёт отдельным процессом).
 - Сборка в реальном проекте — тем же Nix-тулчейном, что и ядро (ABI-совместимость).

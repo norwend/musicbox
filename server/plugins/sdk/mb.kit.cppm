@@ -15,6 +15,10 @@ export import std;
 
 export namespace Mb {
 
+/* Псевдоним ABI-контекста для авторского кода: переопределение init() и доступ
+   к ctx без C-имени MbCtxV1 — у автора аддона нулевой C-код (MOD-3). */
+using Ctx = MbCtxV1;
+
 /* MD5-хэш строки в hex, строчными буквами — для подписей last.fm (api_sig)
    и других legacy-API. Реализация — implementation unit `host/mb.kit_host.cpp`
    (OpenSSL в GMF): её линкует только тот аддон, которому нужен md5; остальным

@@ -1,4 +1,4 @@
-/* lastfm_addon.cpp — последняя миля: скробблинг и рекомендации last.fm.
+/* mb.lastfm.cppm — последняя миля: скробблинг и рекомендации last.fm.
  *
  * scrobble: track.scrobble с подписью api_sig (MD5 от отсортированных параметров + secret).
  * recommend: track.getSimilar (read-метод, нужен только api_key).
@@ -8,6 +8,13 @@
  * MD5 считает SDK: `Mb::kitMd5Hex` из mb.kit (OpenSSL живёт в sdk/host/mb.kit_host.cpp
  * за GMF) — в авторском коде ни OpenSSL, ни include-директив.
  */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.lastfm;
+
 import mb.kit;
 
 namespace {
@@ -150,7 +157,4 @@ private:
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<LastfmAddon>::vtable();
-}
+MB_PLUGIN(LastfmAddon);

@@ -17,24 +17,29 @@ find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 # OpenSSL нужен только md5-подписи last.fm: реализация — sdk/host/mb.kit_host.cpp.
 find_package(OpenSSL REQUIRED)
 
-add_library(mb_plugin_module OBJECT)
-target_sources(mb_plugin_module
+# Пример — модульный юнит mb.lastfm. Header units CMake 4.5 не поддерживает,
+# поэтому точка входа — `#include <mb_kit_entry.h>` ровно в GMF модуля (ADR-0013).
+add_library(lastfm_addon SHARED)
+target_sources(lastfm_addon
   PUBLIC
     FILE_SET CXX_MODULES
-    BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+    BASE_DIRS
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src"
     FILES
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.plugin.cppm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.json.cppm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.kit.cppm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src/mb.lastfm.cppm"
 )
-target_sources(mb_plugin_module
+target_sources(lastfm_addon
   PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/host/mb.kit_host.cpp"
 )
-target_include_directories(mb_plugin_module PUBLIC "${NLOHMANN_INCLUDE_DIR}")
-target_link_libraries(mb_plugin_module PUBLIC OpenSSL::Crypto)
-target_compile_options(mb_plugin_module PUBLIC ${MB_MODULES_FLAGS})
-
-add_library(lastfm_addon SHARED src/lastfm_addon.cpp)
-target_link_libraries(lastfm_addon PRIVATE mb_plugin_module)
+target_include_directories(lastfm_addon PUBLIC
+  "${NLOHMANN_INCLUDE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+)
+target_link_libraries(lastfm_addon PUBLIC OpenSSL::Crypto)
+target_compile_options(lastfm_addon PUBLIC ${MB_MODULES_FLAGS})
 set_target_properties(lastfm_addon PROPERTIES PREFIX "lib")

@@ -1,9 +1,16 @@
-/* fixtures_addon.cpp — тестовый import.source-аддон.
+/* mb.fixtures.cppm — тестовый import.source-аддон.
  *
  * Копирует аудиофайлы из source_dir (параметр задачи) в staging_dir (каталог,
  * который сервер передаёт в params) и возвращает {"copied": N}. Далее сервер
  * сам индексирует staged-файлы в библиотеку — см. POST /import.
  */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.fixtures;
+
 import mb.kit;
 
 namespace {
@@ -84,7 +91,4 @@ public:
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<FixturesAddon>::vtable();
-}
+MB_PLUGIN(FixturesAddon);

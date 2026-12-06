@@ -14,19 +14,24 @@ endif()
 # nlohmann json — только для GMF модуля mb.json (аддон пишет `import mb.kit;`).
 find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 
-add_library(mb_plugin_module OBJECT)
-target_sources(mb_plugin_module
+# Пример — модульный юнит mb.musicbrainz. Header units CMake 4.5 не поддерживает,
+# поэтому точка входа — `#include <mb_kit_entry.h>` ровно в GMF модуля (ADR-0013).
+add_library(musicbrainz_addon SHARED)
+target_sources(musicbrainz_addon
   PUBLIC
     FILE_SET CXX_MODULES
-    BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+    BASE_DIRS
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src"
     FILES
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.plugin.cppm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.json.cppm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.kit.cppm"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src/mb.musicbrainz.cppm"
 )
-target_include_directories(mb_plugin_module PUBLIC "${NLOHMANN_INCLUDE_DIR}")
-target_compile_options(mb_plugin_module PUBLIC ${MB_MODULES_FLAGS})
-
-add_library(musicbrainz_addon SHARED src/musicbrainz_addon.cpp)
-target_link_libraries(musicbrainz_addon PRIVATE mb_plugin_module)
+target_include_directories(musicbrainz_addon PUBLIC
+  "${NLOHMANN_INCLUDE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+)
+target_compile_options(musicbrainz_addon PUBLIC ${MB_MODULES_FLAGS})
 set_target_properties(musicbrainz_addon PROPERTIES PREFIX "lib")

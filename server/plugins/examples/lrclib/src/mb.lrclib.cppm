@@ -1,4 +1,10 @@
-/* lrclib_addon.cpp — провайдер текстов (metadata.lyrics) из LRCLIB. */
+/* mb.lrclib.cppm — провайдер текстов (metadata.lyrics) из LRCLIB. */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.lrclib;
 
 import mb.kit;
 
@@ -83,7 +89,4 @@ private:
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<LrcLibAddon>::vtable();
-}
+MB_PLUGIN(LrcLibAddon);
