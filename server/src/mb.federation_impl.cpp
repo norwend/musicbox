@@ -8,7 +8,8 @@ module;
 #include <openssl/rsa.h>
 #include <openssl/sha.h>
 
-module mb.federation;
+module mb.federation:impl;
+import mb.federation;
 
 import std;
 

@@ -4,7 +4,8 @@ module;
 #include <dlfcn.h>
 #include <nlohmann/json.hpp>
 
-module mb.plugins;
+module mb.plugins:impl;
+import mb.plugins;
 
 import std;
 import mb.plugin;

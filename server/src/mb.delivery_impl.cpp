@@ -1,5 +1,6 @@
 /* mb.delivery_impl.cpp — воркер очереди доставки + HTTP POST активностей. */
-module mb.delivery;
+module mb.delivery:impl;
+import mb.delivery;
 
 import std;
 import mb.db;
