@@ -137,14 +137,13 @@ struct AlbumView: View {
             ?? Artist(id: 0, name: album.artist)
     }
 
-    /// Обложка UIX-7: статичная (BUG-10), ширина окна − 32, квадрат, r8 continuous, тень.
+    /// Обложка UIX-7: статичная (BUG-10), ширина окна − 32, квадрат, r8 continuous.
     private func coverSection(width: CGFloat) -> some View {
         let side = max(width - 32, 1)
         return ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .frame(maxWidth: .infinity)
-            .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
             .frame(height: side)
     }
 

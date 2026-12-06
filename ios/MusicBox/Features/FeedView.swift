@@ -28,6 +28,9 @@ struct FeedView: View {
                 }
                 .padding(.bottom, 24)
             }
+            // BUG-16 (light mode): фон экрана как у List(.insetGrouped), чтобы
+            // карточка GroupedTrackList (secondarySystemGroupedBackground) была видна.
+            .background(Color(.systemGroupedBackground))
             .navigationTitle(L10n.feed)
             .navigationDestination(isPresented: $showAllRecent) {
                 AllRecentView()

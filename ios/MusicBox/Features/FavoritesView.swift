@@ -41,6 +41,9 @@ struct FavoritesView: View {
                 }
                 .padding(.bottom, 24)
             }
+            // BUG-16 (light mode): фон экрана как у List(.insetGrouped), чтобы
+            // карточка GroupedTrackList (secondarySystemGroupedBackground) была видна.
+            .background(Color(.systemGroupedBackground))
             .navigationTitle(L10n.favorites)
             .navigationDestination(isPresented: $showAllTracks) {
                 AllFavoriteTracksView()

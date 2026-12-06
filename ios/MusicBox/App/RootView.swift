@@ -98,6 +98,9 @@ struct RootView: View {
     @ViewBuilder
     private var accessory: some View {
         if model.player.currentTrack != nil || model.toast != nil {
+            // BUG-8 follow-up: систему устраивает собственный вертикальный инсет
+            // аксессуара — верхний/нижний паддинг не добавляем, чтобы контент был
+            // ровно по центру капсулы (без смещения вверх/вниз).
             VStack(spacing: 8) {
                 if model.player.currentTrack != nil {
                     // BUG-8 follow-up: фон/капсулу в аксессуаре даёт система —
@@ -110,7 +113,6 @@ struct RootView: View {
                     ToastView(message: toast).padding(.horizontal, 28)
                 }
             }
-            .padding(.bottom, 8)
         }
     }
 }

@@ -467,20 +467,24 @@ struct MiniPlayerView: View {
     }
 
     private var content: some View {
-        HStack(spacing: 12) {
-            Button {
-                player.stop()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.close)
+        HStack(alignment: .center, spacing: 12) {
+            // BUG-8 follow-up: X и мини-обложка — более тесная пара (6 pt),
+            // остальные зазоры строки остаются 12.
+            HStack(spacing: 6) {
+                Button {
+                    player.stop()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.close)
 
-            artwork
+                artwork
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.currentTrack?.title ?? L10n.nothingPlaying)

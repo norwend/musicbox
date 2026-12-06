@@ -25,34 +25,28 @@ struct PlayerView: View {
         ZStack {
             background
 
-            // BUG-11 follow-up: обложка и seekbar ограничены одной шириной контента
-            // (окно − 24 − 24), иначе при наличии обложки лэйаут распирает экран.
-            GeometryReader { geo in
-                let contentWidth = max(geo.size.width - 48, 1)
+            VStack(spacing: 24) {
+                Spacer(minLength: 0)
 
-                VStack(spacing: 24) {
-                    Spacer(minLength: 0)
+                cover
 
-                    cover(width: contentWidth)
-
-                    VStack(spacing: 6) {
-                        Text(track.title)
-                            .font(.title2.bold())
-                            .multilineTextAlignment(.center)
-                        Text(track.artist)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    progressSection(width: contentWidth)
-
-                    controls
-
-                    Spacer(minLength: 0)
+                VStack(spacing: 6) {
+                    Text(track.title)
+                        .font(.title2.bold())
+                        .multilineTextAlignment(.center)
+                    Text(track.artist)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 24)
+
+                progressSection
+
+                controls
+
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 24)
         }
         .navigationTitle(track.album)
         .navigationBarTitleDisplayMode(.inline)
@@ -87,11 +81,14 @@ struct PlayerView: View {
         .ignoresSafeArea()
     }
 
-    /// UIX-5-2 + BUG-11 follow-up: строгий квадрат contentWidth (окно − 48);
-    /// картинка рисуется ВНУТРИ рамки и не влияет на ширину лэйаута.
-    private func cover(width: CGFloat) -> some View {
+    /// UIX-5-2 (ревизия BUG-11): ограниченный квадрат — картинка рисуется ВНУТРИ
+    /// рамки и не влияет на ширину лэйаута; высота подстраивается под доступное
+    /// место (aspectRatio .fit), поэтому обложка не занимает весь экран.
+    /// Ширина — как у обложки в View альбома (окно − 32: padding 16 × 2), r8 continuous.
+    private var cover: some View {
         Color.clear
-            .frame(width: width, height: width)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: .infinity)
             .overlay {
                 if let artwork = model.player.artwork {
                     Image(uiImage: artwork)
@@ -101,7 +98,7 @@ struct PlayerView: View {
                     ArtworkView(artworkID: model.artworkID(forTrack: track))
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .gesture(
                 DragGesture(minimumDistance: 60)
                     .onEnded { value in
@@ -109,20 +106,23 @@ struct PlayerView: View {
                     })
     }
 
-    /// UIX-5-4 + BUG-11 follow-up: слайдер ограничен contentWidth (окно − 48);
-    /// зона 28, дорожка/прогресс 4, точка 12/16, позиция clamped по дорожке.
-    private func progressSection(width: CGFloat) -> some View {
+    /// UIX-5-4: кастомный слайдер — зона 28, дорожка/прогресс 4, точка 12/16;
+    /// ширина — ширина контента VStack (та же, что у обложки).
+    private var progressSection: some View {
         VStack(spacing: 6) {
             GeometryReader { geo in
-                let trackWidth = geo.size.width
+                let width = geo.size.width
                 let fraction = CGFloat(min(max(displayedTime / sliderMax, 0), 1))
+                // BUG-11: точка (16 при скраббинге / 12 иначе) не должна выходить
+                // за дорожку — clamp с половинным диаметром.
+                let pointInset: CGFloat = isScrubbing ? 8 : 6
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(.quaternary)
                         .frame(height: 4)
                     Capsule()
                         .fill(.tint)
-                        .frame(width: trackWidth * fraction, height: 4)
+                        .frame(width: width * fraction, height: 4)
                     Circle()
                         .fill(.white)
                         .frame(
@@ -130,20 +130,21 @@ struct PlayerView: View {
                             height: isScrubbing ? 16 : 12)
                         .shadow(radius: 2)
                         .position(
-                            x: min(max(trackWidth * fraction, 6), max(trackWidth - 6, 6)),
+                            x: min(max(width * fraction, pointInset), max(width - pointInset, pointInset)),
                             y: 14)
                         .animation(reduceMotion ? nil : .snappy, value: isScrubbing)
                 }
-                .frame(width: trackWidth, height: 28)
+                .frame(width: width, height: 28)
+                .clipped()
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
                             isScrubbing = true
-                            scrubTime = time(at: value.location.x, width: trackWidth)
+                            scrubTime = time(at: value.location.x, width: width)
                         }
                         .onEnded { value in
-                            scrubTime = time(at: value.location.x, width: trackWidth)
+                            scrubTime = time(at: value.location.x, width: width)
                             isScrubbing = false
                             model.player.seek(to: scrubTime)
                         })
@@ -163,7 +164,7 @@ struct PlayerView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: width)
+        .frame(maxWidth: .infinity)
     }
 
     /// UIX-5-5: главный ряд (spacing 56) и второй ряд (spacing 48).
