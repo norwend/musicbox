@@ -104,5 +104,11 @@ add_executable(mb-logging-tests tests/test_logging.cpp)
 target_link_libraries(mb-logging-tests PRIVATE mb_modules)
 add_test(NAME mb-logging-tests COMMAND mb-logging-tests)
 
+# ASYNC-3: ограниченный пул потоков (submit/overflow).
+find_package(Threads REQUIRED)
+add_executable(mb-threadpool-tests tests/test_threadpool.cpp)
+target_link_libraries(mb-threadpool-tests PRIVATE mb_modules Threads::Threads)
+add_test(NAME mb-threadpool-tests COMMAND mb-threadpool-tests)
+
 add_executable(mb-ws-probe tests/ws_probe.cpp)
 target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)

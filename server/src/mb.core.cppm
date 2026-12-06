@@ -19,6 +19,10 @@ struct Config {
     std::filesystem::path plugins_dir{"plugins"};
     std::filesystem::path packs_dir;  // пусто → data/packs
     bool watch_disabled{false};       // --no-watch: не следить за библиотекой (inotify)
+    // ASYNC-3: размеры серверных пулов; 0 — авто
+    // (API: max(4, cores*2), медиа: max(8, cores*4)).
+    std::size_t threads{0};        // --threads N: потоков API-пула
+    std::size_t media_threads{0};  // --media-threads M: потоков медиа-пула
     // Федерация (фаза 3): включается заданием --instance.
     bool federation_enabled{false};
     std::string instance_host;      // music.alice.example
@@ -113,6 +117,8 @@ void printUsage(const char* argv0) {
         << "  --staging DIR      каталог импорта (default data/staging)\n"
         << "  --packs DIR        каталог клиентских паков (default data/packs)\n"
         << "  --no-watch         не запускать inotify-наблюдение библиотеки\n"
+        << "  --threads N        потоков API-пула (default max(4, cores*2))\n"
+        << "  --media-threads M  потоков медиа-пула stream/preview (default max(8, cores*4))\n"
         << "  --instance HOST    включить федерацию: @actor@HOST (WebFinger/Actor/NodeInfo)\n"
         << "  --actor NAME       имя локального актора (default me)\n"
         << "  --public-url URL   публичный URL инстанса (default https://HOST)\n"
@@ -137,6 +143,8 @@ Config parseArgs(int argc, char** argv) {
         else if (arg == "--staging") cfg.staging_dir = next("--staging");
         else if (arg == "--packs") cfg.packs_dir = next("--packs");
         else if (arg == "--no-watch") cfg.watch_disabled = true;
+        else if (arg == "--threads") cfg.threads = static_cast<std::size_t>(std::stoul(next("--threads")));
+        else if (arg == "--media-threads") cfg.media_threads = static_cast<std::size_t>(std::stoul(next("--media-threads")));
         else if (arg == "--instance") { cfg.instance_host = next("--instance"); cfg.federation_enabled = true; }
         else if (arg == "--actor") cfg.actor_name = next("--actor");
         else if (arg == "--public-url") cfg.public_url = next("--public-url");

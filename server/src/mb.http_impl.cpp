@@ -30,6 +30,76 @@ import :shared;
 
 namespace Mb::httpd {
 
+// ---- ASYNC-3: ограниченный пул потоков ----
+
+ThreadPool::ThreadPool(std::size_t threads, std::size_t max_pending)
+    : max_pending_(max_pending == 0 ? 1 : max_pending) {
+    if (threads == 0) threads = 1;
+    workers_.reserve(threads);
+    for (std::size_t i = 0; i < threads; ++i) {
+        workers_.emplace_back([this] { workerLoop(); });
+    }
+}
+
+ThreadPool::~ThreadPool() {
+    {
+        std::lock_guard lock(mutex_);
+        stopping_ = true;
+    }
+    wake_.notify_all();
+    for (auto& worker : workers_) {
+        if (worker.joinable()) worker.join();
+    }
+}
+
+void ThreadPool::submit(Task task, OverflowHandler on_overflow) {
+    bool overflow = false;
+    std::size_t pending_now = 0;
+    {
+        std::lock_guard lock(mutex_);
+        if (queue_.size() >= max_pending_) {
+            overflow = true;
+            pending_now = queue_.size();
+        } else {
+            queue_.push_back(std::move(task));
+        }
+    }
+    if (overflow) {
+        if (on_overflow) on_overflow(pending_now);
+        return;
+    }
+    wake_.notify_one();
+}
+
+std::size_t ThreadPool::pending() const {
+    std::lock_guard lock(mutex_);
+    return queue_.size();
+}
+
+void ThreadPool::workerLoop() {
+    for (;;) {
+        Task task;
+        {
+            std::unique_lock lock(mutex_);
+            wake_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
+            if (queue_.empty()) {
+                if (stopping_) return;
+                continue;
+            }
+            task = std::move(queue_.front());
+            queue_.pop_front();
+        }
+        // Задача не должна убивать воркер исключением (как и detached-поток раньше).
+        try {
+            task();
+        } catch (const std::exception& e) {
+            std::cerr << "[http] pool task error: " << e.what() << '\n';
+        } catch (...) {
+            std::cerr << "[http] pool task error: unknown\n";
+        }
+    }
+}
+
 namespace {
 
 // Сессия WS-шины: все операции с сокетом — только из этого потока (io.run_for()).
@@ -169,16 +239,30 @@ std::string redactAccessTarget(std::string target) {
     return target;
 }
 
+// ASYNC-3: переполнение пула — немедленный 503 {"error":"overloaded"} на сокете
+// с SO_SNDTIMEO = 5 c и закрытие; лог [warn] overloaded: N pending.
+void sendOverloaded(tcp::socket& sock, std::size_t pending) {
+    Mb::logWarn("overloaded: " + std::to_string(pending) + " pending");
+    timeval timeout{5, 0};
+    ::setsockopt(sock.native_handle(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+    http::request<http::string_body> req;  // версия ответа — HTTP/1.1, keep_alive(false)
+    sendJson(sock, req, http::status::service_unavailable, json{{"error", "overloaded"}});
+    beast::error_code ignored;
+    sock.shutdown(tcp::socket::shutdown_both, ignored);
+    sock.close(ignored);
+}
+
 }  // namespace
 
-void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
-                       Mb::PluginHost& plugins, Mb::JobStore& jobs) {
+void handleConnection(std::shared_ptr<tcp::socket> sock, const Mb::Config& cfg, Mb::Db& database,
+                      Mb::PluginHost& plugins, Mb::JobStore& jobs) {
     const auto started = std::chrono::steady_clock::now();
+    auto& socket = *sock;
     beast::error_code ec;
     beast::flat_buffer buffer;
     http::request_parser<http::string_body> parser;
     parser.body_limit(512 * 1024 * 1024);  // POST /upload: до 512 МБ на запрос
-    http::read(sock, buffer, parser, ec);
+    http::read(socket, buffer, parser, ec);
     if (ec) return;
     const auto req = parser.release();
 
@@ -186,7 +270,7 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
     std::string client_addr;
     {
         beast::error_code endpoint_ec;
-        const auto endpoint = sock.remote_endpoint(endpoint_ec);
+        const auto endpoint = socket.remote_endpoint(endpoint_ec);
         if (!endpoint_ec) {
             client_addr = endpoint.address().to_string() + ":" +
                           std::to_string(endpoint.port());
@@ -213,14 +297,14 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
             access_status = "ws";
             const Route ws_route = parseTarget(req.target());
             if (ws_route.segments.size() != 1 || ws_route.segments[0] != "ws") {
-                sendError(sock, req, http::status::not_found, "unknown endpoint");
+                sendError(socket, req, http::status::not_found, "unknown endpoint");
                 log_access();
                 return;
             }
             if (cfg.auth_required) {
                 const auto token = queryParam(ws_route.query, "token");
                 if (!token || *token != cfg.token) {
-                    sendError(sock, req, http::status::unauthorized, "bad ws token");
+                    sendError(socket, req, http::status::unauthorized, "bad ws token");
                     log_access();
                     return;
                 }
@@ -228,19 +312,19 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
             // Решение владельца 2026-12-06: access-строка ws пишется в момент
             // апгрейда, до блокирующего цикла сессии.
             log_access();
-            handleWebSocketSession(std::move(sock), req);
+            handleWebSocketSession(std::move(socket), req);
             return;
         }
 
         try {
-            routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins, jobs);
+            routeRequest(socket, req, parseTarget(req.target()), cfg, database, plugins, jobs);
             access_status = "200";
         } catch (const std::exception& e) {
             std::cerr << "[http] route error: " << e.what() << '\n';
-            sendError(sock, req, http::status::internal_server_error, e.what());
+            sendError(socket, req, http::status::internal_server_error, e.what());
             access_status = "error";
         }
-        sock.shutdown(tcp::socket::shutdown_send, ec);
+        socket.shutdown(tcp::socket::shutdown_send, ec);
     } catch (const std::exception& e) {
         std::cerr << "[http] connection error: " << e.what() << '\n';
         access_status = "error";
@@ -255,14 +339,26 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
 
 void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& plugins,
                        Mb::JobStore& jobs) {
+    // ASYNC-3: api_threads = max(4, cores*2), max_pending = api_threads*8;
+    // CLI --threads переопределяет размер пула.
+    const auto cores = std::max(1u, std::thread::hardware_concurrency());
+    const std::size_t api_threads =
+        cfg.threads != 0 ? cfg.threads : std::max<std::size_t>(4, cores * 2);
+    const std::size_t max_pending = api_threads * 8;
+    Mb::logInfo("http pool: api threads=" + std::to_string(api_threads) +
+                " max_pending=" + std::to_string(max_pending));
+    Mb::httpd::ThreadPool api_pool(api_threads, max_pending);
+
     boost::asio::io_context io;
     boost::asio::ip::tcp::acceptor acceptor{
         io, boost::asio::ip::tcp::endpoint{boost::asio::ip::make_address(cfg.host), cfg.port}};
     Mb::logInfo("listening on " + cfg.host + ":" + std::to_string(cfg.port));
     for (;;) {
-        boost::asio::ip::tcp::socket socket{io};
+        // Общий владелец сокета: задача пула и overflow-политика получают копию
+        // shared_ptr, поэтому соединение живёт до конца обработки (ASYNC-3/5).
+        auto socket = std::make_shared<boost::asio::ip::tcp::socket>(io);
         boost::beast::error_code ec;
-        acceptor.accept(socket, ec);
+        acceptor.accept(*socket, ec);
         if (ec) {
             Mb::logError("accept: " + ec.message());
             continue;
@@ -270,7 +366,7 @@ void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& 
         // LOG-2: событие принятого соединения (адрес — если удалось получить).
         {
             boost::beast::error_code endpoint_ec;
-            const auto endpoint = socket.remote_endpoint(endpoint_ec);
+            const auto endpoint = socket->remote_endpoint(endpoint_ec);
             if (!endpoint_ec) {
                 Mb::logInfo("conn accept from " + endpoint.address().to_string() + ":" +
                             std::to_string(endpoint.port()));
@@ -282,15 +378,21 @@ void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& 
         // держит поток вечно (M3). 30 c достаточно для long-poll-подобных
         // медиа-потоков; WS-сессия дальше работает через async + run_for().
         timeval timeout{30, 0};
-        ::setsockopt(socket.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
-        ::setsockopt(socket.native_handle(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-        std::thread([sock = std::move(socket), cfg, &database, &plugins, &jobs]() mutable {
-            // BUG-17, второй рубеж: исключение не должно убить процесс.
-            try {
-                Mb::httpd::handleConnection(std::move(sock), cfg, database, plugins, jobs);
-            } catch (...) {
-                std::cerr << "[http] connection thread error\n";
-            }
-        }).detach();
+        ::setsockopt(socket->native_handle(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+        ::setsockopt(socket->native_handle(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+        // ASYNC-3: поток на соединение больше не создаётся — задача уходит в
+        // ограниченный пул; при переполнении политика отвечает 503 и закрывает.
+        api_pool.submit(
+            [socket, cfg, &database, &plugins, &jobs]() mutable {
+                // BUG-17, второй рубеж: исключение не должно убить воркер.
+                try {
+                    Mb::httpd::handleConnection(std::move(socket), cfg, database, plugins, jobs);
+                } catch (...) {
+                    std::cerr << "[http] connection task error\n";
+                }
+            },
+            [socket](std::size_t pending) {
+                Mb::httpd::sendOverloaded(*socket, pending);
+            });
     }
 }
