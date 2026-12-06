@@ -50,6 +50,7 @@ struct SearchTabView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                .frame(minHeight: 44)
                 .glassEffect(.regular, in: .capsule)
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
@@ -123,16 +124,14 @@ struct SearchTabView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L10n.tracksSection)
                 .font(.title2.weight(.semibold))
-            VStack(spacing: 0) {
-                ForEach(trackResults) { track in
-                    TrackRow(
-                        track: track,
-                        showsArtwork: true,
-                        showsDuration: true,
-                        playAction: {
-                            Task { await model.play(track: track, queue: model.searchResults) }
-                        })
-                }
+            GroupedTrackList(trackResults) { track in
+                TrackRow(
+                    track: track,
+                    showsArtwork: true,
+                    showsDuration: true,
+                    playAction: {
+                        Task { await model.play(track: track, queue: model.searchResults) }
+                    })
             }
         }
     }

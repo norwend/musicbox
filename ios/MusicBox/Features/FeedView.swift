@@ -111,23 +111,21 @@ struct FeedView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.recentlyPlayed)
 
-            VStack(spacing: 0) {
-                ForEach(Array(model.recentPlays.prefix(3))) { play in
-                    TrackRow(
-                        track: play.track,
-                        showsArtwork: true,
-                        showsMenu: true,
-                        trailingText: RelativeDate.format(play.playedAt),
-                        playAction: {
-                            Task {
-                                await model.play(
-                                    track: play.track,
-                                    queue: model.recentPlays.map(\.track))
-                            }
-                        },
-                        onOpenAlbum: { pushedAlbum = $0 },
-                        onOpenArtist: { pushedArtist = $0 })
-                }
+            GroupedTrackList(Array(model.recentPlays.prefix(3))) { play in
+                TrackRow(
+                    track: play.track,
+                    showsArtwork: true,
+                    showsMenu: true,
+                    trailingText: RelativeDate.format(play.playedAt),
+                    playAction: {
+                        Task {
+                            await model.play(
+                                track: play.track,
+                                queue: model.recentPlays.map(\.track))
+                        }
+                    },
+                    onOpenAlbum: { pushedAlbum = $0 },
+                    onOpenArtist: { pushedArtist = $0 })
             }
         }
         .padding(.horizontal, 16)

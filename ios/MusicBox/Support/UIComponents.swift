@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Кнопка избранного (тап-таргет ≥44 pt + VoiceOver)
 
@@ -98,6 +99,37 @@ struct TrackRow: View {
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .onTapGesture { playAction?() }
+    }
+}
+
+// MARK: - Группа строк (стиль List(.insetGrouped) для ScrollView-экранов, BUG-16)
+
+/// Контейнер строк для ScrollView-экранов в стиле `List(.insetGrouped)`:
+/// групповой фон, скругление 12, разделители между строками (последняя — без)
+/// с отступом под текст (обложка 44 + 12 + 8). Внешний отступ 16 задаёт экран;
+/// строки — существующий `TrackRow`, без дублей разметки.
+struct GroupedTrackList<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    private let row: (Item) -> Row
+
+    init(_ items: [Item], @ViewBuilder row: @escaping (Item) -> Row) {
+        self.items = items
+        self.row = row
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { index in
+                row(items[index])
+                    .padding(.horizontal, 12)
+                if index < items.count - 1 {
+                    Divider()
+                        .padding(.leading, 64)
+                }
+            }
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
 
