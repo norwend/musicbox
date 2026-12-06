@@ -1,11 +1,8 @@
 /* musicbrainz_addon.cpp — провайдер метаданных (metadata.lookup) из MusicBrainz. */
-#include <nlohmann/json.hpp>
 
 import mb.kit;
 
 namespace {
-
-using nlohmann::json;
 
 std::string urlEncode(const std::string& value) {
     std::string out;

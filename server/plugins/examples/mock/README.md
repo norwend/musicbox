@@ -11,38 +11,33 @@
    переопределениями `id()`, `manifest()`, `metadata_search()`, `import_submit()`; помощники
    `log()/emit()/param()`. Всё на `std::string`, исключения можно бросать — их поймает мост.
 2. **Точка входа — три строки**: `mbPluginEntry()` возвращает `Mb::Bridge<MockAddon>::vtable()`.
-3. **SDK как обычные модули**: `../../sdk/mb.plugin.cppm` (ABI) и `../../sdk/mb.kit.cppm`
-   (эргономика, реэкспортирует ABI и `std` — аддону хватает одного `import mb.kit;`).
-4. **Локальные тесты**: `make test` гоняет `tests.txt` через харнесс SDK (`sdk/host/mb_harness.cpp`):
+3. **SDK как обычные модули**: `../../sdk/mb.plugin.cppm` (ABI), `../../sdk/mb.json.cppm`
+   (nlohmann за GMF) и `../../sdk/mb.kit.cppm` (эргономика, реэкспортирует ABI, `json`
+   и `std` — аддону хватает одного `import mb.kit;`).
+4. **Локальные тесты**: харнесс SDK (`sdk/host/mb_harness.cpp`) гоняет `tests.txt`:
    строки `<op> TAB <args JSON> TAB <ожидаемая подстрока>`.
 
 ## Сборка и тесты
 
-```sh
-make            # соберёт std.o (из bits/std.cc), SDK-модули, аддон, хост и харнесс
-make run        # демо через dlopen
-make test       # 3 декларативных теста
-```
-
-CMake (≥ 4 — авто-`import std;` с GCC 16):
+Единственная сборка — CMake + Ninja (Makefiles удалены, MOD-2):
 
 ```sh
 cmake -S . -B build -G Ninja
-cmake --build build
+cmake --build build              # SDK-модули, аддон, хост и харнесс
 ./build/mb_host_demo ./build/libmock_addon.so
 ./build/mb_harness ./build/libmock_addon.so tests.txt
 ```
 
-Проверено: GCC 16.2 (Makefile) и CMake 4.5 + Ninja.
+Проверено: GCC 16.2 + CMake 4.5 + Ninja (`import std;` собирает сам CMake).
 
 ## Файлы
 
 | Файл | Роль |
 |---|---|
-| `src/MockAddon.cpp` | аддон: класс на `mb.kit` + точка входа |
+| `src/mock_addon.cpp` | аддон: класс на `mb.kit` + точка входа |
 | `host/mb_host_demo.cpp` | мини-«ядро» на голом ABI (`import mb.plugin;` + `dlopen`) |
 | `tests.txt` | декларативные тесты для харнесса |
-| `Makefile`, `CMakeLists.txt` | две сборки |
+| `CMakeLists.txt` | единственная сборка (CMake + Ninja) |
 
 SDK живёт в [`../../sdk`](../../sdk/mb.plugin.cppm): ABI-модуль, `mb.kit`, харнесс.
 

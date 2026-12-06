@@ -38,9 +38,12 @@ namespace {
 struct TestContext;
 using HttpGetFn =
     int (*)(TestContext*, const char*, const char*, char**, std::size_t*, int*, char**);
+using HttpRequestFn = int (*)(TestContext*, const char*, const char*, const char*, const char*,
+                              std::size_t, int, char**, std::size_t*, int*, char**);
 struct TestContext {
     void* user_data;
     HttpGetFn httpGet;
+    HttpRequestFn httpRequest;
     void (*log)(TestContext*, int, const char*);
     int (*jsonEmit)(TestContext*, const char*);
     const char* (*getParam)(TestContext*, const char*);
@@ -357,9 +360,12 @@ int run(int argc, char** argv) {
     };
     auto http_get = [](TestContext*, const char*, const char*, char**, std::size_t*, int*,
                        char**) { return -1; };
+    // ABI v1: httpRequest появился после httpGet — поле обязано быть на своём месте.
+    auto http_request = [](TestContext*, const char*, const char*, const char*, const char*,
+                           std::size_t, int, char**, std::size_t*, int*, char**) { return -1; };
     auto json_emit = [](TestContext*, const char*) { return 0; };
     auto get_param = [](TestContext*, const char*) -> const char* { return nullptr; };
-    TestContext context{&logs, http_get, log_callback, json_emit, get_param};
+    TestContext context{&logs, http_get, http_request, log_callback, json_emit, get_param};
 
     const auto notify = [&](const std::string& event_json) {
         char* err = nullptr;

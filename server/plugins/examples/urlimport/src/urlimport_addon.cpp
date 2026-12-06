@@ -4,13 +4,10 @@
  * Работает для прямых ссылок (Bandcamp-файлы, ссылки на файлы из Telegram и т.п.);
  * ядро после импорта само индексирует staging.
  */
-#include <nlohmann/json.hpp>
 
 import mb.kit;
 
 namespace {
-
-using nlohmann::json;
 
 std::string basenameOf(const std::string& url) {
     std::string name = url;

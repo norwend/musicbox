@@ -10,9 +10,11 @@ MB_PORT="${MB_PORT:-18090}"
 DATA="build/plugin-data"
 LOG="build/plugin-server.log"
 
-echo "== build addons"
+echo "== build addons (CMake + Ninja; Makefiles удалены — MOD-2)"
 for addon in mock fixtures musicbrainz coverart lrclib lastfm urlimport telegram xmpp; do
-    make -C "server/plugins/examples/$addon" >/dev/null
+    dir="server/plugins/examples/$addon"
+    cmake -S "$dir" -B "$dir/build" -G Ninja >/dev/null
+    cmake --build "$dir/build" >/dev/null
 done
 mkdir -p build/plugins
 cp server/plugins/examples/mock/build/libmock_addon.so build/plugins/

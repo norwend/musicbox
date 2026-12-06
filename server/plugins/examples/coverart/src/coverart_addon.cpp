@@ -1,11 +1,8 @@
 /* coverart_addon.cpp — провайдер обложек (metadata.artwork): URL обложки из CAA. */
-#include <nlohmann/json.hpp>
 
 import mb.kit;
 
 namespace {
-
-using nlohmann::json;
 
 class CoverArtAddon : public Mb::Addon {
 public:

@@ -1,11 +1,8 @@
 /* lrclib_addon.cpp — провайдер текстов (metadata.lyrics) из LRCLIB. */
-#include <nlohmann/json.hpp>
 
 import mb.kit;
 
 namespace {
-
-using nlohmann::json;
 
 std::string urlEncode(const std::string& value) {
     std::string out;

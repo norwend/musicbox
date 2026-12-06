@@ -4,28 +4,13 @@
  * recommend: track.getSimilar (read-метод, нужен только api_key).
  * Креды приходят через configure() из конфига аддона в БД
  * (endpoint/api_key/api_secret/session) и хранятся у нас.
+ *
+ * MD5 считает SDK: `Mb::kitMd5Hex` из mb.kit (OpenSSL живёт в sdk/host/mb.kit_host.cpp
+ * за GMF) — в авторском коде ни OpenSSL, ни include-директив.
  */
-#include <nlohmann/json.hpp>
-#include <openssl/evp.h>
-
 import mb.kit;
 
 namespace {
-
-using nlohmann::json;
-
-std::string md5Hex(const std::string& value) {
-    unsigned char digest[EVP_MAX_MD_SIZE];
-    unsigned int length = 0;
-    EVP_Digest(value.data(), value.size(), digest, &length, EVP_md5(), nullptr);
-    std::string hex;
-    for (unsigned i = 0; i < length; ++i) {
-        char buf[3];
-        std::snprintf(buf, sizeof buf, "%02x", digest[i]);
-        hex += buf;
-    }
-    return hex;
-}
 
 std::string urlEncode(const std::string& value) {
     std::string out;
@@ -104,7 +89,7 @@ public:
             if (!query.empty()) query += "&";
             query += urlEncode(name) + "=" + urlEncode(value);
         }
-        const std::string api_sig = md5Hex(signature_base + api_secret_);
+        const std::string api_sig = Mb::kitMd5Hex(signature_base + api_secret_);
 
         const auto response =
             httpGet(endpoint_ + "/2.0/?" + query + "&api_sig=" + api_sig, "MusicBox/0.1");

@@ -4,14 +4,22 @@
  *   - автор наследуется от Mb::Addon и переопределяет нужные методы (std::string, JSON);
  *   - исключения не пересекают границу — мост Mb::Bridge ловит, пишет текст в err и коды;
  *   - память (malloc/free для char**) — за мостом;
- *   - `export import std;` — аддону достаточно одного `import mb.kit;`.
+ *   - `export import std;` и `export import mb.json;` — аддону достаточно
+ *     одного `import mb.kit;`, чтобы получить и std, и имя `json`.
  */
 export module mb.kit;
 
 export import mb.plugin;
+export import mb.json;
 export import std;
 
 export namespace Mb {
+
+/* MD5-хэш строки в hex, строчными буквами — для подписей last.fm (api_sig)
+   и других legacy-API. Реализация — implementation unit `host/mb.kit_host.cpp`
+   (OpenSSL в GMF): её линкует только тот аддон, которому нужен md5; остальным
+   примерам OpenSSL не нужен. */
+std::string kitMd5Hex(std::string_view input);
 
 /* То, что аддон вернул через char**, освобождает вызывающий — мост делает это за автора. */
 inline char* take(std::string s) {
