@@ -43,16 +43,17 @@ jobs:
         run: |
           ls -d /Applications/Xcode*.app 2>/dev/null || true
           xcodebuild -version
-          if ls -d /Applications/Xcode_26*.app >/dev/null 2>&1; then
-            sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | head -1)"
+          XCODE_APP="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP"
           else
             echo "::warning::Xcode 26 not found, building with iOS target 18.0 on current Xcode"
           fi
       - name: Bootstrap Xcode iOS platform (CI-9)
         run: |
           sudo xcodebuild -runFirstLaunch || true
-          if ! xcodebuild -showsdks 2>/dev/null | grep -q iphonesimulator; then
-            echo "::warning::iOS SDK missing, downloading platform (slow)"
+          if ! xcrun simctl list runtimes 2>/dev/null | grep -qE '^iOS '; then
+            echo "::warning::iOS simulator runtime missing, downloading platform (slow)"
             sudo xcodebuild -downloadPlatform iOS
           fi
           xcrun simctl list runtimes
