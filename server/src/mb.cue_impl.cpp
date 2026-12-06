@@ -1,4 +1,15 @@
-/* mb.cue_impl.cpp — разбор cue-листа в CueSheet. */
+/* mb.cue_impl.cpp — разбор cue-листа в CueSheet.
+ *
+ * MOD-1-1 (спайк implementation partition, GCC 16.2): схема «интерфейс
+ * `import :impl;` + partition `module mb.cue:impl;` с `import mb.cue;`»
+ * нереализуема — циклическая зависимость CMI: CMake «Circular dependency
+ * detected in the C++ module import graph. See modules named: "mb.cue",
+ * "mb.cue:impl", "mb.library"»; GCC для обеих сторон — «imports must be built
+ * before being imported». Размещение `import :impl;` в конце интерфейса
+ * вдобавок нарушает contiguous-правило импортов (GCC «post-module-declaration
+ * imports must be contiguous»). Поэтому остаётся implementation unit
+ * `module mb.cue;`; измерения и разбор — в ADR-0012.
+ */
 module mb.cue;
 
 import std;
