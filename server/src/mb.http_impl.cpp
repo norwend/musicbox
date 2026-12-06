@@ -290,7 +290,7 @@ void handleConnection(std::shared_ptr<tcp::socket> sock, const Mb::Config& cfg, 
     beast::error_code ec;
     beast::flat_buffer buffer;
     http::request_parser<http::string_body> parser;
-    parser.body_limit(512 * 1024 * 1024);  // POST /upload: до 512 МБ на запрос
+    parser.body_limit(Mb::httpd::kMaxRequestBodyBytes);  // ASYNC-4: POST /upload до 512 МБ
     http::read(socket, buffer, parser, ec);
     if (ec) return;
     auto req = parser.release();

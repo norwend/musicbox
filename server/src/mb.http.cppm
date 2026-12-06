@@ -21,6 +21,11 @@ void runHttpServer(const Config& cfg, Db& database, PluginHost& plugins, JobStor
 // ставится в очередь, а вызывается on_overflow(pending) (сервер отвечает 503).
 export namespace Mb::httpd {
 
+// ASYNC-4: тело запроса читается целиком (http::string_body) с лимитом 512 МБ —
+// осознанный компромисс: upload — операция владельца, не массовая. Стриминг
+// multipart на диск отложен в backlog (ADR-0014, ASYNC-FUTURE-UPLOAD).
+inline constexpr std::uint64_t kMaxRequestBodyBytes = 512ULL * 1024 * 1024;
+
 class ThreadPool {
 public:
     using Task = std::function<void()>;
