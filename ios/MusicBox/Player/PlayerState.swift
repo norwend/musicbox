@@ -40,6 +40,10 @@ final class PlayerState {
     private var token: String = ""
     private var artworkID: String?
     private var client: CoreClient?
+    /// BUG-20: второй CoreClient для НЕобязательных вызовов (тексты, скроббл,
+    /// обложка Now Playing). Назначается AppModel при создании/замене клиентов;
+    /// основной `client` остаётся для очереди и streamUrl.
+    var secondaryClient: CoreClient?
     private var artworkCacheDir: String?
     private var artworkForNowPlaying: SendableImage?
 
@@ -316,11 +320,12 @@ final class PlayerState {
     // MARK: Now Playing (локскрин / Control Center)
 
     private func loadArtwork() {
-        guard let artworkID, let client, let artworkCacheDir else { return }
+        // BUG-20: необязательный вызов (обложка) — через второй клиент.
+        guard let artworkID, let secondaryClient, let artworkCacheDir else { return }
         Task { @MainActor in
             let file: ArtworkFile
             do {
-                file = try await client.artworkFetch(artworkID: artworkID, cacheDir: artworkCacheDir)
+                file = try await secondaryClient.artworkFetch(artworkID: artworkID, cacheDir: artworkCacheDir)
             } catch {
                 print("[artwork] fetch failed for artworkID=\(artworkID): \(error)")
                 return
@@ -338,9 +343,10 @@ final class PlayerState {
     private func loadLyrics(for track: Track) {
         self.lyrics = nil
         self.syncedLines = []
-        guard let client else { return }
+        // BUG-20: тексты — необязательный вызов, второй клиент (не блокирует UI).
+        guard let secondaryClient else { return }
         Task { @MainActor in
-            guard let lyrics = try? await client.lyrics(trackId: track.id) else { return }
+            guard let lyrics = try? await secondaryClient.lyrics(trackId: track.id) else { return }
             self.lyrics = lyrics
             self.syncedLines = Self.parseLRC(lyrics.synced ?? "")
         }
@@ -367,11 +373,12 @@ final class PlayerState {
     }
 
     /// Скробблинг события воспроизведения через mbcore (U7).
+    /// BUG-20: необязательный вызов — через второй клиент (UI не блокирует).
     private func scrobble(_ event: String) {
-        guard let track = currentTrack, let client else { return }
+        guard let track = currentTrack, let secondaryClient else { return }
         let position = event == "complete" ? duration : currentTime
         Task { @MainActor in
-            try? await client.scrobble(
+            try? await secondaryClient.scrobble(
                 trackId: track.id,
                 event: event,
                 position: position,

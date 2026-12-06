@@ -1,5 +1,6 @@
-// mbcore: тесты BUG-1 — таймауты POSIX-транспорта и ровно один ретрай
-// безопасного GET в ApiClient (docs/specs/bugs.md §BUG-1).
+// mbcore: тесты BUG-1/BUG-19 — таймауты POSIX-транспорта и ровно один ретрай
+// безопасного GET в ApiClient только при connect timeout
+// (docs/specs/bugs.md §BUG-1, §BUG-19).
 
 #include "mbcore/api.hpp"
 #include "mbcore/http_posix.hpp"
@@ -102,6 +103,24 @@ private:
     int succeed_on_request_;
 };
 
+// Обёртка над транспортом со счётчиком попыток: BUG-19 проверяет, что при
+// recv/send timeout ApiClient НЕ делает второй попытки.
+class CountingHttpClient final : public MBCore::HttpClient {
+public:
+    explicit CountingHttpClient(MBCore::HttpClient& inner) : inner_(inner) {}
+
+    std::expected<MBCore::HttpResponse, MBCore::TransportError> send(
+        const MBCore::HttpRequest& request) override {
+        ++requests;
+        return inner_.send(request);
+    }
+
+    int requests = 0;
+
+private:
+    MBCore::HttpClient& inner_;
+};
+
 // 1. Недостижимый адрес: connect завершается по connectTimeout (kind 1; при
 // ICMP reject окружение может дать kind 5) и не висит дольше 5 c.
 void testConnectTimeoutFailsFast() {
@@ -139,17 +158,73 @@ void testRecvTimeoutOnSilentServer() {
     CHECK(elapsed < std::chrono::seconds(5));
 }
 
-// 3. GET ретраится ровно один раз: первый recv-таймаут, второй — успех.
-void testGetRetriesOnceOnRecvTimeout() {
-    ScriptedHttpClient fake(MBCore::TransportError::kRecvTimeout, 2);
+// 3. BUG-19-A: молчащий сервер через ApiClient — recv timeout НЕ ретраится:
+// ровно одна попытка, ошибка kind 3, вызов завершается < 5 c. Таймауты заданы
+// явно (1 c) — тест не завязан на дефолт 30 c из BUG-1.
+void testGetDoesNotRetryOnRecvTimeout() {
+    SilentServer server;
+    MBCore::PosixHttpClient http(std::chrono::seconds(1), std::chrono::seconds(1));
+    CountingHttpClient counting(http);
+    MBCore::ApiClient api(counting, "http://127.0.0.1:" + std::to_string(server.port()), "tok");
+
+    const auto started = std::chrono::steady_clock::now();
+    auto albums = api.albums();
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+
+    CHECK(!albums.has_value());
+    CHECK(counting.requests == 1);
+    CHECK(elapsed < std::chrono::seconds(5));
+    if (!albums) {
+        CHECK(albums.error().status == 0);
+        CHECK(albums.error().message.find("transport:") != std::string::npos);
+        CHECK(albums.error().message.find("recv timeout") != std::string::npos);
+        CHECK(albums.error().message.find("после 1 повтора") == std::string::npos);
+    }
+}
+
+// 4. BUG-19-A: send/recv_timeout и io (kind 2/3/5) в GET не ретраятся —
+// ровно одна попытка и сообщение без «(после 1 повтора)».
+void testGetDoesNotRetryOnIoKinds() {
+    for (const int kind : {MBCore::TransportError::kSendTimeout,
+                           MBCore::TransportError::kRecvTimeout,
+                           MBCore::TransportError::kIo}) {
+        ScriptedHttpClient fake(kind, 0);
+        MBCore::ApiClient api(fake, "http://x", "tok");
+
+        auto albums = api.albums();
+        CHECK(!albums.has_value());
+        CHECK(fake.requests == 1);
+        if (!albums) {
+            CHECK(albums.error().status == 0);
+            CHECK(albums.error().message.find("transport:") != std::string::npos);
+            CHECK(albums.error().message.find("после 1 повтора") == std::string::npos);
+        }
+    }
+}
+
+// 5. BUG-19-B: GET ретраится ровно один раз только при connect timeout
+// (kind 1): первый — ошибка соединения, второй — успех.
+void testGetRetriesOnceOnConnectTimeout() {
+    ScriptedHttpClient fake(MBCore::TransportError::kConnectTimeout, 2);
     MBCore::ApiClient api(fake, "http://x", "tok");
 
     auto albums = api.albums();
     CHECK(albums.has_value());
     CHECK(fake.requests == 2);
+
+    // Повтор был и снова connect timeout — «(после 1 повтора)» есть.
+    ScriptedHttpClient failing(MBCore::TransportError::kConnectTimeout, 0);
+    MBCore::ApiClient failingApi(failing, "http://x", "tok");
+    auto failed = failingApi.albums();
+    CHECK(!failed.has_value());
+    CHECK(failing.requests == 2);
+    if (!failed) {
+        CHECK(failed.error().status == 0);
+        CHECK(failed.error().message.find("после 1 повтора") != std::string::npos);
+    }
 }
 
-// 4. POST не ретраится: recv-таймаут → одна попытка и ошибка.
+// 6. POST не ретраится: recv-таймаут → одна попытка и ошибка.
 void testPostNeverRetries() {
     ScriptedHttpClient fake(MBCore::TransportError::kRecvTimeout, 0);
     MBCore::ApiClient api(fake, "http://x", "tok");
@@ -164,7 +239,7 @@ void testPostNeverRetries() {
     }
 }
 
-// 5. DNS-ошибка (kind 4) не ретраится: одна попытка.
+// 7. DNS-ошибка (kind 4) не ретраится: одна попытка.
 void testDnsErrorNotRetried() {
     ScriptedHttpClient fake(MBCore::TransportError::kDns, 0);
     MBCore::ApiClient api(fake, "http://x", "tok");
@@ -183,7 +258,9 @@ void testDnsErrorNotRetried() {
 int main() {
     testConnectTimeoutFailsFast();
     testRecvTimeoutOnSilentServer();
-    testGetRetriesOnceOnRecvTimeout();
+    testGetDoesNotRetryOnRecvTimeout();
+    testGetDoesNotRetryOnIoKinds();
+    testGetRetriesOnceOnConnectTimeout();
     testPostNeverRetries();
     testDnsErrorNotRetried();
 
