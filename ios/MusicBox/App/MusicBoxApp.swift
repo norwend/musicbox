@@ -52,12 +52,8 @@ final class AppModel {
         static let appearanceMode = "appearanceMode"
     }
 
+    /// Единственный клиент (ASYNC-2): конкурентный CoreClient, все вызовы — через него.
     private(set) var client: CoreClient
-
-    /// BUG-20: второй actor (свой CoreClient) для НЕобязательных вызовов —
-    /// обложки, тексты, рекомендации, скробблинг. Зависший необязательный вызов
-    /// больше не блокирует навигацию основного клиента. Заменяется вместе с `client`.
-    private(set) var secondaryClient: CoreClient
 
     /// Кольцевой буфер логов приложения (LOG-3): один экземпляр на приложение.
     let log: LogStore
@@ -130,7 +126,6 @@ final class AppModel {
         self.baseURL = url
         self.token = storedToken
         self.client = CoreClient(baseURL: url, token: storedToken, log: logStore)
-        self.secondaryClient = CoreClient(baseURL: url, token: storedToken, log: logStore)
         self.isSetupDone = UserDefaults.standard.bool(forKey: Keys.setupDone)
         self.appearance = AppearanceMode(
             rawValue: UserDefaults.standard.string(forKey: Keys.appearanceMode) ?? ""
@@ -140,8 +135,6 @@ final class AppModel {
             self?.artworkID(forTrack: track)
         }
         player.log = log
-        // BUG-20: плеер берёт второй клиент для текстов/скробблинга/обложки Now Playing.
-        player.secondaryClient = secondaryClient
     }
 
     /// Проверка и переподключение к серверу. Вся проверка — в модели (не во View).
@@ -158,25 +151,20 @@ final class AppModel {
         self.token = token
         KeychainStore.save(token, for: Keys.token)
         self.client = CoreClient(baseURL: baseURL, token: token, log: log)
-        self.secondaryClient = CoreClient(baseURL: baseURL, token: token, log: log)
-        player.secondaryClient = secondaryClient
         isSetupDone = true
         resetAllData()
         return true
     }
 
-    /// Пересоздание CoreClient на сохранённых baseURL/token (дешёвый новый actor).
+    /// Пересоздание CoreClient на сохранённых baseURL/token (новый C-хэндл).
     /// Вызывается при транспортных сбоях вместо ручного «Подключение к серверу».
     func reconnect() {
         log.append("app", "reconnect (transport failure)")
         log.append("app", "reconnect → start")
         self.client = CoreClient(baseURL: baseURL, token: token, log: log)
-        // BUG-20: второй клиент заменяется вместе с основным — у него свой actor.
-        self.secondaryClient = CoreClient(baseURL: baseURL, token: token, log: log)
-        player.secondaryClient = secondaryClient
     }
 
-    /// BUG-9: транспортный сбой mbcore (MBCORE_ERR_TRANSPORT) — очередь actor'а
+    /// BUG-9: транспортный сбой mbcore (MBCORE_ERR_TRANSPORT) — хэндл мог
     /// могла «умереть», помогает только новый CoreClient.
     private func isTransportError(_ error: Error) -> Bool {
         (error as? MBCoreError)?.code == MBCORE_ERR_TRANSPORT
@@ -215,9 +203,8 @@ final class AppModel {
     }
 
     /// Фетч обложки через mbcore (сеть + дисковый кэш — в mbcore, U4).
-    /// BUG-20: необязательный вызов идёт через второй клиент, чтобы не блокировать навигацию.
     func artworkFile(forArtworkID id: String) async throws -> ArtworkFile {
-        try await secondaryClient.artworkFetch(artworkID: id, cacheDir: artworkCacheDir)
+        try await client.artworkFetch(artworkID: id, cacheDir: artworkCacheDir)
     }
 
     // MARK: Загрузка коллекций
@@ -307,9 +294,8 @@ final class AppModel {
     func loadRecentPlays() async {
         recentPlaysState = .loading
         do {
-            // BUG-20: необязательный вызов — через второй клиент.
             recentPlays = try await retryOnTransport {
-                try await secondaryClient.playsRecent(limit: 20)
+                try await client.playsRecent(limit: 20)
             }
             recentPlaysState = .loaded
         } catch {
@@ -373,12 +359,11 @@ final class AppModel {
     }
 
     /// Рекомендации для библиотеки — seed выбирает mbcore (U3).
-    /// BUG-20: необязательный вызов — через второй клиент.
     func loadRecommendations() async {
         recommendationsState = .loading
         do {
             recommendations = try await retryOnTransport {
-                try await secondaryClient.recommendationsForLibrary(limit: 5)
+                try await client.recommendationsForLibrary(limit: 5)
             }
             recommendationsState = .loaded
         } catch {

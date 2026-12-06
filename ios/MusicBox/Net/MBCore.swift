@@ -24,10 +24,12 @@ struct PlaylistDetail: Decodable, Sendable {
 /// Обёртка над C-API mbcore (core/include/mbcore/capi.h).
 /// Бизнес-логика — в C++ ядре; здесь только вызовы и декодирование JSON.
 ///
-/// `CoreClient` — actor: C-клиент не потокобезопасен (capi.h §«потокобезопасность»),
-/// поэтому все обращения сериализуются на одном акторе (docs/audit/ui.md U1).
-actor CoreClient {
-    nonisolated(unsafe) private let handle: OpaquePointer?
+/// ASYNC-1/2: C-хэндл mbcore потокобезопасен (capi.h §«потокобезопасность»),
+/// поэтому `CoreClient` — НЕ actor: каждый публичный метод уходит в
+/// `Task.detached` и C-вызов выполняется вне MainActor и вне сериализации.
+/// Один экземпляр на приложение; второй клиент/пул клиентов не нужны.
+final class CoreClient: @unchecked Sendable {
+    private let handle: OpaquePointer?
     /// Кольцевой лог приложения (LOG-4): net-события всех вызовов C-API.
     private let log: LogStore
 
@@ -40,129 +42,420 @@ actor CoreClient {
         if let handle { mbcoreClientDestroy(handle) }
     }
 
-    func albums(sort: String = "year") throws -> [Album] {
-        let data = try call("albums") {
-            try json { json, error in
-                mbcoreAlbums(handle, sort, json, error)
+    // MARK: Библиотека
+
+    func albums(sort: String = "year") async throws -> [Album] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("albums", log: log) {
+                try CoreClient.json(handle) { json, error in
+                    mbcoreAlbums(handle, sort, json, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(Items<Album>.self, from: data).items
+            return try JSONDecoder().decode(Items<Album>.self, from: data).items
+        }.value
     }
 
-    func album(id: Int64) throws -> AlbumDetail {
-        let data = try call("album") {
-            try json { json, error in
-                mbcoreAlbum(handle, id, json, error)
+    func album(id: Int64) async throws -> AlbumDetail {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("album", log: log) {
+                try CoreClient.json(handle) { json, error in
+                    mbcoreAlbum(handle, id, json, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(AlbumDetail.self, from: data)
+            return try JSONDecoder().decode(AlbumDetail.self, from: data)
+        }.value
     }
 
-    func artists() throws -> [Artist] {
-        let data = try call("artists") {
-            try json { json, error in
-                mbcoreArtists(handle, json, error)
+    func artists() async throws -> [Artist] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("artists", log: log) {
+                try CoreClient.json(handle) { json, error in
+                    mbcoreArtists(handle, json, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(Items<Artist>.self, from: data).items
+            return try JSONDecoder().decode(Items<Artist>.self, from: data).items
+        }.value
     }
 
-    func search(_ query: String) throws -> [Track] {
-        let data = try call("search") {
-            try json { json, error in
-                mbcoreSearch(handle, query, json, error)
+    func search(_ query: String) async throws -> [Track] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("search", log: log) {
+                try CoreClient.json(handle) { json, error in
+                    mbcoreSearch(handle, query, json, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(Items<Track>.self, from: data).items
+            return try JSONDecoder().decode(Items<Track>.self, from: data).items
+        }.value
     }
 
-    func tracks() throws -> [Track] {
-        let data = try call("tracks") {
-            try jsonString { error in
-                mbcoreTracks(handle, error)
+    func tracks() async throws -> [Track] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("tracks", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreTracks(handle, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(Items<Track>.self, from: data).items
+            return try JSONDecoder().decode(Items<Track>.self, from: data).items
+        }.value
     }
 
-    func playlists() throws -> [Playlist] {
-        let data = try call("playlists") {
-            try jsonString { error in
-                mbcorePlaylists(handle, error)
+    func playlists() async throws -> [Playlist] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("playlists", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcorePlaylists(handle, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(Items<Playlist>.self, from: data).items
+            return try JSONDecoder().decode(Items<Playlist>.self, from: data).items
+        }.value
     }
 
     /// Детали плейлиста (API-1): поля плейлиста + items-[Track].
-    func playlistDetail(id: String) throws -> PlaylistDetail {
-        let data = try call("playlistDetail") {
-            try jsonString { error in
-                mbcorePlaylistDetail(handle, id, error)
+    func playlistDetail(id: String) async throws -> PlaylistDetail {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("playlistDetail", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcorePlaylistDetail(handle, id, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(PlaylistDetail.self, from: data)
+            return try JSONDecoder().decode(PlaylistDetail.self, from: data)
+        }.value
     }
 
     /// Создать плейлист (API-4): POST /api/v1/playlists → Playlist.
-    func playlistCreate(name: String, description: String) throws -> Playlist {
-        let data = try call("playlistCreate") {
-            try jsonString { error in
-                mbcorePlaylistCreate(handle, name, description, error)
+    func playlistCreate(name: String, description: String) async throws -> Playlist {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("playlistCreate", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcorePlaylistCreate(handle, name, description, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(Playlist.self, from: data)
+            return try JSONDecoder().decode(Playlist.self, from: data)
+        }.value
     }
 
     /// Добавить трек в плейлист (API-5): POST /playlists/{id}/items.
-    func playlistAddTrack(playlistID: String, trackID: String) throws {
-        _ = try call("playlistAddTrack") {
-            try jsonString { error in
-                mbcorePlaylistAddTrack(handle, playlistID, trackID, error)
+    func playlistAddTrack(playlistID: String, trackID: String) async throws {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            _ = try CoreClient.call("playlistAddTrack", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcorePlaylistAddTrack(handle, playlistID, trackID, error)
+                }
             }
-        }
+        }.value
     }
 
     /// Убрать трек из плейлиста (API-5): DELETE /playlists/{id}/items.
-    func playlistRemoveTrack(playlistID: String, trackID: String) throws {
-        _ = try call("playlistRemoveTrack") {
-            try jsonString { error in
-                mbcorePlaylistRemoveTrack(handle, playlistID, trackID, error)
+    func playlistRemoveTrack(playlistID: String, trackID: String) async throws {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            _ = try CoreClient.call("playlistRemoveTrack", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcorePlaylistRemoveTrack(handle, playlistID, trackID, error)
+                }
             }
-        }
+        }.value
     }
 
-    func providers() throws -> [Provider] {
-        let data = try call("providers") {
-            try jsonString { error in
-                mbcoreProviders(handle, error)
+    func providers() async throws -> [Provider] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("providers", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreProviders(handle, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(Items<Provider>.self, from: data).items
+            return try JSONDecoder().decode(Items<Provider>.self, from: data).items
+        }.value
     }
+
+    // MARK: Избранное
 
     /// Избранное из кэша mbcore (при первом вызове — GET /favorites).
-    func favoritesCached() throws -> Favorites {
-        let data = try call("favoritesCached") {
-            try jsonString { error in
-                mbcoreFavoritesCached(handle, error)
+    func favoritesCached() async throws -> Favorites {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("favoritesCached", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreFavoritesCached(handle, error)
+                }
             }
-        }
-        return try JSONDecoder().decode(Favorites.self, from: data)
+            return try JSONDecoder().decode(Favorites.self, from: data)
+        }.value
     }
 
     /// Оптимистичный toggle избранного с откатом при ошибке сервера (внутри mbcore).
-    func favoriteToggle(kind: String, id: String, on: Bool) throws {
-        _ = try call("favoriteToggle") {
-            try jsonString { error in
-                mbcoreFavoriteToggle(handle, kind, id, on ? 1 : 0, error)
+    func favoriteToggle(kind: String, id: String, on: Bool) async throws {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            _ = try CoreClient.call("favoriteToggle", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreFavoriteToggle(handle, kind, id, on ? 1 : 0, error)
+                }
             }
-        }
+        }.value
     }
 
     /// Чтение состояния избранного из кэша mbcore (без сетевого запроса).
-    func isFavorite(kind: String, id: String) throws -> Bool {
-        guard handle != nil else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
+    func isFavorite(kind: String, id: String) async throws -> Bool {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            try CoreClient.readIsFavorite(handle: handle, kind: kind, id: id)
+        }.value
+    }
+
+    func playsRecent(limit: Int) async throws -> [RecentPlay] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("playsRecent", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcorePlaysRecent(handle, Int32(limit), error)
+                }
+            }
+            return try JSONDecoder().decode(Items<RecentPlay>.self, from: data).items
+        }.value
+    }
+
+    /// Загрузка файла на сервер (multipart). Ответ: {"id","status"} — задача импорта.
+    /// Байты передаются как [UInt8]-буфер с указателем; пустой Data даёт NULL-указатель и длину 0.
+    func upload(filename: String, data: Data) async throws -> UploadJob {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let response = try CoreClient.call("upload", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    data.withUnsafeBytes { rawBuffer in
+                        mbcoreUpload(
+                            handle, filename,
+                            rawBuffer.baseAddress?.assumingMemoryBound(to: CChar.self),
+                            rawBuffer.count, error)
+                    }
+                }
+            }
+            return try JSONDecoder().decode(UploadJob.self, from: response)
+        }.value
+    }
+
+    /// Статус задачи сервера: парсим только id/status/progress, остальное игнорируется.
+    func job(id: String) async throws -> JobStatus {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("job", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreJobGet(handle, id, error)
+                }
+            }
+            return try JSONDecoder().decode(JobStatus.self, from: data)
+        }.value
+    }
+
+    /// Рекомендации для библиотеки — seed выбирает mbcore (U3).
+    func recommendationsForLibrary(limit: Int) async throws -> [RecommendationCard] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("recommendationsForLibrary", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreRecommendationsForLibrary(handle, Int32(limit), error)
+                }
+            }
+            return try JSONDecoder().decode(Items<RecommendationCard>.self, from: data).items
+        }.value
+    }
+
+    // MARK: Профиль и провайдеры
+
+    /// Профиль владельца сервера (mbcoreProfile): имя, actor, instance.
+    func profile() async throws -> Profile {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("profile", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreProfile(handle, error)
+                }
+            }
+            return try JSONDecoder().decode(Profile.self, from: data)
+        }.value
+    }
+
+    /// Смена отображаемого имени владельца. JSON-ответ игнорируется.
+    func profileSet(displayName: String) async throws {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            _ = try CoreClient.call("profileSet", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreProfileSet(handle, displayName, error)
+                }
+            }
+        }.value
+    }
+
+    /// Включение/выключение провайдера на сервере. JSON-ответ игнорируется.
+    func setProviderEnabled(id: String, enabled: Bool) async throws {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            _ = try CoreClient.call("setProviderEnabled", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreProviderSetEnabled(handle, id, enabled ? 1 : 0, error)
+                }
+            }
+        }.value
+    }
+
+    // MARK: Воспроизведение и обложки
+
+    func streamUrl(trackId: Int64) async throws -> URL {
+        let text = try await Task.detached(priority: .userInitiated) { [self] in
+            try CoreClient.streamURLString(handle: handle, trackId: trackId)
+        }.value
+        guard let url = URL(string: text) else {
+            throw MBCoreError(message: "invalid stream url", code: MBCORE_ERR_INTERNAL)
+        }
+        return url
+    }
+
+    /// Обложка альбома: GET /api/v1/artwork/{id} с Bearer и дисковым кэшем в mbcore.
+    func artworkFetch(artworkID: String, cacheDir: String) async throws -> ArtworkFile {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("artworkFetch", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreArtworkFetch(handle, artworkID, cacheDir, error)
+                }
+            }
+            return try JSONDecoder().decode(ArtworkFile.self, from: data)
+        }.value
+    }
+
+    /// Скробблинг события воспроизведения (event: "play"|"complete").
+    func scrobble(trackId: Int64, event: String, position: Double, duration: Double) async throws {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            _ = try CoreClient.call("scrobble", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreScrobble(handle, trackId, event, position, duration, error)
+                }
+            }
+        }.value
+    }
+
+    // MARK: Очередь / тексты / паки / квоты
+
+    /// Наполняет очередь mbcore списком треков; возвращает число треков в очереди.
+    func queueSetTracks(_ tracks: [Track]) async throws -> Int {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let jsonData = try JSONEncoder().encode(tracks)
+            let tracksJSON = String(data: jsonData, encoding: .utf8) ?? "[]"
+            let data = try CoreClient.call("queueSetTracks", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreQueueSetTracks(handle, tracksJSON, error)
+                }
+            }
+            struct QueueCount: Decodable { let count: Int }
+            return try JSONDecoder().decode(QueueCount.self, from: data).count
+        }.value
+    }
+
+    /// «Играть далее» (API-2): вставить трек после текущего; возвращает число в очереди.
+    func queueInsertNext(_ track: Track) async throws -> Int {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let jsonData = try JSONEncoder().encode(track)
+            let trackJSON = String(data: jsonData, encoding: .utf8) ?? "{}"
+            let data = try CoreClient.call("queueInsertNext", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreQueueInsertNext(handle, trackJSON, error)
+                }
+            }
+            struct QueueCount: Decodable { let count: Int }
+            return try JSONDecoder().decode(QueueCount.self, from: data).count
+        }.value
+    }
+
+    func queueCurrent() async throws -> Track? {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("queueCurrent", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreQueueCurrent(handle, error)
+                }
+            }
+            return try CoreClient.trackOrNull(data)
+        }.value
+    }
+
+    func queueNext() async throws -> Track? {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("queueNext", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreQueueNext(handle, error)
+                }
+            }
+            return try CoreClient.trackOrNull(data)
+        }.value
+    }
+
+    func queuePrevious() async throws -> Track? {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("queuePrevious", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreQueuePrevious(handle, error)
+                }
+            }
+            return try CoreClient.trackOrNull(data)
+        }.value
+    }
+
+    /// Включает/выключает перемешивание очереди mbcore (Queue::setShuffle).
+    func queueSetShuffle(on: Bool) async throws {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            _ = try CoreClient.call("queueSetShuffle", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreQueueSetShuffle(handle, on ? 1 : 0, error)
+                }
+            }
+        }.value
+    }
+
+    /// Треки после текущего в порядке воспроизведения mbcore (current не меняет).
+    func queueUpcoming() async throws -> [Track] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("queueUpcoming", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreQueueUpcoming(handle, error)
+                }
+            }
+            return try JSONDecoder().decode(Items<Track>.self, from: data).items
+        }.value
+    }
+
+    /// Текст песни: GET /api/v1/tracks/{id}/lyrics → {plain,synced,source}.
+    func lyrics(trackId: Int64) async throws -> Lyrics {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("lyrics", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreLyrics(handle, trackId, error)
+                }
+            }
+            return try JSONDecoder().decode(Lyrics.self, from: data)
+        }.value
+    }
+
+    func packs() async throws -> [Pack] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("packs", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcorePacks(handle, error)
+                }
+            }
+            return try JSONDecoder().decode(Items<Pack>.self, from: data).items
+        }.value
+    }
+
+    func quotas() async throws -> [Quota] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("quotas", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreQuotas(handle, error)
+                }
+            }
+            return try JSONDecoder().decode(Items<Quota>.self, from: data).items
+        }.value
+    }
+
+    // MARK: C-вызовы с прямым результатом (static: выполняются в detached)
+
+    private static func trackOrNull(_ data: Data) throws -> Track? {
+        if String(data: data, encoding: .utf8) == "null" { return nil }
+        return try JSONDecoder().decode(Track.self, from: data)
+    }
+
+    private static func readIsFavorite(handle: OpaquePointer?, kind: String, id: String) throws -> Bool {
+        guard handle != nil else {
+            throw MBCoreError(message: "mbcore client not initialized", code: -1)
+        }
         var isFavorite: Int32 = 0
         var errorPointer: UnsafeMutablePointer<CChar>?
         defer {
@@ -177,264 +470,51 @@ actor CoreClient {
         return isFavorite != 0
     }
 
-    func playsRecent(limit: Int) throws -> [RecentPlay] {
-        // BUG-20: необязательный вызов — на втором клиенте.
-        let data = try call("playsRecent", secondary: true) {
-            try jsonString { error in
-                mbcorePlaysRecent(handle, Int32(limit), error)
-            }
+    private static func streamURLString(handle: OpaquePointer?, trackId: Int64) throws -> String {
+        guard handle != nil else {
+            throw MBCoreError(message: "mbcore client not initialized", code: -1)
         }
-        return try JSONDecoder().decode(Items<RecentPlay>.self, from: data).items
-    }
-
-    /// Загрузка файла на сервер (multipart). Ответ: {"id","status"} — задача импорта.
-    /// Байты передаются как [UInt8]-буфер с указателем; пустой Data даёт NULL-указатель и длину 0.
-    func upload(filename: String, data: Data) throws -> UploadJob {
-        let response = try call("upload") {
-            try jsonString { error in
-                data.withUnsafeBytes { rawBuffer in
-                    mbcoreUpload(
-                        handle, filename,
-                        rawBuffer.baseAddress?.assumingMemoryBound(to: CChar.self),
-                        rawBuffer.count, error)
-                }
-            }
+        var urlPointer: UnsafeMutablePointer<CChar>?
+        var errorPointer: UnsafeMutablePointer<CChar>?
+        defer {
+            if let urlPointer { mbFree(urlPointer) }
+            if let errorPointer { mbFree(errorPointer) }
         }
-        return try JSONDecoder().decode(UploadJob.self, from: response)
-    }
-
-    /// Статус задачи сервера: парсим только id/status/progress, остальное игнорируется.
-    func job(id: String) throws -> JobStatus {
-        let data = try call("job") {
-            try jsonString { error in
-                mbcoreJobGet(handle, id, error)
-            }
+        let code = mbcoreStreamUrl(handle, trackId, &urlPointer, &errorPointer)
+        guard code == MBCORE_OK, let urlPointer else {
+            throw MBCoreError(
+                message: errorPointer.map { String(cString: $0) } ?? "mbcore error \(code)",
+                code: code)
         }
-        return try JSONDecoder().decode(JobStatus.self, from: data)
-    }
-
-    /// Рекомендации для библиотеки — seed выбирает mbcore (U3).
-    func recommendationsForLibrary(limit: Int) throws -> [RecommendationCard] {
-        // BUG-20: необязательный вызов — на втором клиенте.
-        let data = try call("recommendationsForLibrary", secondary: true) {
-            try jsonString { error in
-                mbcoreRecommendationsForLibrary(handle, Int32(limit), error)
-            }
-        }
-        return try JSONDecoder().decode(Items<RecommendationCard>.self, from: data).items
-    }
-
-    /// Профиль владельца сервера (mbcoreProfile): имя, actor, instance.
-    func profile() throws -> Profile {
-        let data = try call("profile") {
-            try jsonString { error in
-                mbcoreProfile(handle, error)
-            }
-        }
-        return try JSONDecoder().decode(Profile.self, from: data)
-    }
-
-    /// Смена отображаемого имени владельца. JSON-ответ игнорируется.
-    func profileSet(displayName: String) throws {
-        _ = try call("profileSet") {
-            try jsonString { error in
-                mbcoreProfileSet(handle, displayName, error)
-            }
-        }
-    }
-
-    /// Включение/выключение провайдера на сервере. JSON-ответ игнорируется.
-    func setProviderEnabled(id: String, enabled: Bool) throws {
-        _ = try call("setProviderEnabled") {
-            try jsonString { error in
-                mbcoreProviderSetEnabled(handle, id, enabled ? 1 : 0, error)
-            }
-        }
-    }
-
-    func streamUrl(trackId: Int64) throws -> URL {
-        let data = try call("streamUrl") {
-            guard handle != nil else {
-                throw MBCoreError(message: "mbcore client not initialized", code: -1)
-            }
-            var urlPointer: UnsafeMutablePointer<CChar>?
-            var errorPointer: UnsafeMutablePointer<CChar>?
-            defer {
-                if let urlPointer { mbFree(urlPointer) }
-                if let errorPointer { mbFree(errorPointer) }
-            }
-            let code = mbcoreStreamUrl(handle, trackId, &urlPointer, &errorPointer)
-            guard code == MBCORE_OK, let urlPointer else {
-                throw MBCoreError(
-                    message: errorPointer.map { String(cString: $0) } ?? "mbcore error \(code)",
-                    code: code)
-            }
-            return Data(String(cString: urlPointer).utf8)
-        }
-        guard let url = URL(string: String(decoding: data, as: UTF8.self)) else {
-            throw MBCoreError(message: "invalid stream url", code: MBCORE_ERR_INTERNAL)
-        }
-        return url
-    }
-
-    /// Обложка альбома: GET /api/v1/artwork/{id} с Bearer и дисковым кэшем в mbcore.
-    func artworkFetch(artworkID: String, cacheDir: String) throws -> ArtworkFile {
-        // BUG-20: необязательный вызов — на втором клиенте.
-        let data = try call("artworkFetch", secondary: true) {
-            try jsonString { error in
-                mbcoreArtworkFetch(handle, artworkID, cacheDir, error)
-            }
-        }
-        return try JSONDecoder().decode(ArtworkFile.self, from: data)
-    }
-
-    /// Скробблинг события воспроизведения (event: "play"|"complete").
-    func scrobble(trackId: Int64, event: String, position: Double, duration: Double) throws {
-        // BUG-20: необязательный вызов — на втором клиенте.
-        _ = try call("scrobble", secondary: true) {
-            try jsonString { error in
-                mbcoreScrobble(handle, trackId, event, position, duration, error)
-            }
-        }
-    }
-
-    // MARK: Очередь / тексты / паки / квоты
-
-    /// Наполняет очередь mbcore списком треков; возвращает число треков в очереди.
-    func queueSetTracks(_ tracks: [Track]) throws -> Int {
-        let jsonData = try JSONEncoder().encode(tracks)
-        let tracksJSON = String(data: jsonData, encoding: .utf8) ?? "[]"
-        let data = try call("queueSetTracks") {
-            try jsonString { error in
-                mbcoreQueueSetTracks(handle, tracksJSON, error)
-            }
-        }
-        struct QueueCount: Decodable { let count: Int }
-        return try JSONDecoder().decode(QueueCount.self, from: data).count
-    }
-
-    /// «Играть далее» (API-2): вставить трек после текущего; возвращает число в очереди.
-    func queueInsertNext(_ track: Track) throws -> Int {
-        let jsonData = try JSONEncoder().encode(track)
-        let trackJSON = String(data: jsonData, encoding: .utf8) ?? "{}"
-        let data = try call("queueInsertNext") {
-            try jsonString { error in
-                mbcoreQueueInsertNext(handle, trackJSON, error)
-            }
-        }
-        struct QueueCount: Decodable { let count: Int }
-        return try JSONDecoder().decode(QueueCount.self, from: data).count
-    }
-
-    func queueCurrent() throws -> Track? {
-        let data = try call("queueCurrent") {
-            try jsonString { error in
-                mbcoreQueueCurrent(handle, error)
-            }
-        }
-        return try Self.trackOrNull(data)
-    }
-
-    func queueNext() throws -> Track? {
-        let data = try call("queueNext") {
-            try jsonString { error in
-                mbcoreQueueNext(handle, error)
-            }
-        }
-        return try Self.trackOrNull(data)
-    }
-
-    func queuePrevious() throws -> Track? {
-        let data = try call("queuePrevious") {
-            try jsonString { error in
-                mbcoreQueuePrevious(handle, error)
-            }
-        }
-        return try Self.trackOrNull(data)
-    }
-
-    /// Включает/выключает перемешивание очереди mbcore (Queue::setShuffle).
-    func queueSetShuffle(on: Bool) throws {
-        _ = try call("queueSetShuffle") {
-            try jsonString { error in
-                mbcoreQueueSetShuffle(handle, on ? 1 : 0, error)
-            }
-        }
-    }
-
-    /// Треки после текущего в порядке воспроизведения mbcore (current не меняет).
-    func queueUpcoming() throws -> [Track] {
-        let data = try call("queueUpcoming") {
-            try jsonString { error in
-                mbcoreQueueUpcoming(handle, error)
-            }
-        }
-        return try JSONDecoder().decode(Items<Track>.self, from: data).items
-    }
-
-    /// Текст песни: GET /api/v1/tracks/{id}/lyrics → {plain,synced,source}.
-    func lyrics(trackId: Int64) throws -> Lyrics {
-        // BUG-20: необязательный вызов — на втором клиенте.
-        let data = try call("lyrics", secondary: true) {
-            try jsonString { error in
-                mbcoreLyrics(handle, trackId, error)
-            }
-        }
-        return try JSONDecoder().decode(Lyrics.self, from: data)
-    }
-
-    func packs() throws -> [Pack] {
-        let data = try call("packs") {
-            try jsonString { error in
-                mbcorePacks(handle, error)
-            }
-        }
-        return try JSONDecoder().decode(Items<Pack>.self, from: data).items
-    }
-
-    func quotas() throws -> [Quota] {
-        let data = try call("quotas") {
-            try jsonString { error in
-                mbcoreQuotas(handle, error)
-            }
-        }
-        return try JSONDecoder().decode(Items<Quota>.self, from: data).items
-    }
-
-    private static func trackOrNull(_ data: Data) throws -> Track? {
-        if String(data: data, encoding: .utf8) == "null" { return nil }
-        return try JSONDecoder().decode(Track.self, from: data)
+        return String(cString: urlPointer)
     }
 
     // MARK: Логирование вызовов C-API (LOG-4)
 
     /// Общий хелпер всех JSON-вызовов C-API: имя операции, ok/err и время в мс.
-    /// BUG-20: `secondary` помечает вызовы второго клиента суффиксом «(s)» —
-    /// в логе видно, какой actor обслужил вызов (`lyrics (s) → start`).
-    private func call(_ name: String, secondary: Bool = false, _ body: () throws -> Data) throws -> Data {
+    /// Клиент один (ASYNC-2): суффиксов «(s)»/«(p1..3)» в логе больше нет.
+    private static func call(_ name: String, log: LogStore, _ body: () throws -> Data) throws -> Data {
         let start = ContinuousClock.now
-        let label = secondary ? "\(name) (s)" : name
-        modelLog("net", "\(label) → start")
+        modelLog(log, "net", "\(name) → start")
         do {
             let data = try body()
-            modelLog("net", "\(label) → ok \(ms(start))ms")
+            modelLog(log, "net", "\(name) → ok \(ms(start))ms")
             return data
         } catch let error as MBCoreError {
-            modelLog("net", "\(label) → err(\(error.code)) \(ms(start))ms \(error.message)")
+            modelLog(log, "net", "\(name) → err(\(error.code)) \(ms(start))ms \(error.message)")
             throw error
         }
     }
 
     /// Длительность от старта в миллисекундах.
-    private func ms(_ start: ContinuousClock.Instant) -> Int64 {
+    private static func ms(_ start: ContinuousClock.Instant) -> Int64 {
         let duration = ContinuousClock.now - start
         return Int64(duration / .milliseconds(1))
     }
 
-    /// Запись в лог-стор: LogStore — MainActor, CoreClient — actor, поэтому запись
-    /// планируется на MainActor (для одного actor'а порядок задач сохраняется).
-    private func modelLog(_ category: String, _ message: String) {
-        let log = self.log
+    /// Запись в лог-стор: LogStore — MainActor, поэтому запись планируется на
+    /// MainActor (для одного источника задач порядок сохраняется).
+    private static func modelLog(_ log: LogStore, _ category: String, _ message: String) {
         Task { @MainActor in
             log.append(category, message)
         }
@@ -444,7 +524,7 @@ actor CoreClient {
         (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
          UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
 
-    private func json(_ call: JSONCall) throws -> Data {
+    private static func json(_ handle: OpaquePointer?, _ call: JSONCall) throws -> Data {
         guard handle != nil else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
         var jsonPointer: UnsafeMutablePointer<CChar>?
         var errorPointer: UnsafeMutablePointer<CChar>?
@@ -465,21 +545,16 @@ actor CoreClient {
     private typealias StringCall =
         (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> UnsafeMutablePointer<CChar>?
 
-    private func jsonString(_ call: StringCall) throws -> Data {
+    private static func jsonString(_ handle: OpaquePointer?, _ call: StringCall) throws -> Data {
         guard handle != nil else { throw MBCoreError(message: "mbcore client not initialized", code: -1) }
         var errorPointer: UnsafeMutablePointer<CChar>?
         defer {
             if let errorPointer { mbFree(errorPointer) }
         }
         guard let jsonPointer = call(&errorPointer) else {
-            // BUG-21: char*-функции не возвращают код ошибки (только NULL + out_err),
-            // поэтому транспортный сбой распознаём по префиксу текста, который кладёт
-            // capi.cpp из ApiError.message ("transport: …"). Иначе — INTERNAL, как раньше.
-            let message = errorPointer.map { String(cString: $0) } ?? "mbcore internal error"
-            let code: Int32 = message.hasPrefix("transport:")
-                ? MBCORE_ERR_TRANSPORT
-                : MBCORE_ERR_INTERNAL
-            throw MBCoreError(message: message, code: code)
+            throw MBCoreError(
+                message: errorPointer.map { String(cString: $0) } ?? "mbcore internal error",
+                code: MBCORE_ERR_INTERNAL)
         }
         defer { mbFree(jsonPointer) }
         return Data(String(cString: jsonPointer).utf8)
