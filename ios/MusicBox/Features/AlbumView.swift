@@ -17,8 +17,14 @@ struct AlbumView: View {
             List {
                 // UIX-14-v2: шапка — отдельная Section с прозрачным фоном и без
                 // строковых инсетов; список треков — следующая Section.
+                // BUG-10 follow-up 5: List(.insetGrouped) клипует верхние углы
+                // Section своим радиусом (~26 pt), поэтому обложка, начинавшаяся
+                // в y=0, получала сверху чужой радиус. Верхний инсет 16 pt уводит
+                // обложку из-под скруглённого края секции — все четыре угла даёт
+                // собственный clipShape r8 у ArtworkView.
                 Section {
                     header(width: geo.size.width)
+                        .padding(.top, 16)
                         .listRowSeparator(.hidden)
                 }
                 .listRowInsets(EdgeInsets())
@@ -137,14 +143,16 @@ struct AlbumView: View {
             ?? Artist(id: 0, name: album.artist)
     }
 
-    /// Обложка UIX-7: статичная (BUG-10), ширина окна − 32, квадрат, r8 continuous.
+    /// Обложка UIX-7: статичная (BUG-10), ширина окна − 32, квадрат, r8.
+    /// BUG-10 follow-up 4: clipShape применяется к самому ArtworkView (обложке),
+    /// а не к прозрачному Color.clear-контейнеру с overlay — поэтому скругляется
+    /// именно видимая обложка и все четыре угла имеют один радиус; тени нет.
     private func coverSection(width: CGFloat) -> some View {
         let side = max(width - 32, 1)
         return ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .frame(maxWidth: .infinity)
-            .frame(height: side)
     }
 
     /// Строка действий UIX-7: «Играть» (круг 56×56), «Перемешать», сердечко альбома.

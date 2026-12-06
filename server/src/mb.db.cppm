@@ -3,11 +3,140 @@ module;
 
 #include <sqlite3.h>
 
+// POSIX-локаль для Unicode-фолдинга регистра (SQLite LIKE сам по себе
+// регистронезависим только для ASCII, см. search()).
+#include <locale.h>
+
+#include <cwctype>
+
 export module mb.db;
 
 export import std;
 
 export namespace Mb {
+
+namespace detail {
+
+// Локаль C.UTF-8 только для towlower_l(): newlocale() не меняет глобальную
+// локаль процесса, поэтому сервер (многопоточный) не задевается.
+locale_t foldLocale() {
+    static const locale_t loc = [] {
+        if (locale_t l = ::newlocale(LC_CTYPE_MASK, "C.UTF-8", nullptr)) return l;
+        if (locale_t l = ::newlocale(LC_CTYPE_MASK, "C.utf8", nullptr)) return l;
+        return static_cast<locale_t>(nullptr);
+    }();
+    return loc;
+}
+
+// Один code point UTF-8. Некорректная последовательность возвращается как есть
+// (побайтно) — поиск не должен падать на битом тексте в БД.
+char32_t decodeUtf8(std::string_view text, std::size_t& i) {
+    const auto b0 = static_cast<unsigned char>(text[i]);
+    if (b0 < 0x80) {
+        ++i;
+        return b0;
+    }
+    int len = 0;
+    char32_t cp = 0;
+    if ((b0 & 0xE0) == 0xC0) {
+        len = 2;
+        cp = b0 & 0x1F;
+    } else if ((b0 & 0xF0) == 0xE0) {
+        len = 3;
+        cp = b0 & 0x0F;
+    } else if ((b0 & 0xF8) == 0xF0) {
+        len = 4;
+        cp = b0 & 0x07;
+    } else {
+        ++i;
+        return b0;
+    }
+    if (i + static_cast<std::size_t>(len) > text.size()) {
+        ++i;
+        return b0;
+    }
+    for (int k = 1; k < len; ++k) {
+        const auto b = static_cast<unsigned char>(text[i + static_cast<std::size_t>(k)]);
+        if ((b & 0xC0) != 0x80) {
+            ++i;
+            return b0;
+        }
+        cp = (cp << 6) | (b & 0x3F);
+    }
+    const bool overlong = (len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) ||
+                          (len == 4 && cp < 0x10000);
+    if (overlong || (cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) {
+        ++i;
+        return b0;
+    }
+    i += static_cast<std::size_t>(len);
+    return cp;
+}
+
+void appendUtf8(std::string& out, char32_t cp) {
+    if (cp < 0x80) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+}
+
+char32_t lowerCodePoint(char32_t cp) {
+    if (cp < 0x80) return (cp >= 'A' && cp <= 'Z') ? cp + 0x20 : cp;
+    if (const locale_t loc = foldLocale()) {
+        const wint_t lowered = ::towlower_l(static_cast<wint_t>(cp), loc);
+        if (lowered != WEOF) return static_cast<char32_t>(lowered);
+    }
+    return cp;
+}
+
+// Unicode-нижний регистр для строки UTF-8 (кириллица, латиница, греческий и
+// т.д.): им пользуется SQL-функция mb_lower(), см. Db::search().
+std::string foldCase(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const char32_t cp = decodeUtf8(text, i);
+        appendUtf8(out, lowerCodePoint(cp));
+    }
+    return out;
+}
+
+// mb_lower(text): SQLite-функция для регистронезависимого LIKE в Unicode.
+void mbLowerFunc(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
+    try {
+        if (argc != 1 || sqlite3_value_type(argv[0]) == SQLITE_NULL) {
+            sqlite3_result_null(ctx);
+            return;
+        }
+        const auto* raw = sqlite3_value_text(argv[0]);
+        const int bytes = sqlite3_value_bytes(argv[0]);
+        if (raw == nullptr || bytes <= 0) {
+            sqlite3_result_text(ctx, "", 0, SQLITE_STATIC);
+            return;
+        }
+        const std::string folded = foldCase(
+            std::string_view(reinterpret_cast<const char*>(raw), static_cast<std::size_t>(bytes)));
+        sqlite3_result_text(ctx, folded.data(), static_cast<int>(folded.size()), SQLITE_TRANSIENT);
+    } catch (const std::exception& e) {
+        sqlite3_result_error(ctx, e.what(), -1);
+    } catch (...) {
+        sqlite3_result_error(ctx, "mb_lower failed", -1);
+    }
+}
+
+}  // namespace detail
 
 struct AlbumRow {
     std::int64_t id{};
@@ -66,6 +195,7 @@ class Db {
 public:
     explicit Db(const std::filesystem::path& file)
         : data_dir_(file.parent_path()), db_(open(file)) {
+        registerFunctions(db_);
         exec("PRAGMA journal_mode=WAL;");
         exec("PRAGMA foreign_keys=ON;");
         exec(R"(
@@ -392,12 +522,18 @@ public:
 
     std::vector<TrackRow> search(const std::string& q) {
         std::lock_guard lock(mu_);
+        // SQLite LIKE регистронезависим только для ASCII: кириллицу («нон» не
+        // находил «Нон стоп») приводим к нижнему регистру Unicode-функцией
+        // mb_lower() по обе стороны сравнения. Запрос остаётся bind-параметром,
+        // LIMIT/ORDER BY — прежние.
         const std::string pattern = "%" + q + "%";
         return queryTracks("SELECT t.id, t.album_id, t.title, ar.name, a.title, t.track_no, "
                             "t.duration, t.format, t.path, t.provenance, t.size_bytes, t.external_id "
                             "FROM tracks t JOIN albums a ON a.id = t.album_id "
                             "JOIN artists ar ON ar.id = t.artist_id "
-                            "WHERE t.title LIKE ? OR ar.name LIKE ? OR a.title LIKE ? "
+                            "WHERE mb_lower(t.title) LIKE mb_lower(?) "
+                            "OR mb_lower(ar.name) LIKE mb_lower(?) "
+                            "OR mb_lower(a.title) LIKE mb_lower(?) "
                             "ORDER BY ar.name, a.year, t.track_no LIMIT 100;",
                             pattern, pattern, pattern);
     }
@@ -1247,6 +1383,18 @@ private:
             throw std::runtime_error(message);
         }
         return d;
+    }
+
+    // mb_lower() нужен только поиску, но регистрируется на соединении сразу:
+    // SQLite не умеет Unicode-регистронезависимый LIKE из коробки.
+    static void registerFunctions(sqlite3* d) {
+        const int rc = sqlite3_create_function_v2(
+            d, "mb_lower", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, &detail::mbLowerFunc,
+            nullptr, nullptr, nullptr);
+        if (rc != SQLITE_OK) {
+            throw std::runtime_error("sqlite: cannot register mb_lower: " +
+                                     std::string(sqlite3_errmsg(d)));
+        }
     }
 
     std::optional<std::int64_t> queryId(const std::string& sql, const std::string& a) {

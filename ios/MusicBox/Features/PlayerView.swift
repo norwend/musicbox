@@ -25,6 +25,9 @@ struct PlayerView: View {
         ZStack {
             background
 
+            // BUG-11 repair: whole-VStack обёртка убрана (регрессия t4 —
+            // обложка на весь экран, контролы вне экрана). Обычный VStack с
+            // padding 16 даёт ширину окно−32; цвета/фон — как в AlbumView (t22).
             VStack(spacing: 24) {
                 Spacer(minLength: 0)
 
@@ -66,39 +69,24 @@ struct PlayerView: View {
         }
     }
 
+    /// BUG-11 follow-up: фон и цвета — как в View альбома (List .insetGrouped):
+    /// системный grouped background + primary/secondary. Full-bleed blur artwork
+    /// убран: в light mode чёрный текст/иконки были нечитаемы на тёмной картинке,
+    /// а обложка сливалась с размытым фоном.
     private var background: some View {
-        ZStack {
-            Color(.systemBackground)
-            if let artwork = model.player.artwork {
-                Image(uiImage: artwork)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 60)
-                    .scaleEffect(1.2)
-                Color.black.opacity(0.35)
-            }
-        }
-        .ignoresSafeArea()
+        Color(.systemGroupedBackground)
+            .ignoresSafeArea()
     }
 
-    /// UIX-5-2 (ревизия BUG-11): ограниченный квадрат — картинка рисуется ВНУТРИ
-    /// рамки и не влияет на ширину лэйаута; высота подстраивается под доступное
-    /// место (aspectRatio .fit), поэтому обложка не занимает весь экран.
-    /// Ширина — как у обложки в View альбома (окно − 32: padding 16 × 2), r8 continuous.
+    /// BUG-11 follow-up 5: квадрат со стороной окно−32 (padding 16 у VStack);
+    /// картинка вписывается aspect-fit (без кропа), поля letterbox непрозрачны
+    /// (совпадают с фоном плеера), r8 continuous — на самом artwork, а не на
+    /// квадратном контейнере. Cover не full-screen и не выходит за ширину контента.
     private var cover: some View {
-        Color.clear
-            .aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: .infinity)
-            .overlay {
-                if let artwork = model.player.artwork {
-                    Image(uiImage: artwork)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    ArtworkView(artworkID: model.artworkID(forTrack: track))
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        SquareArtworkView(
+            artworkID: model.artworkID(forTrack: track),
+            image: model.player.artwork,
+            cornerRadius: 8)
             .gesture(
                 DragGesture(minimumDistance: 60)
                     .onEnded { value in
@@ -107,11 +95,12 @@ struct PlayerView: View {
     }
 
     /// UIX-5-4: кастомный слайдер — зона 28, дорожка/прогресс 4, точка 12/16;
-    /// ширина — ширина контента VStack (та же, что у обложки).
+    /// ширина — ширина контента VStack (та же, что у обложки), локальный
+    /// GeometryReader, точка clamped и clipped.
     private var progressSection: some View {
         VStack(spacing: 6) {
             GeometryReader { geo in
-                let width = geo.size.width
+                let trackWidth = geo.size.width
                 let fraction = CGFloat(min(max(displayedTime / sliderMax, 0), 1))
                 // BUG-11: точка (16 при скраббинге / 12 иначе) не должна выходить
                 // за дорожку — clamp с половинным диаметром.
@@ -122,7 +111,7 @@ struct PlayerView: View {
                         .frame(height: 4)
                     Capsule()
                         .fill(.tint)
-                        .frame(width: width * fraction, height: 4)
+                        .frame(width: trackWidth * fraction, height: 4)
                     Circle()
                         .fill(.white)
                         .frame(
@@ -130,21 +119,21 @@ struct PlayerView: View {
                             height: isScrubbing ? 16 : 12)
                         .shadow(radius: 2)
                         .position(
-                            x: min(max(width * fraction, pointInset), max(width - pointInset, pointInset)),
+                            x: min(max(trackWidth * fraction, pointInset), max(trackWidth - pointInset, pointInset)),
                             y: 14)
                         .animation(reduceMotion ? nil : .snappy, value: isScrubbing)
                 }
-                .frame(width: width, height: 28)
+                .frame(width: trackWidth, height: 28)
                 .clipped()
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
                             isScrubbing = true
-                            scrubTime = time(at: value.location.x, width: width)
+                            scrubTime = time(at: value.location.x, width: trackWidth)
                         }
                         .onEnded { value in
-                            scrubTime = time(at: value.location.x, width: width)
+                            scrubTime = time(at: value.location.x, width: trackWidth)
                             isScrubbing = false
                             model.player.seek(to: scrubTime)
                         })
