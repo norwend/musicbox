@@ -25,35 +25,31 @@ struct PlayerView: View {
         ZStack {
             background
 
-            // BUG-11 follow-up: единая ширина контента = ширина обложки альбома
-            // (окно − 32, как coverSection AlbumView). Обложка и seekbar получают
-            // одну и ту же явную ширину и не могут разъехаться.
-            GeometryReader { geo in
-                let contentWidth = max(geo.size.width - 32, 1)
+            // BUG-11 repair: whole-VStack обёртка убрана (регрессия t4 —
+            // обложка на весь экран, контролы вне экрана). Обычный VStack с
+            // padding 16 даёт ширину окно−32; цвета/фон — как в AlbumView (t22).
+            VStack(spacing: 24) {
+                Spacer(minLength: 0)
 
-                VStack(spacing: 24) {
-                    Spacer(minLength: 0)
+                cover
 
-                    cover(width: contentWidth)
-
-                    VStack(spacing: 6) {
-                        Text(track.title)
-                            .font(.title2.bold())
-                            .multilineTextAlignment(.center)
-                        Text(track.artist)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    progressSection(width: contentWidth)
-
-                    controls
-
-                    Spacer(minLength: 0)
+                VStack(spacing: 6) {
+                    Text(track.title)
+                        .font(.title2.bold())
+                        .multilineTextAlignment(.center)
+                    Text(track.artist)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 24)
+
+                progressSection
+
+                controls
+
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 24)
         }
         .navigationTitle(track.album)
         .navigationBarTitleDisplayMode(.inline)
@@ -82,11 +78,13 @@ struct PlayerView: View {
             .ignoresSafeArea()
     }
 
-    /// BUG-11 follow-up: строгий квадрат шириной окно − 32 (как coverSection
-    /// AlbumView), картинка рисуется ВНУТРИ рамки, r8 continuous по всем сторонам.
-    private func cover(width: CGFloat) -> some View {
+    /// BUG-11: ограниченный квадрат — ширина окно−32 за счёт padding 16 у VStack;
+    /// картинка рисуется ВНУТРИ рамки, r8 continuous по всем сторонам; высота
+    /// подстраивается под доступное место (aspectRatio .fit), cover не full-screen.
+    private var cover: some View {
         Color.clear
-            .frame(width: width, height: width)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: .infinity)
             .overlay {
                 if let artwork = model.player.artwork {
                     Image(uiImage: artwork)
@@ -105,8 +103,9 @@ struct PlayerView: View {
     }
 
     /// UIX-5-4: кастомный слайдер — зона 28, дорожка/прогресс 4, точка 12/16;
-    /// ровно та же ширина, что у обложки (окно − 32), точка clamped и clipped.
-    private func progressSection(width: CGFloat) -> some View {
+    /// ширина — ширина контента VStack (та же, что у обложки), локальный
+    /// GeometryReader, точка clamped и clipped.
+    private var progressSection: some View {
         VStack(spacing: 6) {
             GeometryReader { geo in
                 let trackWidth = geo.size.width
@@ -162,7 +161,7 @@ struct PlayerView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: width)
+        .frame(maxWidth: .infinity)
     }
 
     /// UIX-5-5: главный ряд (spacing 56) и второй ряд (spacing 48).
