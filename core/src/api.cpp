@@ -114,10 +114,11 @@ bool isRetryableRequest(const HttpRequest& request) {
     return (request.method.empty() || request.method == "GET") && request.body.empty();
 }
 
-// BUG-1: таймауты и разрывы — да; DNS (4) и generic (0) — нет.
+// BUG-19: ретраить имеет смысл только неудачное соединение (connect timeout).
+// При send/recv_timeout и io первая попытка уже не получила байт — повтор лишь
+// удваивает заморозку. DNS (4) и generic (0) тоже не ретраим.
 bool isRetryableTransportKind(int kind) {
-    return kind == TransportError::kConnectTimeout || kind == TransportError::kSendTimeout ||
-           kind == TransportError::kRecvTimeout || kind == TransportError::kIo;
+    return kind == TransportError::kConnectTimeout;
 }
 
 }  // namespace
@@ -128,8 +129,10 @@ std::string ApiClient::trimSlash(std::string url) {
 }
 
 std::expected<HttpResponse, ApiError> ApiClient::send(const HttpRequest& request) {
-    // BUG-1: ровно один повтор только для безопасного GET без тела и только
-    // при таймауте/разрыве (kind 1, 2, 3, 5). DNS (4) и generic (0) не ретраим.
+    // BUG-1/BUG-19: ровно один повтор только для безопасного GET без тела и только
+    // при connect timeout (kind 1): сервер не ответил на connect. recv/send_timeout
+    // (2/3) и io (5) не ретраим — первая попытка не получила байт, повтор удваивает
+    // заморозку. DNS (4) и generic (0) не ретраим.
     auto response = http_.send(request);
     int attempts = 1;
     if (!response && isRetryableRequest(request) && isRetryableTransportKind(response.error().kind)) {
