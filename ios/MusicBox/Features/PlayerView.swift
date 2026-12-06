@@ -25,28 +25,35 @@ struct PlayerView: View {
         ZStack {
             background
 
-            VStack(spacing: 24) {
-                Spacer(minLength: 0)
+            // BUG-11 follow-up: единая ширина контента = ширина обложки альбома
+            // (окно − 32, как coverSection AlbumView). Обложка и seekbar получают
+            // одну и ту же явную ширину и не могут разъехаться.
+            GeometryReader { geo in
+                let contentWidth = max(geo.size.width - 32, 1)
 
-                cover
+                VStack(spacing: 24) {
+                    Spacer(minLength: 0)
 
-                VStack(spacing: 6) {
-                    Text(track.title)
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
-                    Text(track.artist)
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                    cover(width: contentWidth)
+
+                    VStack(spacing: 6) {
+                        Text(track.title)
+                            .font(.title2.bold())
+                            .multilineTextAlignment(.center)
+                        Text(track.artist)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    progressSection(width: contentWidth)
+
+                    controls
+
+                    Spacer(minLength: 0)
                 }
-
-                progressSection
-
-                controls
-
-                Spacer(minLength: 0)
+                .padding(.horizontal, 16)
+                .padding(.top, 24)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 24)
         }
         .navigationTitle(track.album)
         .navigationBarTitleDisplayMode(.inline)
@@ -66,29 +73,20 @@ struct PlayerView: View {
         }
     }
 
+    /// BUG-11 follow-up: фон и цвета — как в View альбома (List .insetGrouped):
+    /// системный grouped background + primary/secondary. Full-bleed blur artwork
+    /// убран: в light mode чёрный текст/иконки были нечитаемы на тёмной картинке,
+    /// а обложка сливалась с размытым фоном.
     private var background: some View {
-        ZStack {
-            Color(.systemBackground)
-            if let artwork = model.player.artwork {
-                Image(uiImage: artwork)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 60)
-                    .scaleEffect(1.2)
-                Color.black.opacity(0.35)
-            }
-        }
-        .ignoresSafeArea()
+        Color(.systemGroupedBackground)
+            .ignoresSafeArea()
     }
 
-    /// UIX-5-2 (ревизия BUG-11): ограниченный квадрат — картинка рисуется ВНУТРИ
-    /// рамки и не влияет на ширину лэйаута; высота подстраивается под доступное
-    /// место (aspectRatio .fit), поэтому обложка не занимает весь экран.
-    /// Ширина — как у обложки в View альбома (окно − 32: padding 16 × 2), r8 continuous.
-    private var cover: some View {
+    /// BUG-11 follow-up: строгий квадрат шириной окно − 32 (как coverSection
+    /// AlbumView), картинка рисуется ВНУТРИ рамки, r8 continuous по всем сторонам.
+    private func cover(width: CGFloat) -> some View {
         Color.clear
-            .aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: .infinity)
+            .frame(width: width, height: width)
             .overlay {
                 if let artwork = model.player.artwork {
                     Image(uiImage: artwork)
@@ -107,11 +105,11 @@ struct PlayerView: View {
     }
 
     /// UIX-5-4: кастомный слайдер — зона 28, дорожка/прогресс 4, точка 12/16;
-    /// ширина — ширина контента VStack (та же, что у обложки).
-    private var progressSection: some View {
+    /// ровно та же ширина, что у обложки (окно − 32), точка clamped и clipped.
+    private func progressSection(width: CGFloat) -> some View {
         VStack(spacing: 6) {
             GeometryReader { geo in
-                let width = geo.size.width
+                let trackWidth = geo.size.width
                 let fraction = CGFloat(min(max(displayedTime / sliderMax, 0), 1))
                 // BUG-11: точка (16 при скраббинге / 12 иначе) не должна выходить
                 // за дорожку — clamp с половинным диаметром.
@@ -122,7 +120,7 @@ struct PlayerView: View {
                         .frame(height: 4)
                     Capsule()
                         .fill(.tint)
-                        .frame(width: width * fraction, height: 4)
+                        .frame(width: trackWidth * fraction, height: 4)
                     Circle()
                         .fill(.white)
                         .frame(
@@ -130,21 +128,21 @@ struct PlayerView: View {
                             height: isScrubbing ? 16 : 12)
                         .shadow(radius: 2)
                         .position(
-                            x: min(max(width * fraction, pointInset), max(width - pointInset, pointInset)),
+                            x: min(max(trackWidth * fraction, pointInset), max(trackWidth - pointInset, pointInset)),
                             y: 14)
                         .animation(reduceMotion ? nil : .snappy, value: isScrubbing)
                 }
-                .frame(width: width, height: 28)
+                .frame(width: trackWidth, height: 28)
                 .clipped()
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
                             isScrubbing = true
-                            scrubTime = time(at: value.location.x, width: width)
+                            scrubTime = time(at: value.location.x, width: trackWidth)
                         }
                         .onEnded { value in
-                            scrubTime = time(at: value.location.x, width: width)
+                            scrubTime = time(at: value.location.x, width: trackWidth)
                             isScrubbing = false
                             model.player.seek(to: scrubTime)
                         })
@@ -164,7 +162,7 @@ struct PlayerView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(width: width)
     }
 
     /// UIX-5-5: главный ряд (spacing 56) и второй ряд (spacing 48).
