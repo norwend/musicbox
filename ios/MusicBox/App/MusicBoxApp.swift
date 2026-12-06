@@ -139,7 +139,7 @@ final class AppModel {
     /// Проверка и переподключение к серверу. Вся проверка — в модели (не во View).
     @discardableResult
     func connect(baseURL: String, token: String) async -> Bool {
-        log.append("app", "connect → \(baseURL) …")
+        log.append("app", "connect → \(baseURL)")
         let probe = CoreClient(baseURL: baseURL, token: token, log: log)
         do {
             _ = try await probe.albums(sort: "title")

@@ -12,7 +12,7 @@ final class LogStore {
     /// Тот же формат времени, что и у сервера (LOG-1) — для сопоставления логов.
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZZZZZ"   // offset "+03:00", как у сервера
         return f
     }()
 

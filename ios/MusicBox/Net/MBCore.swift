@@ -419,7 +419,7 @@ actor CoreClient {
     /// Длительность от старта в миллисекундах.
     private func ms(_ start: ContinuousClock.Instant) -> Int64 {
         let duration = ContinuousClock.now - start
-        return Int64(duration.components.attoseconds / 1_000_000_000_000)
+        return Int64(duration / .milliseconds(1))
     }
 
     /// Запись в лог-стор: LogStore — MainActor, CoreClient — actor, поэтому запись
