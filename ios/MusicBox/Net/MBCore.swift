@@ -406,6 +406,7 @@ actor CoreClient {
     /// Общий хелпер всех JSON-вызовов C-API: имя операции, ok/err и время в мс.
     private func call(_ name: String, _ body: () throws -> Data) throws -> Data {
         let start = ContinuousClock.now
+        modelLog("net", "\(name) → start")
         do {
             let data = try body()
             modelLog("net", "\(name) → ok \(ms(start))ms")

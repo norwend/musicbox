@@ -159,6 +159,7 @@ final class AppModel {
     /// Вызывается при транспортных сбоях вместо ручного «Подключение к серверу».
     func reconnect() {
         log.append("app", "reconnect (transport failure)")
+        log.append("app", "reconnect → start")
         self.client = CoreClient(baseURL: baseURL, token: token, log: log)
     }
 
