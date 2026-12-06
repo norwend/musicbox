@@ -62,6 +62,9 @@ struct SearchTabView: View {
                     results
                 }
             }
+            // BUG-16 (light mode): фон экрана как у List(.insetGrouped), чтобы
+            // карточка GroupedTrackList (secondarySystemGroupedBackground) была видна.
+            .background(Color(.systemGroupedBackground))
             .navigationTitle(L10n.search)
         }
         .onAppear { isFocused = true }
