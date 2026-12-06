@@ -67,6 +67,12 @@ struct FeedView: View {
     }
 
     private func reload() async {
+        // BUG-9: обложки recent-треков берутся из `model.albums` (`artworkID(forTrack:)`).
+        // Лента загружает альбомы сама, до первого рендера строк; после `.loaded`
+        // guard не даёт повторять запрос на каждом 120-с цикле.
+        if model.albumsState != .loaded {
+            await model.loadAlbums()
+        }
         await model.loadRecentPlays()
         await model.loadRecommendations()
     }
