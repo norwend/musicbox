@@ -137,14 +137,18 @@ struct AlbumView: View {
             ?? Artist(id: 0, name: album.artist)
     }
 
-    /// Обложка UIX-7: статичная (BUG-10), ширина окна − 32, квадрат, r8 continuous.
+    /// Обложка UIX-7: статичная (BUG-10), ширина окна − 32, квадрат, r8.
+    /// BUG-10 follow-up: clip — на финальном side×side контейнере (после frame),
+    /// поэтому все четыре угла имеют один и тот же радиус; тени нет.
     private func coverSection(width: CGFloat) -> some View {
         let side = max(width - 32, 1)
-        return ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
+        return Color.clear
             .frame(width: side, height: side)
+            .overlay {
+                ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
+            }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .frame(maxWidth: .infinity)
-            .frame(height: side)
     }
 
     /// Строка действий UIX-7: «Играть» (круг 56×56), «Перемешать», сердечко альбома.
