@@ -178,7 +178,8 @@ actor CoreClient {
     }
 
     func playsRecent(limit: Int) throws -> [RecentPlay] {
-        let data = try call("playsRecent") {
+        // BUG-20: необязательный вызов — на втором клиенте.
+        let data = try call("playsRecent", secondary: true) {
             try jsonString { error in
                 mbcorePlaysRecent(handle, Int32(limit), error)
             }
@@ -214,7 +215,8 @@ actor CoreClient {
 
     /// Рекомендации для библиотеки — seed выбирает mbcore (U3).
     func recommendationsForLibrary(limit: Int) throws -> [RecommendationCard] {
-        let data = try call("recommendationsForLibrary") {
+        // BUG-20: необязательный вызов — на втором клиенте.
+        let data = try call("recommendationsForLibrary", secondary: true) {
             try jsonString { error in
                 mbcoreRecommendationsForLibrary(handle, Int32(limit), error)
             }
@@ -277,7 +279,8 @@ actor CoreClient {
 
     /// Обложка альбома: GET /api/v1/artwork/{id} с Bearer и дисковым кэшем в mbcore.
     func artworkFetch(artworkID: String, cacheDir: String) throws -> ArtworkFile {
-        let data = try call("artworkFetch") {
+        // BUG-20: необязательный вызов — на втором клиенте.
+        let data = try call("artworkFetch", secondary: true) {
             try jsonString { error in
                 mbcoreArtworkFetch(handle, artworkID, cacheDir, error)
             }
@@ -287,7 +290,8 @@ actor CoreClient {
 
     /// Скробблинг события воспроизведения (event: "play"|"complete").
     func scrobble(trackId: Int64, event: String, position: Double, duration: Double) throws {
-        _ = try call("scrobble") {
+        // BUG-20: необязательный вызов — на втором клиенте.
+        _ = try call("scrobble", secondary: true) {
             try jsonString { error in
                 mbcoreScrobble(handle, trackId, event, position, duration, error)
             }
@@ -370,7 +374,8 @@ actor CoreClient {
 
     /// Текст песни: GET /api/v1/tracks/{id}/lyrics → {plain,synced,source}.
     func lyrics(trackId: Int64) throws -> Lyrics {
-        let data = try call("lyrics") {
+        // BUG-20: необязательный вызов — на втором клиенте.
+        let data = try call("lyrics", secondary: true) {
             try jsonString { error in
                 mbcoreLyrics(handle, trackId, error)
             }
@@ -404,15 +409,18 @@ actor CoreClient {
     // MARK: Логирование вызовов C-API (LOG-4)
 
     /// Общий хелпер всех JSON-вызовов C-API: имя операции, ok/err и время в мс.
-    private func call(_ name: String, _ body: () throws -> Data) throws -> Data {
+    /// BUG-20: `secondary` помечает вызовы второго клиента суффиксом «(s)» —
+    /// в логе видно, какой actor обслужил вызов (`lyrics (s) → start`).
+    private func call(_ name: String, secondary: Bool = false, _ body: () throws -> Data) throws -> Data {
         let start = ContinuousClock.now
-        modelLog("net", "\(name) → start")
+        let label = secondary ? "\(name) (s)" : name
+        modelLog("net", "\(label) → start")
         do {
             let data = try body()
-            modelLog("net", "\(name) → ok \(ms(start))ms")
+            modelLog("net", "\(label) → ok \(ms(start))ms")
             return data
         } catch let error as MBCoreError {
-            modelLog("net", "\(name) → err(\(error.code)) \(ms(start))ms \(error.message)")
+            modelLog("net", "\(label) → err(\(error.code)) \(ms(start))ms \(error.message)")
             throw error
         }
     }
