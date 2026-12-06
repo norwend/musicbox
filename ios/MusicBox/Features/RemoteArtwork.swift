@@ -111,6 +111,7 @@ struct SquareArtworkView: View {
 /// до 3 попыток с паузой 2 с; успех прекращает попытки (заглушка — после).
 @MainActor
 private func loadArtworkImage(artworkID: String, model: AppModel) async -> UIImage? {
+    var lastError: Error?
     for attempt in 1...3 {
         do {
             let file = try await model.artworkFile(forArtworkID: artworkID)
@@ -119,10 +120,15 @@ private func loadArtworkImage(artworkID: String, model: AppModel) async -> UIIma
             }
             print("[artwork] failed to decode \(file.path) (artworkID=\(artworkID))")
         } catch {
+            lastError = error
             print("[artwork] fetch failed for artworkID=\(artworkID) (attempt \(attempt)/3): \(error)")
         }
         try? await Task.sleep(for: .seconds(2))
         if Task.isCancelled { return nil }
+    }
+    // LOG-4: в лог приложения — только после исчерпания всех ретраев.
+    if let lastError {
+        model.log.append("artwork", "fetch failed id=\(artworkID) \(lastError)")
     }
     return nil
 }

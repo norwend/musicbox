@@ -752,6 +752,36 @@
       "localizations" : {
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Предыдущий" } }
       }
+    },
+    "logs" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Логи" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Логи" } }
+      }
+    },
+    "logCopy" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Скопировать" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Скопировать" } }
+      }
+    },
+    "logCopied" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Лог скопирован" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Лог скопирован" } }
+      }
+    },
+    "logClear" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Очистить" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Очистить" } }
+      }
+    },
+    "logsEmpty" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Лог пуст" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Лог пуст" } }
+      }
     }
   },
   "version" : "1.0"

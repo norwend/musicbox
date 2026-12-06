@@ -217,6 +217,13 @@ enum L10n {
     static var next: String { String(localized: "Next") }
     static var previous: String { String(localized: "Previous") }
 
+    // MARK: Логи (LOG-6)
+    static var logs: String { String(localized: "logs") }
+    static var logCopy: String { String(localized: "logCopy") }
+    static var logCopied: String { String(localized: "logCopied") }
+    static var logClear: String { String(localized: "logClear") }
+    static var logsEmpty: String { String(localized: "logsEmpty") }
+
     /// Человекочитаемое сообщение по коду ошибки mbcore / NSError.
     static func message(for error: Error) -> String {
         if let mb = error as? MBCoreError {

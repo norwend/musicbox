@@ -54,6 +54,9 @@ final class AppModel {
 
     private(set) var client: CoreClient
 
+    /// Кольцевой буфер логов приложения (LOG-3): один экземпляр на приложение.
+    let log: LogStore
+
     // MARK: Воспроизведение (живёт в модели — BUG-3; переживает закрытие PlayerView и смену вкладок)
     private(set) var player = PlayerState()
     private(set) var playbackError: String?
@@ -117,9 +120,11 @@ final class AppModel {
     init() {
         let url = UserDefaults.standard.string(forKey: Keys.baseURL) ?? "http://127.0.0.1:18080"
         let storedToken = KeychainStore.read(Keys.token) ?? "musicbox-dev"
+        let logStore = LogStore()
+        self.log = logStore
         self.baseURL = url
         self.token = storedToken
-        self.client = CoreClient(baseURL: url, token: storedToken)
+        self.client = CoreClient(baseURL: url, token: storedToken, log: logStore)
         self.isSetupDone = UserDefaults.standard.bool(forKey: Keys.setupDone)
         self.appearance = AppearanceMode(
             rawValue: UserDefaults.standard.string(forKey: Keys.appearanceMode) ?? ""
@@ -128,12 +133,14 @@ final class AppModel {
         player.artworkIDProvider = { [weak self] track in
             self?.artworkID(forTrack: track)
         }
+        player.log = log
     }
 
     /// Проверка и переподключение к серверу. Вся проверка — в модели (не во View).
     @discardableResult
     func connect(baseURL: String, token: String) async -> Bool {
-        let probe = CoreClient(baseURL: baseURL, token: token)
+        log.append("app", "connect → \(baseURL)")
+        let probe = CoreClient(baseURL: baseURL, token: token, log: log)
         do {
             _ = try await probe.albums(sort: "title")
         } catch {
@@ -142,7 +149,7 @@ final class AppModel {
         self.baseURL = baseURL
         self.token = token
         KeychainStore.save(token, for: Keys.token)
-        self.client = CoreClient(baseURL: baseURL, token: token)
+        self.client = CoreClient(baseURL: baseURL, token: token, log: log)
         isSetupDone = true
         resetAllData()
         return true
@@ -151,7 +158,8 @@ final class AppModel {
     /// Пересоздание CoreClient на сохранённых baseURL/token (дешёвый новый actor).
     /// Вызывается при транспортных сбоях вместо ручного «Подключение к серверу».
     func reconnect() {
-        self.client = CoreClient(baseURL: baseURL, token: token)
+        log.append("app", "reconnect (transport failure)")
+        self.client = CoreClient(baseURL: baseURL, token: token, log: log)
     }
 
     /// BUG-9: транспортный сбой mbcore (MBCORE_ERR_TRANSPORT) — очередь actor'а
@@ -205,7 +213,9 @@ final class AppModel {
             albums = try await retryOnTransport { try await client.albums(sort: "title") }
             albumsState = .loaded
         } catch {
-            albumsState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            albumsState = .failed(message)
+            log.append("app", "loadAlbums → err \(message)")
         }
     }
 
@@ -215,7 +225,9 @@ final class AppModel {
             artists = try await retryOnTransport { try await client.artists() }
             artistsState = .loaded
         } catch {
-            artistsState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            artistsState = .failed(message)
+            log.append("app", "loadArtists → err \(message)")
         }
     }
 
@@ -225,7 +237,9 @@ final class AppModel {
             tracks = try await retryOnTransport { try await client.tracks() }
             tracksState = .loaded
         } catch {
-            tracksState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            tracksState = .failed(message)
+            log.append("app", "loadTracks → err \(message)")
         }
     }
 
@@ -235,7 +249,9 @@ final class AppModel {
             playlists = try await retryOnTransport { try await client.playlists() }
             playlistsState = .loaded
         } catch {
-            playlistsState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            playlistsState = .failed(message)
+            log.append("app", "loadPlaylists → err \(message)")
         }
     }
 
@@ -245,7 +261,9 @@ final class AppModel {
             providers = try await retryOnTransport { try await client.providers() }
             providersState = .loaded
         } catch {
-            providersState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            providersState = .failed(message)
+            log.append("app", "loadProviders → err \(message)")
         }
     }
 
@@ -254,7 +272,9 @@ final class AppModel {
         do {
             try await retryOnTransport { try await refreshFavoritesMirror() }
         } catch {
-            favoritesState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            favoritesState = .failed(message)
+            log.append("app", "loadFavorites → err \(message)")
         }
     }
 
@@ -275,7 +295,9 @@ final class AppModel {
             recentPlays = try await retryOnTransport { try await client.playsRecent(limit: 20) }
             recentPlaysState = .loaded
         } catch {
-            recentPlaysState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            recentPlaysState = .failed(message)
+            log.append("app", "loadRecentPlays → err \(message)")
         }
     }
 
@@ -285,7 +307,9 @@ final class AppModel {
             profile = try await retryOnTransport { try await client.profile() }
             profileState = .loaded
         } catch {
-            profileState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            profileState = .failed(message)
+            log.append("app", "loadProfile → err \(message)")
         }
     }
 
@@ -295,7 +319,9 @@ final class AppModel {
             packs = try await retryOnTransport { try await client.packs() }
             packsState = .loaded
         } catch {
-            packsState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            packsState = .failed(message)
+            log.append("app", "loadPacks → err \(message)")
         }
     }
 
@@ -305,7 +331,9 @@ final class AppModel {
             quotas = try await retryOnTransport { try await client.quotas() }
             quotasState = .loaded
         } catch {
-            quotasState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            quotasState = .failed(message)
+            log.append("app", "loadQuotas → err \(message)")
         }
     }
 
@@ -335,7 +363,9 @@ final class AppModel {
             }
             recommendationsState = .loaded
         } catch {
-            recommendationsState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            recommendationsState = .failed(message)
+            log.append("app", "loadRecommendations → err \(message)")
         }
     }
 
@@ -356,6 +386,8 @@ final class AppModel {
                 artworkCacheDir: artworkCacheDir,
                 queue: finalQueue)
         } catch {
+            log.append("app", "play → err \(L10n.message(for: error))")
+            log.append("player", "streamUrl failed \(error)")
             playbackError = L10n.message(for: error)
         }
     }
@@ -469,7 +501,9 @@ final class AppModel {
             playlistDetailState = .loaded
             return detail
         } catch {
-            playlistDetailState = .failed(L10n.message(for: error))
+            let message = L10n.message(for: error)
+            playlistDetailState = .failed(message)
+            log.append("app", "loadPlaylist → err \(message)")
             return nil
         }
     }
@@ -545,6 +579,7 @@ final class AppModel {
         } catch {
             // BUG-9: POST не ретраится — только reconnect() без повтора (BUG-9-C).
             if isTransportError(error) { reconnect() }
+            log.append("app", "toggleFavorite → err \(L10n.message(for: error))")
             favoriteError = L10n.message(for: error)
         }
     }

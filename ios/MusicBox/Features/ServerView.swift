@@ -48,6 +48,12 @@ struct ServerView: View {
                     } label: {
                         Label(L10n.packs, systemImage: "shippingbox")
                     }
+                    // LOG-5: экран лога приложения (диагностика переподключений).
+                    NavigationLink {
+                        LogView()
+                    } label: {
+                        Label(L10n.logs, systemImage: "doc.text")
+                    }
                 }
             }
             .navigationTitle(L10n.settings)
