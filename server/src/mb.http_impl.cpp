@@ -252,10 +252,39 @@ void sendOverloaded(tcp::socket& sock, std::size_t pending) {
     sock.close(ignored);
 }
 
+// ASYNC-5: обработка запроса на текущем потоке (API-пул или медиа-пул):
+// маршрут + shutdown + одна строка access-лога.
+void serveRequest(const std::shared_ptr<tcp::socket>& sock,
+                  http::request<http::string_body> req, const Route& route,
+                  const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& plugins,
+                  Mb::JobStore& jobs, std::chrono::steady_clock::time_point started,
+                  std::string client_addr) {
+    auto& socket = *sock;
+    // LOG-2: одна строка access-лога на запрос: [access] METHOD target status ms ip:port.
+    // Токены в query (?token=) маскируются — см. redactAccessTarget.
+    const std::string access_target = redactAccessTarget(std::string(req.target()));
+    std::string access_status = "error";
+    try {
+        routeRequest(socket, req, route, cfg, database, plugins, jobs);
+        access_status = "200";
+    } catch (const std::exception& e) {
+        std::cerr << "[http] route error: " << e.what() << '\n';
+        sendError(socket, req, http::status::internal_server_error, e.what());
+        access_status = "error";
+    }
+    beast::error_code ec;
+    socket.shutdown(tcp::socket::shutdown_send, ec);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started);
+    Mb::logInfo("access " + std::string(req.method_string()) + " " + access_target + " " +
+                access_status + " " + std::to_string(elapsed.count()) + "ms " + client_addr);
+}
+
 }  // namespace
 
 void handleConnection(std::shared_ptr<tcp::socket> sock, const Mb::Config& cfg, Mb::Db& database,
-                      Mb::PluginHost& plugins, Mb::JobStore& jobs) {
+                      Mb::PluginHost& plugins, Mb::JobStore& jobs,
+                      Mb::httpd::ThreadPool& media_pool) {
     const auto started = std::chrono::steady_clock::now();
     auto& socket = *sock;
     beast::error_code ec;
@@ -264,7 +293,7 @@ void handleConnection(std::shared_ptr<tcp::socket> sock, const Mb::Config& cfg, 
     parser.body_limit(512 * 1024 * 1024);  // POST /upload: до 512 МБ на запрос
     http::read(socket, buffer, parser, ec);
     if (ec) return;
-    const auto req = parser.release();
+    auto req = parser.release();
 
     // LOG-2: адрес клиента для access-лога (ip:port; при ошибке — пусто).
     std::string client_addr;
@@ -276,78 +305,93 @@ void handleConnection(std::shared_ptr<tcp::socket> sock, const Mb::Config& cfg, 
                           std::to_string(endpoint.port());
         }
     }
-    // LOG-2: одна строка access-лога на запрос: [access] METHOD target status ms ip:port.
-    // Токены в query (?token=) маскируются — см. redactAccessTarget.
-    const std::string access_target = redactAccessTarget(std::string(req.target()));
-    std::string access_status = "error";
-    const auto log_access = [&]() {
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - started);
-        Mb::logInfo("access " + std::string(req.method_string()) + " " + access_target +
-                    " " + access_status + " " + std::to_string(elapsed.count()) + "ms " +
-                    client_addr);
-    };
+
+    const Route route = parseTarget(req.target());
+    const auto& seg = route.segments;
+    // ASYNC-5: GET /api/v1/tracks/*/stream|preview (та же проверка, что и у
+    // авторизации медиа) обрабатывается на медиа-пуле; остальное — на API-пуле.
+    const bool media_route = seg.size() == 5 && seg[0] == "api" && seg[1] == "v1" &&
+                             seg[2] == "tracks" && (seg[4] == "stream" || seg[4] == "preview") &&
+                             req.method() == http::verb::get;
 
     // BUG-17: защита по периметру — любое исключение после чтения запроса
     // (включая запись ответа на уже оборванный клиентом сокет) не должно
-    // выходить из detached-потока и приводить к std::terminate.
+    // выходить из потока пула и приводить к std::terminate.
     try {
-        // WebSocket-шина событий: GET /ws, токен в query (?token=...).
+        // WebSocket-шина событий: GET /ws, токен в query (?token=...). Не медиа-
+        // роут: сессия остаётся на API-пуле (полный async — вне этой фазы).
         if (beast::websocket::is_upgrade(req)) {
-            access_status = "ws";
-            const Route ws_route = parseTarget(req.target());
-            if (ws_route.segments.size() != 1 || ws_route.segments[0] != "ws") {
+            // LOG-2: access-строка ws пишется в момент апгрейда.
+            const std::string access_target = redactAccessTarget(std::string(req.target()));
+            const std::string access_status = "ws";
+            const auto log_access = [&]() {
+                const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - started);
+                Mb::logInfo("access " + std::string(req.method_string()) + " " + access_target +
+                            " " + access_status + " " + std::to_string(elapsed.count()) + "ms " +
+                            client_addr);
+            };
+            if (route.segments.size() != 1 || route.segments[0] != "ws") {
                 sendError(socket, req, http::status::not_found, "unknown endpoint");
                 log_access();
                 return;
             }
             if (cfg.auth_required) {
-                const auto token = queryParam(ws_route.query, "token");
+                const auto token = queryParam(route.query, "token");
                 if (!token || *token != cfg.token) {
                     sendError(socket, req, http::status::unauthorized, "bad ws token");
                     log_access();
                     return;
                 }
             }
-            // Решение владельца 2026-12-06: access-строка ws пишется в момент
-            // апгрейда, до блокирующего цикла сессии.
             log_access();
             handleWebSocketSession(std::move(socket), req);
             return;
         }
 
-        try {
-            routeRequest(socket, req, parseTarget(req.target()), cfg, database, plugins, jobs);
-            access_status = "200";
-        } catch (const std::exception& e) {
-            std::cerr << "[http] route error: " << e.what() << '\n';
-            sendError(socket, req, http::status::internal_server_error, e.what());
-            access_status = "error";
+        if (media_route) {
+            // ASYNC-5: routeRequest для stream/preview — на медиа-пуле; при его
+            // переполнении отвечает тот же overflow-503 и сокет закрывается.
+            media_pool.submit(
+                [sock, req = std::move(req), route, cfg, &database, &plugins, &jobs, started,
+                 client_addr = std::move(client_addr)]() mutable {
+                    try {
+                        serveRequest(sock, std::move(req), route, cfg, database, plugins, jobs,
+                                     started, std::move(client_addr));
+                    } catch (...) {
+                        std::cerr << "[http] media task error\n";
+                    }
+                },
+                [sock](std::size_t pending) { sendOverloaded(*sock, pending); });
+            return;
         }
-        socket.shutdown(tcp::socket::shutdown_send, ec);
+
+        serveRequest(sock, std::move(req), route, cfg, database, plugins, jobs, started,
+                     std::move(client_addr));
     } catch (const std::exception& e) {
         std::cerr << "[http] connection error: " << e.what() << '\n';
-        access_status = "error";
     } catch (...) {
         std::cerr << "[http] connection error: unknown\n";
-        access_status = "error";
     }
-    log_access();
 }
 
 }  // namespace Mb::httpd
 
 void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& plugins,
                        Mb::JobStore& jobs) {
-    // ASYNC-3: api_threads = max(4, cores*2), max_pending = api_threads*8;
-    // CLI --threads переопределяет размер пула.
+    // ASYNC-3/5: api_threads = max(4, cores*2), media_threads = max(8, cores*4),
+    // max_pending = api_threads*8; CLI --threads/--media-threads переопределяют.
     const auto cores = std::max(1u, std::thread::hardware_concurrency());
     const std::size_t api_threads =
         cfg.threads != 0 ? cfg.threads : std::max<std::size_t>(4, cores * 2);
+    const std::size_t media_threads =
+        cfg.media_threads != 0 ? cfg.media_threads : std::max<std::size_t>(8, cores * 4);
     const std::size_t max_pending = api_threads * 8;
     Mb::logInfo("http pool: api threads=" + std::to_string(api_threads) +
+                " media threads=" + std::to_string(media_threads) +
                 " max_pending=" + std::to_string(max_pending));
     Mb::httpd::ThreadPool api_pool(api_threads, max_pending);
+    Mb::httpd::ThreadPool media_pool(media_threads, max_pending);
 
     boost::asio::io_context io;
     boost::asio::ip::tcp::acceptor acceptor{
@@ -383,10 +427,11 @@ void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& 
         // ASYNC-3: поток на соединение больше не создаётся — задача уходит в
         // ограниченный пул; при переполнении политика отвечает 503 и закрывает.
         api_pool.submit(
-            [socket, cfg, &database, &plugins, &jobs]() mutable {
+            [socket, cfg, &database, &plugins, &jobs, &media_pool]() mutable {
                 // BUG-17, второй рубеж: исключение не должно убить воркер.
                 try {
-                    Mb::httpd::handleConnection(std::move(socket), cfg, database, plugins, jobs);
+                    Mb::httpd::handleConnection(std::move(socket), cfg, database, plugins, jobs,
+                                                media_pool);
                 } catch (...) {
                     std::cerr << "[http] connection task error\n";
                 }
