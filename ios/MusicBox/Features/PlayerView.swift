@@ -45,7 +45,7 @@ struct PlayerView: View {
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
             .padding(.top, 24)
         }
         .navigationTitle(track.album)
@@ -84,6 +84,7 @@ struct PlayerView: View {
     /// UIX-5-2 (ревизия BUG-11): ограниченный квадрат — картинка рисуется ВНУТРИ
     /// рамки и не влияет на ширину лэйаута; высота подстраивается под доступное
     /// место (aspectRatio .fit), поэтому обложка не занимает весь экран.
+    /// Ширина — как у обложки в View альбома (окно − 32: padding 16 × 2), r8 continuous.
     private var cover: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
@@ -97,7 +98,7 @@ struct PlayerView: View {
                     ArtworkView(artworkID: model.artworkID(forTrack: track))
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .gesture(
                 DragGesture(minimumDistance: 60)
                     .onEnded { value in
@@ -112,6 +113,9 @@ struct PlayerView: View {
             GeometryReader { geo in
                 let width = geo.size.width
                 let fraction = CGFloat(min(max(displayedTime / sliderMax, 0), 1))
+                // BUG-11: точка (16 при скраббинге / 12 иначе) не должна выходить
+                // за дорожку — clamp с половинным диаметром.
+                let pointInset: CGFloat = isScrubbing ? 8 : 6
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(.quaternary)
@@ -125,10 +129,13 @@ struct PlayerView: View {
                             width: isScrubbing ? 16 : 12,
                             height: isScrubbing ? 16 : 12)
                         .shadow(radius: 2)
-                        .position(x: min(max(width * fraction, 6), max(width - 6, 6)), y: 14)
+                        .position(
+                            x: min(max(width * fraction, pointInset), max(width - pointInset, pointInset)),
+                            y: 14)
                         .animation(reduceMotion ? nil : .snappy, value: isScrubbing)
                 }
                 .frame(width: width, height: 28)
+                .clipped()
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
