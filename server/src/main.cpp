@@ -16,6 +16,9 @@ int main(int argc, char** argv) {
     try {
         Mb::Config cfg = Mb::parseArgs(argc, argv);
         std::filesystem::create_directories(cfg.data_dir);
+        // LOG-1: файловый лог с ротацией — data/logs/server.log (+ .1).
+        std::filesystem::create_directories(cfg.data_dir / "logs");
+        Mb::setLogFile(cfg.data_dir / "logs" / "server.log");
         if (cfg.staging_dir.empty()) cfg.staging_dir = cfg.data_dir / "staging";
         std::filesystem::create_directories(cfg.staging_dir);
         std::filesystem::create_directories(cfg.data_dir / "art");
