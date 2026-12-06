@@ -54,6 +54,9 @@ final class AppModel {
 
     private(set) var client: CoreClient
 
+    /// Кольцевой буфер логов приложения (LOG-3): один экземпляр на приложение.
+    let log: LogStore
+
     // MARK: Воспроизведение (живёт в модели — BUG-3; переживает закрытие PlayerView и смену вкладок)
     private(set) var player = PlayerState()
     private(set) var playbackError: String?
@@ -117,6 +120,8 @@ final class AppModel {
     init() {
         let url = UserDefaults.standard.string(forKey: Keys.baseURL) ?? "http://127.0.0.1:18080"
         let storedToken = KeychainStore.read(Keys.token) ?? "musicbox-dev"
+        let logStore = LogStore()
+        self.log = logStore
         self.baseURL = url
         self.token = storedToken
         self.client = CoreClient(baseURL: url, token: storedToken)
