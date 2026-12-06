@@ -4,6 +4,7 @@ import SwiftUI
 /// мини-плеер над таб-баром.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showPlayer = false
     @State private var showSetup = false
 
@@ -63,6 +64,10 @@ struct RootView: View {
         .onChange(of: model.player.currentTrack) { _, track in
             // UIX-1-3: если трека нет (stop/конец очереди) — лист закрывается сам.
             if track == nil { showPlayer = false }
+        }
+        // LOG-4: смена scenePhase (active/inactive/background) — в лог приложения.
+        .onChange(of: scenePhase) { _, phase in
+            model.log.append("app", "scene → \(phase)")
         }
     }
 

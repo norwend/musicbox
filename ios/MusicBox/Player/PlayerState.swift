@@ -47,6 +47,9 @@ final class PlayerState {
     /// идентификатор обложки трека (nil — обложки нет, запрос/404 не нужен).
     var artworkIDProvider: ((Track) -> String?)?
 
+    /// Лог приложения (LOG-4): player-события; ставится AppModel при инициализации.
+    var log: LogStore?
+
     init() {
         configureRemoteCommands()
         observeNotifications()
@@ -255,6 +258,9 @@ final class PlayerState {
             if seconds.isFinite, seconds > 0 { duration = seconds }
         case .failed:
             isPlaying = false
+            log?.append(
+                "player",
+                "AVPlayerItem failed \(item.error?.localizedDescription ?? "?")")
         default:
             break
         }
