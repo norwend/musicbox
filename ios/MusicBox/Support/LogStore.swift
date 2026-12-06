@@ -5,7 +5,7 @@ import Observation
 @Observable
 @MainActor
 final class LogStore {
-    static let maxEntries = 500
+    static let maxEntries = 1000
 
     private(set) var entries: [String] = []
 
