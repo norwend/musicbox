@@ -464,9 +464,14 @@ actor CoreClient {
             if let errorPointer { mbFree(errorPointer) }
         }
         guard let jsonPointer = call(&errorPointer) else {
-            throw MBCoreError(
-                message: errorPointer.map { String(cString: $0) } ?? "mbcore internal error",
-                code: MBCORE_ERR_INTERNAL)
+            // BUG-21: char*-функции не возвращают код ошибки (только NULL + out_err),
+            // поэтому транспортный сбой распознаём по префиксу текста, который кладёт
+            // capi.cpp из ApiError.message ("transport: …"). Иначе — INTERNAL, как раньше.
+            let message = errorPointer.map { String(cString: $0) } ?? "mbcore internal error"
+            let code: Int32 = message.hasPrefix("transport:")
+                ? MBCORE_ERR_TRANSPORT
+                : MBCORE_ERR_INTERNAL
+            throw MBCoreError(message: message, code: code)
         }
         defer { mbFree(jsonPointer) }
         return Data(String(cString: jsonPointer).utf8)
