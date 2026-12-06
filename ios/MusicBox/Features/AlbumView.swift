@@ -17,8 +17,14 @@ struct AlbumView: View {
             List {
                 // UIX-14-v2: шапка — отдельная Section с прозрачным фоном и без
                 // строковых инсетов; список треков — следующая Section.
+                // BUG-10 follow-up 5: List(.insetGrouped) клипует верхние углы
+                // Section своим радиусом (~26 pt), поэтому обложка, начинавшаяся
+                // в y=0, получала сверху чужой радиус. Верхний инсет 16 pt уводит
+                // обложку из-под скруглённого края секции — все четыре угла даёт
+                // собственный clipShape r8 у ArtworkView.
                 Section {
                     header(width: geo.size.width)
+                        .padding(.top, 16)
                         .listRowSeparator(.hidden)
                 }
                 .listRowInsets(EdgeInsets())
