@@ -15,18 +15,20 @@
  *
  * Модуль примера: C-заголовок <signal.h> живёт только в GMF ниже, JSON приходит
  * из mb.kit (`export import mb.json;`); в бизнес-коде ни одной include-директивы
- * (docs/specs/modules.md MOD-2-4). Точка входа C-ABI — telegrambot_addon.cpp.
+ * (docs/specs/modules.md MOD-2-4). Точка входа — одна строка MB_PLUGIN(TelegramBotAddon);
+ * внизу: макрос из sdk/mb_kit_entry.h (его include — только в GMF, fallback
+ * вместо header unit: CMake 4.5 header units не поддерживает, ADR-0013).
  */
 module;
 
 #include <signal.h>
+#include <mb_kit_entry.h>
 
 export module mb.telegrambot;
 
 import mb.kit;
 
 namespace {
-
 
 /* Таймауты/лимиты поллинга. Транспорт — ABI ctx.httpRequest (сеть ядра: TLS, SNI, проверка сертификата, таймауты). */
 constexpr int LONG_POLL_SECONDS = 25;
@@ -169,7 +171,7 @@ public:
 })json";
     }
 
-    void init(MbCtxV1* ctx) override {
+    void init(Mb::Ctx* ctx) override {
         Mb::Addon::init(ctx);
 
         // Ядро передаёт конфиг через configure() сразу после init; параметры job
@@ -493,3 +495,5 @@ private:
     std::mutex life_mu_;
     std::thread worker_;
 };
+
+MB_PLUGIN(TelegramBotAddon);

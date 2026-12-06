@@ -15,8 +15,11 @@ endif()
 find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 find_package(Threads REQUIRED)
 
-add_library(mb_plugin_module OBJECT)
-target_sources(mb_plugin_module
+# Пример — модуль mb.xmpp: интерфейс (mb.xmpp.cppm) + implementation partition
+# (mb.xmpp_impl.cpp). Точка входа — одна строка MB_PLUGIN(XmppBridge) в GMF-файле;
+# header unit CMake 4.5 не поддерживает, поэтому fallback по §MOD-3 (ADR-0013).
+add_library(xmpp_addon SHARED)
+target_sources(xmpp_addon
   PUBLIC
     FILE_SET CXX_MODULES
     BASE_DIRS
@@ -27,17 +30,30 @@ target_sources(mb_plugin_module
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.json.cppm"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.kit.cppm"
       "${CMAKE_CURRENT_SOURCE_DIR}/src/mb.xmpp.cppm"
-      # implementation partition `module mb.xmpp:impl;` — тоже модульный юнит.
       "${CMAKE_CURRENT_SOURCE_DIR}/src/mb.xmpp_impl.cpp"
 )
-target_include_directories(mb_plugin_module PUBLIC "${NLOHMANN_INCLUDE_DIR}")
-target_compile_options(mb_plugin_module PUBLIC ${MB_MODULES_FLAGS})
-
-add_library(xmpp_addon SHARED src/xmpp_addon.cpp)
-target_link_libraries(xmpp_addon PRIVATE mb_plugin_module)
+target_include_directories(xmpp_addon PUBLIC
+  "${NLOHMANN_INCLUDE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+)
+target_compile_options(xmpp_addon PUBLIC ${MB_MODULES_FLAGS})
 set_target_properties(xmpp_addon PROPERTIES PREFIX "lib")
 
-# Самотест транспорта: mock-XMPP на localhost + собранный .so (dlopen).
-# Переделка теста на общий SDK-харнесс — MOD-3.
+# Общий SDK-харнесс: самотест транспорта гоняет его на собранном .so.
+# dlopen/dlsym в репозитории остаются только в mb_harness и mb.plugins_impl.cpp.
+add_executable(mb_harness "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/host/mb_harness.cpp")
+target_sources(mb_harness
+  PRIVATE
+    FILE_SET CXX_MODULES
+    BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.plugin.cppm"
+)
+target_compile_options(mb_harness PUBLIC ${MB_MODULES_FLAGS})
+target_link_libraries(mb_harness PRIVATE ${CMAKE_DL_LIBS})
+
+# Самотест транспорта: mock-XMPP на localhost + mb_harness (без dlopen в тесте).
+enable_testing()
 add_executable(test_xmpp_transport test/test_xmpp_transport.cpp)
-target_link_libraries(test_xmpp_transport PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
+target_link_libraries(test_xmpp_transport PRIVATE Threads::Threads)
+add_test(NAME xmpp_transport
+         COMMAND test_xmpp_transport $<TARGET_FILE:xmpp_addon> $<TARGET_FILE:mb_harness>)

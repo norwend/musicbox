@@ -1,9 +1,15 @@
-/* urlimport_addon.cpp — import.source: скачивает аудио по ссылкам в staging.
+/* mb.urlimport.cppm — import.source: скачивает аудио по ссылкам в staging.
  *
  * params: {"urls":["https://.../track.flac", ...]} либо {"url":"..."}.
  * Работает для прямых ссылок (Bandcamp-файлы, ссылки на файлы из Telegram и т.п.);
  * ядро после импорта само индексирует staging.
  */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.urlimport;
 
 import mb.kit;
 
@@ -85,7 +91,4 @@ public:
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<UrlImportAddon>::vtable();
-}
+MB_PLUGIN(UrlImportAddon);

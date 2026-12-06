@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # mb-addon — скаффолдер и локальный инструментарий для аддонов MusicBox.
 #
-#   mb-addon new <name> [dir]   создать шаблон аддона (класс на mb.kit + Makefile + tests.txt)
-#   mb-addon build [dir]        собрать (make)
-#   mb-addon test [dir]         прогнать локальные тесты (харнесс из SDK + tests.txt)
+#   mb-addon new <name> [dir]   создать каркас аддона (модуль mb.<name> + MB_PLUGIN + CMakeLists)
+#   mb-addon build [dir]        собрать (CMake + Ninja)
+#   mb-addon test [dir]         собрать и прогнать локальные тесты (харнесс из SDK + tests.txt)
 #
-# Аддоны живут в server/plugins/<name> (Makefile шаблона находит SDK в ../sdk).
+# Аддон — это модульный юнит + класс; автор пишет класс и одну строку
+# MB_PLUGIN(MyAddon); — без extern-деклараций, без типов ABI, без атрибутов.
+# Makefile больше не генерируется: единственная сборка — CMake + Ninja (MOD-3).
+# Аддоны живут в server/plugins/<name>: CMakeLists шаблона находит SDK в ../sdk.
 set -euo pipefail
 
 cmd="${1:-help}"
@@ -13,15 +16,30 @@ case "$cmd" in
   new)
     name="${2:?usage: mb-addon new <name> [dir]}"
     dir="${3:-$name}"
+    dir="${dir%/}"
+    base="$(basename "$dir")"
     class="$(printf '%s' "$name" | sed 's/[^A-Za-z0-9_]/_/g; s/^\([0-9]\)/addon_\1/')"
+    mod="$(printf '%s' "$base" | sed 's/[^A-Za-z0-9_]/_/g')"
     mkdir -p "$dir/src"
 
-    cat > "$dir/src/addon.cpp" <<EOF
+    cat > "$dir/src/mb.${mod}.cppm" <<EOF
+/* mb.${mod}.cppm — аддон «${name}»: класс + одна строка MB_PLUGIN внизу.
+ *
+ * C-ABI, мост и dlopen скрыты в SDK (mb_kit_entry.h + mb.kit): в авторском коде
+ * ни extern-деклараций, ни типов ABI. Header units CMake 4.5 не поддерживает,
+ * поэтому include макроса — ровно в GMF (\`module;\`), fallback по §MOD-3 (ADR-0013).
+ */
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.${mod};
+
 import mb.kit;
 
 namespace {
 
-class ${class} : public mb::addon {
+class ${class} : public Mb::Addon {
 public:
     std::string id() const override { return "org.musicbox.${name}"; }
 
@@ -41,90 +59,107 @@ public:
     }
 
     // Примеры переопределений (нужное — раскомментируйте):
-    // std::string metadata_search(const std::string& query) override { ... }
-    // std::string import_submit(const std::string& params) override { ... }
+    // std::string metadataSearch(const std::string& query_json) override { ... }
+    // std::string importSubmit(const std::string& params_json,
+    //                          const std::string& staging_dir) override { ... }
     // void configure(const std::string& config_json) override { ... }
-    // void init(mb_ctx_v1* ctx) override { mb::addon::init(ctx); ... }
+    // void init(Mb::Ctx* ctx) override { Mb::Addon::init(ctx); ... }
 };
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const mb_plugin_v1* mb_plugin_entry() {
-    return mb::bridge<${class}>::vtable();
-}
+MB_PLUGIN(${class});
 EOF
 
-    cat > "$dir/Makefile" <<'EOF'
-CXX ?= g++
-CXXFLAGS ?= -std=c++23 -fmodules -O2 -Wall -Wextra
-BUILD := build
-SDK_DIR ?= ../sdk
-NAME := __NAME__
+    cat > "$dir/CMakeLists.txt" <<EOF
+cmake_minimum_required(VERSION 3.28)
+project(${mod} LANGUAGES CXX)
 
-STDCXX_DIR := $(shell LC_ALL=C echo | $(CXX) -x c++ -E -v - 2>&1 | sed -n 's|^ \(.*include/c++/[0-9.]*\)/$$|\1|p' | head -1)
-STD_CC := $(STDCXX_DIR)/bits/std.cc
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-.DEFAULT_GOAL := all
-all: $(BUILD)/lib$(NAME).so
+# GCC требует явного -fmodules; Clang 17+/19+ — по умолчанию для CXX_MODULES.
+set(MB_MODULES_FLAGS "")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  set(MB_MODULES_FLAGS -fmodules)
+endif()
 
-$(BUILD)/std.o: | $(BUILD)
-	$(CXX) $(CXXFLAGS) -fPIC -w -fsearch-include-path -c $(STD_CC) -o $@
+# nlohmann json — только для GMF модуля mb.json (аддон пишет \`import mb.kit;\`).
+find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 
-$(BUILD)/mb.plugin.o: $(SDK_DIR)/mb.plugin.cppm | $(BUILD)
-	$(CXX) $(CXXFLAGS) -fPIC -x c++ $< -c -o $@
+# Аддон — модульный юнит mb.${mod}; точка входа — MB_PLUGIN в GMF-файле.
+add_library(${mod} SHARED)
+target_sources(${mod}
+  PUBLIC
+    FILE_SET CXX_MODULES
+    BASE_DIRS
+      "\${CMAKE_CURRENT_SOURCE_DIR}/../sdk"
+      "\${CMAKE_CURRENT_SOURCE_DIR}/src"
+    FILES
+      "\${CMAKE_CURRENT_SOURCE_DIR}/../sdk/mb.plugin.cppm"
+      "\${CMAKE_CURRENT_SOURCE_DIR}/../sdk/mb.json.cppm"
+      "\${CMAKE_CURRENT_SOURCE_DIR}/../sdk/mb.kit.cppm"
+      "\${CMAKE_CURRENT_SOURCE_DIR}/src/mb.${mod}.cppm"
+)
+target_include_directories(${mod} PUBLIC
+  "\${NLOHMANN_INCLUDE_DIR}"
+  "\${CMAKE_CURRENT_SOURCE_DIR}/../sdk"
+)
+target_compile_options(${mod} PUBLIC \${MB_MODULES_FLAGS})
+set_target_properties(${mod} PROPERTIES PREFIX "lib")
 
-$(BUILD)/mb.kit.o: $(SDK_DIR)/mb.kit.cppm $(BUILD)/mb.plugin.o $(BUILD)/std.o
-	$(CXX) $(CXXFLAGS) -fPIC -x c++ $< -c -o $@
-
-$(BUILD)/addon.o: src/addon.cpp $(BUILD)/mb.kit.o
-	$(CXX) $(CXXFLAGS) -fPIC -c $< -o $@
-
-$(BUILD)/lib$(NAME).so: $(BUILD)/addon.o $(BUILD)/mb.kit.o $(BUILD)/mb.plugin.o $(BUILD)/std.o
-	$(CXX) -shared $^ -o $@
-
-$(BUILD)/mb_harness: $(SDK_DIR)/host/mb_harness.cpp $(BUILD)/mb.plugin.o $(BUILD)/std.o
-	$(CXX) $(CXXFLAGS) $< $(BUILD)/mb.plugin.o $(BUILD)/std.o -ldl -o $@
-
-test: $(BUILD)/lib$(NAME).so $(BUILD)/mb_harness
-	./$(BUILD)/mb_harness $(BUILD)/lib$(NAME).so tests.txt
-
-$(BUILD):
-	mkdir -p $@
-
-clean:
-	rm -rf $(BUILD) gcm.cache
-
-.PHONY: all test clean
+# Локальные тесты — общий SDK-харнесс (dlopen/dlsym только в нём и в ядре).
+add_executable(mb_harness "\${CMAKE_CURRENT_SOURCE_DIR}/../sdk/host/mb_harness.cpp")
+target_sources(mb_harness
+  PRIVATE
+    FILE_SET CXX_MODULES
+    BASE_DIRS "\${CMAKE_CURRENT_SOURCE_DIR}/../sdk"
+    FILES "\${CMAKE_CURRENT_SOURCE_DIR}/../sdk/mb.plugin.cppm"
+)
+target_compile_options(mb_harness PUBLIC \${MB_MODULES_FLAGS})
+target_link_libraries(mb_harness PRIVATE \${CMAKE_DL_LIBS})
 EOF
-    sed -i "s/__NAME__/${name}/" "$dir/Makefile"
 
     cat > "$dir/tests.txt" <<'EOF'
-# Формат: <op>	<args JSON>	<ожидаемая подстрока> (пусто = пустой результат)
-metadata_search	{"query":"test"}	
+# Формат: <op>	<args JSON>	<ожидаемая подстрока> (пусто = ожидается пустой результат)
+# Операции харнесса: metadataSearch, metadataFetch, importSubmit, configure, notify, scrobble.
+metadataSearch	{"query":"test"}
 EOF
 
     cat > "$dir/README.md" <<EOF
 # Аддон «${name}»
 
-Сгенерировано \`mb-addon new\`. Реализация — \`src/addon.cpp\` (класс на \`mb.kit\`).
+Сгенерировано \`mb-addon new\`. Реализация — \`src/mb.${mod}.cppm\` (класс на
+\`mb.kit\` + одна строка \`MB_PLUGIN(${class});\`); ABI-граница и точка входа
+скрыты в SDK.
 
-    mb-addon build ${dir}
-    mb-addon test ${dir}
+    server/plugins/mb-addon.sh build ${dir}
+    server/plugins/mb-addon.sh test ${dir}
 
-Полный набор возможностей SDK: docs/addons.md (ABI — §4, DX — §4.1, манифест — §3).
+Сборка — только CMake + Ninja (Makefile не генерируется). Полный набор
+возможностей SDK: docs/addons.md (ABI — §4, DX — §4.1, манифест — §3).
 EOF
 
     echo "создано: $dir/"
-    echo "дальше: mb-addon build $dir && mb-addon test $dir"
+    echo "дальше: server/plugins/mb-addon.sh build $dir && server/plugins/mb-addon.sh test $dir"
     ;;
 
   build)
-    make -C "${2:-.}"
+    dir="${2:-.}"
+    dir="${dir%/}"
+    cmake -S "$dir" -B "$dir/build" -G Ninja
+    cmake --build "$dir/build"
     ;;
 
   test)
-    make -C "${2:-.}" test
+    dir="${2:-.}"
+    dir="${dir%/}"
+    base="$(basename "$dir")"
+    mod="$(printf '%s' "$base" | sed 's/[^A-Za-z0-9_]/_/g')"
+    cmake -S "$dir" -B "$dir/build" -G Ninja
+    cmake --build "$dir/build"
+    "$dir/build/mb_harness" "$dir/build/lib${mod}.so" "$dir/tests.txt"
     ;;
 
   *)

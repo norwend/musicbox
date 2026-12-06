@@ -1,4 +1,10 @@
-/* musicbrainz_addon.cpp — провайдер метаданных (metadata.lookup) из MusicBrainz. */
+/* mb.musicbrainz.cppm — провайдер метаданных (metadata.lookup) из MusicBrainz. */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.musicbrainz;
 
 import mb.kit;
 
@@ -108,7 +114,4 @@ private:
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<MusicBrainzAddon>::vtable();
-}
+MB_PLUGIN(MusicBrainzAddon);

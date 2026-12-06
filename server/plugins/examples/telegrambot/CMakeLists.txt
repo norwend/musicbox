@@ -15,8 +15,10 @@ endif()
 find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 find_package(Threads REQUIRED)
 
-add_library(mb_plugin_module OBJECT)
-target_sources(mb_plugin_module
+# Пример — модульный юнит mb.telegrambot (GMF: <signal.h> + mb_kit_entry.h).
+# Header units CMake 4.5 не поддерживает — fallback по §MOD-3 (ADR-0013).
+add_library(telegrambot_addon SHARED)
+target_sources(telegrambot_addon
   PUBLIC
     FILE_SET CXX_MODULES
     BASE_DIRS
@@ -28,9 +30,10 @@ target_sources(mb_plugin_module
       "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk/mb.kit.cppm"
       "${CMAKE_CURRENT_SOURCE_DIR}/src/mb.telegrambot.cppm"
 )
-target_include_directories(mb_plugin_module PUBLIC "${NLOHMANN_INCLUDE_DIR}")
-target_compile_options(mb_plugin_module PUBLIC ${MB_MODULES_FLAGS})
-
-add_library(telegrambot_addon SHARED src/telegrambot_addon.cpp)
-target_link_libraries(telegrambot_addon PRIVATE mb_plugin_module Threads::Threads)
+target_include_directories(telegrambot_addon PUBLIC
+  "${NLOHMANN_INCLUDE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk"
+)
+target_link_libraries(telegrambot_addon PUBLIC Threads::Threads)
+target_compile_options(telegrambot_addon PUBLIC ${MB_MODULES_FLAGS})
 set_target_properties(telegrambot_addon PROPERTIES PREFIX "lib")

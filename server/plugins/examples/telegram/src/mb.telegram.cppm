@@ -1,9 +1,15 @@
-/* telegram_addon.cpp — bridge.telegram: доставка событий в Telegram (Bot API, HTTP).
+/* mb.telegram.cppm — bridge.telegram: доставка событий в Telegram (Bot API, HTTP).
  *
  * Музыку не скачивает и в ядро не входит: получает событие шины (listen/import/…)
  * и отправляет уведомление через Bot API. Креды приходят через configure()
  * из конфига аддона в БД (endpoint/token/chat_id) и хранятся у нас.
  */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.telegram;
 
 import mb.kit;
 
@@ -96,7 +102,4 @@ private:
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<TelegramBridge>::vtable();
-}
+MB_PLUGIN(TelegramBridge);

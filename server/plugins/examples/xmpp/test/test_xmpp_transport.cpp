@@ -1,30 +1,28 @@
 /* test_xmpp_transport.cpp — самотест реального XMPP-транспорта без внешнего сервера.
  *
- * В потоке поднимается mock-XMPP на 127.0.0.1:0 (stream → SASL PLAIN → bind →
- * presence tune), main dlopen-ит собранный build/libxmpp_addon.so, передаёт креды
- * через configure() и гоняет notify. Проверяются:
+ * Сам тест .so не грузит: он поднимает mock-XMPP на 127.0.0.1:0, пишет декларативный
+ * tests.txt (configure + notify) и запускает общий SDK-харнесс `mb_harness`, который
+ * загружает собранный libxmpp_addon.so. Загрузка .so — только в mb_harness и ядре
+ * (MOD-3-2); сам тест работает через процесс харнесса.
+ *
+ * Проверяется:
  *   1) полный handshake и корректный base64 в <auth mechanism='PLAIN'>;
  *   2) resource bind с <jid> в ответе;
  *   3) <presence/> (available) + presence с <tune> (XEP-0118), xml-экранирование;
- *   4) ошибка подключения → rc != 0 и err с префиксом "xmpp:";
+ *   4) ошибка подключения → harness завершается кодом != 0, в выводе err с префиксом "xmpp:";
  *   5) лог-режим без кредов — stanza в лог, без сети.
- *
- * ABI-структуры ниже — локальная POD-копия mb.plugin (v1): тесту не нужны модули,
- * достаточно раскладки указателей (мост dlopen-ит настоящий .so).
  */
 #include <arpa/inet.h>
-#include <dlfcn.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -32,39 +30,6 @@
 #include <utility>
 
 namespace {
-
-/* --- POD-копия ABI mb.plugin v1 (порядок полей обязан совпадать) ------------ */
-
-struct TestContext;
-using HttpGetFn =
-    int (*)(TestContext*, const char*, const char*, char**, std::size_t*, int*, char**);
-using HttpRequestFn = int (*)(TestContext*, const char*, const char*, const char*, const char*,
-                              std::size_t, int, char**, std::size_t*, int*, char**);
-struct TestContext {
-    void* user_data;
-    HttpGetFn httpGet;
-    HttpRequestFn httpRequest;
-    void (*log)(TestContext*, int, const char*);
-    int (*jsonEmit)(TestContext*, const char*);
-    const char* (*getParam)(TestContext*, const char*);
-};
-
-struct TestOps {
-    int (*metadataSearch)(TestContext*, const char*, char**, char**);
-    int (*metadataFetch)(TestContext*, const char*, char**, char**);
-    int (*importSubmit)(TestContext*, const char*, const char*, char**, char**);
-    int (*scrobble)(TestContext*, const char*, char**);
-    int (*recommend)(TestContext*, const char*, char**, char**);
-    int (*notify)(TestContext*, const char*, char**);
-};
-
-struct TestPlugin {
-    const char* (*manifestJson)();
-    int (*init)(TestContext*);
-    int (*configure)(TestContext*, const char*);
-    void (*shutdown)(TestContext*);
-    TestOps ops;
-};
 
 /* --- сокеты для mock-сервера ------------------------------------------------ */
 
@@ -209,7 +174,7 @@ private:
     void run() {
         int fd = -1;
         try {
-            // Ждём клиента не бесконечно: при ошибке dlopen/configure тест не зависнет.
+            // Ждём клиента не бесконечно: при ошибке загрузки/configure тест не зависнет.
             pollfd p{listen_fd_, POLLIN, 0};
             int rc = 0;
             do {
@@ -314,15 +279,45 @@ private:
     std::thread thread_;
 };
 
-/* --- тест ------------------------------------------------------------------- */
 
-struct NotifyResult {
-    int rc = -1;
-    std::string err;
+/* --- запуск общего SDK-харнесса -------------------------------------------- */
+
+struct HarnessRun {
+    int exit_code{-1};
+    std::string output;
 };
 
+/* Пишет декларативный tests.txt и гоняет `mb_harness <addon.so> <tests.txt>`,
+   собирая stdout+stderr и код возврата (формат tests.txt — как у харнесса). */
+HarnessRun runHarness(const std::string& harness, const std::string& addon,
+                      const std::string& tag, const std::string& tests) {
+    const std::string tests_path = "xmpp-selftest-" + tag + ".tests";
+    FILE* file = std::fopen(tests_path.c_str(), "w");
+    if (file == nullptr) throw std::runtime_error("cannot write " + tests_path);
+    std::fputs(tests.c_str(), file);
+    std::fclose(file);
+
+    const std::string command =
+        "\"" + harness + "\" \"" + addon + "\" \"" + tests_path + "\" 2>&1";
+    FILE* pipe = ::popen(command.c_str(), "r");
+    if (pipe == nullptr) throw std::runtime_error("popen failed: " + command);
+    std::string output;
+    char buffer[4096];
+    while (std::fgets(buffer, sizeof buffer, pipe) != nullptr) output += buffer;
+    const int status = ::pclose(pipe);
+    std::remove(tests_path.c_str());
+
+    HarnessRun run;
+    run.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    run.output = std::move(output);
+    return run;
+}
+
+/* --- тест ------------------------------------------------------------------- */
+
 int run(int argc, char** argv) {
-    const std::string library = argc > 1 ? argv[1] : "build/libxmpp_addon.so";
+    const std::string addon = argc > 1 ? argv[1] : "libxmpp_addon.so";
+    const std::string harness = argc > 2 ? argv[2] : "mb_harness";
     int failures = 0;
     const auto check = [&failures](bool condition, const std::string& message) {
         if (!condition) {
@@ -330,104 +325,57 @@ int run(int argc, char** argv) {
             ++failures;
         }
     };
+    const std::string event =
+        R"({"type":"listen","activity":{"object":{"name":"Alpha","artist_credit":[{"name":"Test & Artist"}]}}})";
 
-    void* handle = ::dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!handle) {
-        std::fprintf(stderr, "FAIL: dlopen %s: %s\n", library.c_str(), ::dlerror());
-        return 1;
-    }
-    const auto entry =
-        reinterpret_cast<const TestPlugin* (*)()>(::dlsym(handle, "mbPluginEntry"));
-    if (!entry) {
-        std::fprintf(stderr, "FAIL: dlsym mbPluginEntry: %s\n", ::dlerror());
-        ::dlclose(handle);
-        return 1;
-    }
-    const TestPlugin* plugin = entry();
-    if (!plugin || !plugin->init || !plugin->configure || !plugin->ops.notify) {
-        std::fprintf(stderr, "FAIL: incomplete plugin vtable\n");
-        ::dlclose(handle);
-        return 1;
-    }
-
+    // 1. Успешный транспорт: mock-XMPP + harness (configure + notify).
     MockServer server;
     server.start();
-
-    std::string logs;
-    auto log_callback = [](TestContext* context, int level, const char* message) {
-        auto* out = static_cast<std::string*>(context->user_data);
-        *out += "[" + std::to_string(level) + "] " + (message ? message : "") + "\n";
-    };
-    auto http_get = [](TestContext*, const char*, const char*, char**, std::size_t*, int*,
-                       char**) { return -1; };
-    // ABI v1: httpRequest появился после httpGet — поле обязано быть на своём месте.
-    auto http_request = [](TestContext*, const char*, const char*, const char*, const char*,
-                           std::size_t, int, char**, std::size_t*, int*, char**) { return -1; };
-    auto json_emit = [](TestContext*, const char*) { return 0; };
-    auto get_param = [](TestContext*, const char*) -> const char* { return nullptr; };
-    TestContext context{&logs, http_get, http_request, log_callback, json_emit, get_param};
-
-    const auto notify = [&](const std::string& event_json) {
-        char* err = nullptr;
-        NotifyResult result;
-        result.rc = plugin->ops.notify(&context, event_json.c_str(), &err);
-        if (err) {
-            result.err = err;
-            std::free(err);
-        }
-        return result;
-    };
-
-    check(plugin->init(&context) == 0, "init failed");
-
-    // 1. Успешный транспорт: креды из configure(), event — обычный listen.
     const std::string config = "{\"jid\":\"tester@localhost\",\"password\":\"secret\"," +
                                std::string("\"host\":\"127.0.0.1\",\"port\":") +
                                std::to_string(server.port()) + "}";
-    check(plugin->configure(&context, config.c_str()) == 0, "configure failed");
-
-    const std::string event =
-        R"({"type":"listen","activity":{"object":{"name":"Alpha","artist_credit":[{"name":"Test & Artist"}]}}})";
-    const NotifyResult sent = notify(event);
+    const HarnessRun success = runHarness(
+        harness, addon, "success",
+        "configure\t" + config + "\nnotify\t" + event + "\n");
     server.join();
 
-    check(sent.rc == 0, "notify with creds returned rc=" + std::to_string(sent.rc) +
-                            " err=" + sent.err);
-    check(sent.err.empty(), "notify with creds returned err: " + sent.err);
-    check(logs.find("xmpp: sent tune for Alpha") != std::string::npos,
-          "log does not contain 'xmpp: sent tune for Alpha'");
+    check(success.exit_code == 0, "harness failed (success): " + success.output);
+    check(success.output.find("xmpp: sent tune for Alpha") != std::string::npos,
+          "harness output has no 'xmpp: sent tune for Alpha'");
     check(server.error.empty(), "mock server error: " + server.error);
     check(server.auth_ok, "SASL PLAIN payload was not \\0tester\\0secret");
     check(server.bind_ok, "resource bind iq was wrong");
     check(server.tune_ok, "presence tune was wrong (available/tune/escaping)");
 
-    // 2. Ошибка соединения: недоступный порт → rc != 0 и err с префиксом "xmpp:".
-    logs.clear();
-    check(plugin->configure(
-              &context, R"({"jid":"tester@localhost","password":"secret","host":"127.0.0.1","port":1})") ==
-              0,
-          "configure (bad port) failed");
-    const NotifyResult failed = notify(event);
-    check(failed.rc != 0, "notify to unreachable port should fail");
-    check(failed.err.rfind("xmpp:", 0) == 0, "error does not start with 'xmpp:': " + failed.err);
+    // 2. Ошибка соединения: недоступный порт → harness падает, err с префиксом "xmpp:".
+    const HarnessRun failed = runHarness(
+        harness, addon, "error",
+        "configure\t{\"jid\":\"tester@localhost\",\"password\":\"secret\",\"host\":\"127.0.0.1\",\"port\":1}\n"
+        "notify\t" + event + "\n");
+    check(failed.exit_code != 0, "harness should fail for unreachable port");
+    check(failed.output.find("xmpp:") != std::string::npos,
+          "error text does not contain 'xmpp:': " + failed.output);
 
     // 3. Лог-режим без кредов: stanza в лог, без сети, успех.
-    logs.clear();
-    check(plugin->configure(&context, R"({"jid":"","password":""})") == 0,
-          "configure (log mode) failed");
-    const NotifyResult logged = notify(event);
-    check(logged.rc == 0, "notify without creds should succeed (log mode)");
-    check(logs.find("xmpp tune:") != std::string::npos,
+    const HarnessRun logged = runHarness(
+        harness, addon, "logmode",
+        "configure\t{\"jid\":\"\",\"password\":\"\"}\nnotify\t" + event + "\n");
+    check(logged.exit_code == 0, "harness failed (log mode): " + logged.output);
+    check(logged.output.find("xmpp tune:") != std::string::npos,
           "log mode does not contain 'xmpp tune:'");
-    check(logs.find("<title>Alpha</title>") != std::string::npos,
+    check(logged.output.find("<title>Alpha</title>") != std::string::npos,
           "log mode stanza does not contain <title>Alpha</title>");
 
     if (failures != 0) {
-        std::fprintf(stderr, "--- logs ---\n%s", logs.c_str());
+        std::fprintf(stderr, "--- success (exit %d) ---\n%s", success.exit_code,
+                     success.output.c_str());
+        std::fprintf(stderr, "--- error (exit %d) ---\n%s", failed.exit_code,
+                     failed.output.c_str());
+        std::fprintf(stderr, "--- logmode (exit %d) ---\n%s", logged.exit_code,
+                     logged.output.c_str());
     } else {
         std::printf("xmpp transport self-test OK\n");
     }
-    ::dlclose(handle);
     return failures == 0 ? 0 : 1;
 }
 

@@ -1,4 +1,4 @@
-/* bandcamp_addon.cpp — import.source: разбор страницы Bandcamp и загрузка аудио в staging.
+/* mb.bandcamp.cppm — import.source: разбор страницы Bandcamp и загрузка аудио в staging.
  *
  * Вход: {"url":"https://artist.bandcamp.com/track/xxx"}.
  * Страницу качаем через сеть ядра (ABI httpGet), HTML разбираем строковым поиском
@@ -15,6 +15,12 @@
  * Ошибки (не Bandcamp / нет аудио / сеть) — {"ok":false,"error":"..."}, чтобы задача
  * импорта получала понятную причину, а не исключение через ABI-границу.
  */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.bandcamp;
 
 import mb.kit;
 
@@ -528,7 +534,4 @@ public:
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<BandcampAddon>::vtable();
-}
+MB_PLUGIN(BandcampAddon);

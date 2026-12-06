@@ -1,4 +1,10 @@
-/* coverart_addon.cpp — провайдер обложек (metadata.artwork): URL обложки из CAA. */
+/* mb.coverart.cppm — провайдер обложек (metadata.artwork): URL обложки из CAA. */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.coverart;
 
 import mb.kit;
 
@@ -47,7 +53,4 @@ private:
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<CoverArtAddon>::vtable();
-}
+MB_PLUGIN(CoverArtAddon);

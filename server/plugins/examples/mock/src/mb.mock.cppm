@@ -1,9 +1,16 @@
-/* MockAddon.cpp — пример аддона на C++23, поверх эргономичного mb.kit.
+/* mb.mock.cppm — пример аддона на C++23, поверх эргономичного mb.kit.
  *
- * Весь boilerplate ABI (vtable, extern "C", исключения, владение памятью)
- * за модулем mb.kit: автор пишет только класс. Единственное, что остаётся
- * «ручным» — три строки точки входа внизу.
+ * Весь boilerplate ABI (vtable, мост, исключения, владение памятью) и точка
+ * входа живут в SDK: автор пишет класс и одну строку MB_PLUGIN(MockAddon);
+ * внизу файла — ни extern-деклараций, ни структур ABI.
  */
+
+module;
+
+#include <mb_kit_entry.h>
+
+export module mb.mock;
+
 import mb.kit;
 
 namespace {
@@ -65,9 +72,4 @@ private:
 
 }  // namespace
 
-/* --- точка входа: единственный ручной boilerplate --- */
-
-extern "C" __attribute__((visibility("default")))
-const MbPluginV1* mbPluginEntry() {
-    return Mb::Bridge<MockAddon>::vtable();
-}
+MB_PLUGIN(MockAddon);
