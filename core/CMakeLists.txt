@@ -41,5 +41,10 @@ add_executable(mbcore-http-timeout-tests tests/test_http_timeout.cpp)
 target_link_libraries(mbcore-http-timeout-tests PRIVATE mbcore Threads::Threads)
 add_test(NAME mbcore-http-timeout-tests COMMAND mbcore-http-timeout-tests)
 
+# ASYNC-1: конкурентность одного клиента (HTTP/очередь/кэш избранного/C-API).
+add_executable(mbcore-concurrency-tests tests/test_concurrency.cpp)
+target_link_libraries(mbcore-concurrency-tests PRIVATE mbcore Threads::Threads)
+add_test(NAME mbcore-concurrency-tests COMMAND mbcore-concurrency-tests)
+
 add_executable(mbcore-integration tests/integration.cpp)
 target_link_libraries(mbcore-integration PRIVATE mbcore)

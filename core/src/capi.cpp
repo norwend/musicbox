@@ -11,10 +11,15 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
+
+#include <unistd.h>
 
 namespace {
 
@@ -23,8 +28,11 @@ using nlohmann::json;
 struct ClientImpl {
     MBCore::PosixHttpClient http;
     MBCore::ApiClient api;
+    // ASYNC-1: кэш избранного — общий для всех потоков; доступ только под
+    // favorites_mutex (чтение — копия JSON, toggle — критическая секция целиком).
     std::optional<json> favorites_cache;  // кэш избранного (U2), заполняется по требованию
-    MBCore::Queue queue;                  // очередь воспроизведения (next/previous)
+    std::mutex favorites_mutex;
+    MBCore::Queue queue;  // очередь воспроизведения (next/previous), потокобезопасна
 
     ClientImpl(std::string baseUrl, std::string token)
         : http(), api(http, std::move(baseUrl), std::move(token)) {}
@@ -581,12 +589,16 @@ char* mbcoreFavoritesCached(MbcoreClient* client, char** out_err) {
         return nullptr;
     }
     auto* impl = reinterpret_cast<ClientImpl*>(client);
+    // ASYNC-1: проверка кэша + заполнение + копия наружу — под одним замком, чтобы
+    // параллельные вызовы не гоняли fetch и не читали полузаписанный json.
+    std::scoped_lock lock(impl->favorites_mutex);
     if (!impl->favorites_cache) {
         auto result = impl->api.favorites();
         if (!result) return finishOfflineError(result.error(), out_err);
         impl->favorites_cache = favoritesJson(*result);
     }
-    return finishJsonOrError(*impl->favorites_cache, out_err);
+    const json snapshot = *impl->favorites_cache;  // копирование под замком
+    return finishJsonOrError(snapshot, out_err);
 }
 
 // U2: чтение состояния избранного из кэша (0/1), без сетевого запроса.
@@ -599,6 +611,8 @@ int mbcoreIsFavorite(MbcoreClient* client, const char* kind, const char* item_id
     }
     *out_is_favorite = 0;
     auto* impl = reinterpret_cast<ClientImpl*>(client);
+    // ASYNC-1: кэш (возможно, догружаемый здесь) читается только под замком.
+    std::scoped_lock lock(impl->favorites_mutex);
     if (!impl->favorites_cache) {
         auto result = impl->api.favorites();
         if (!result) return finishError(result.error(), out_err);
@@ -633,6 +647,9 @@ char* mbcoreFavoriteToggle(MbcoreClient* client, const char* kind, const char* i
         return nullptr;
     }
     auto* impl = reinterpret_cast<ClientImpl*>(client);
+    // ASYNC-1: проверка+изменение+откат — одна критическая секция: параллельный
+    // чтение/другой toggle не увидит промежуточное состояние.
+    std::scoped_lock lock(impl->favorites_mutex);
     const auto previous = impl->favorites_cache;
     auto result = impl->api.favoriteSet(kind, item_id, on != 0);
     if (!result) {
@@ -689,7 +706,11 @@ char* mbcoreArtworkFetch(MbcoreClient* client, const char* artwork_id, const cha
     std::filesystem::create_directories(dir, ec);
     if (ec) return finishOfflineError(MBCore::ApiError{"cannot create cache dir: " + ec.message(), 0},
                                       out_err);
-    const std::string tmp = path.string() + ".tmp";
+    // ASYNC-1: временный файл уникален для pid+потока, затем атомарный rename;
+    // параллельная запись одного id безопасна — побеждает последний rename.
+    const std::string tmp = path.string() + ".tmp." + std::to_string(::getpid()) + "." +
+                            std::to_string(std::hash<std::thread::id>{}(
+                                std::this_thread::get_id()));
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out) return finishOfflineError(MBCore::ApiError{"cannot write artwork cache", 0}, out_err);
@@ -784,7 +805,7 @@ char* mbcoreQueueCurrent(MbcoreClient* client, char** out_err) {
         return nullptr;
     }
     auto* impl = reinterpret_cast<ClientImpl*>(client);
-    const MBCore::Track* current = impl->queue.current();
+    const auto current = impl->queue.current();
     if (!current) return dupString("null");
     return finishJsonOrError(trackJson(*current), out_err);
 }
