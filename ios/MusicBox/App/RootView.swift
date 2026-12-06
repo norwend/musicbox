@@ -8,15 +8,22 @@ struct RootView: View {
     @State private var showSetup = false
 
     var body: some View {
-        // BUG-8 (repair r2): вариант с флагом доступности аксессуара появился только
-        // в iOS 26.1+ SDK; CI/SDK 26.0 не компилирует его ("extra arguments at
-        // positions #1, #2 in call"). До решения владельца — доступный в SDK
-        // модификатор; пустой аксессуар не показывается благодаря условию внутри
-        // `accessory` (штатное поведение iOS 26.0).
-        tabs
-            .tabViewBottomAccessory {
-                accessory
+        Group {
+            if #available(iOS 26.1, *) {
+                // BUG-8 follow-up: на iOS 26.1 пустой аксессуар больше не скрывается
+                // сам — видимостью управляет isEnabled (Apple, iOS 26.1+).
+                tabs
+                    .tabViewBottomAccessory(isEnabled: hasAccessory) {
+                        accessory
+                    }
+            } else {
+                // iOS 26.0: прежний модификатор — пустое содержимое не показывается.
+                tabs
+                    .tabViewBottomAccessory {
+                        accessory
+                    }
             }
+        }
         // Глобальный баннер ошибки воспроизведения (UIX-13-2 — safeAreaInset сверху).
         // Автозакрытие через 4 с; повторная ошибка перезапускает отсчёт через task(id:).
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -59,7 +66,12 @@ struct RootView: View {
         }
     }
 
-    /// Вкладки; системный аксессуар навешивается в `body`.
+    /// Есть ли что показывать в системном аксессуаре: мини-плеер или тост.
+    private var hasAccessory: Bool {
+        model.player.currentTrack != nil || model.toast != nil
+    }
+
+    /// Вкладки без аксессуара: аксессуар навешивается в `body` с availability-guard.
     private var tabs: some View {
         TabView {
             Tab(L10n.feed, systemImage: "sparkles.rectangle.stack") {
