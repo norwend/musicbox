@@ -29,12 +29,77 @@ struct Config {
     bool auth_required = true;
 };
 
-void logInfo(const std::string& msg) {
-    std::cerr << "[info] " << msg << '\n';
+// --- файловый лог (LOG-1) ---
+inline std::mutex log_mutex;
+inline std::ofstream log_file;
+inline std::filesystem::path log_path;
+inline std::uint64_t log_max_bytes = 5 * 1024 * 1024;   // 5 MiB (в тестах — меньше)
+inline std::uint64_t log_written = 0;
+
+// Время в формате LOG: yyyy-MM-dd'T'HH:mm:ss.SSS±HH:MM (локальная TZ).
+inline std::string logTimestamp() {
+    const auto now = std::chrono::system_clock::now();
+    const auto whole_seconds = std::chrono::floor<std::chrono::seconds>(now);
+    const auto zoned = std::chrono::zoned_time{std::chrono::current_zone(), whole_seconds};
+    const auto millis =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
+    const auto offset_minutes =
+        std::chrono::duration_cast<std::chrono::minutes>(zoned.get_info().offset).count();
+    const auto abs_minutes = offset_minutes < 0 ? -offset_minutes : offset_minutes;
+    return std::format("{:%Y-%m-%dT%H:%M:%S}", zoned) +
+           std::format(".{:03d}", millis.count()) +
+           std::format("{}{:02d}:{:02d}", offset_minutes < 0 ? '-' : '+', abs_minutes / 60,
+                       abs_minutes % 60);
 }
 
-void logError(const std::string& msg) {
+inline void setLogFile(const std::filesystem::path& path,
+                       std::uint64_t max_bytes = 5 * 1024 * 1024) {
+    std::lock_guard lock(log_mutex);
+    if (log_file.is_open()) log_file.close();
+    log_path = path;
+    log_max_bytes = max_bytes;
+    log_written = 0;
+    log_file.open(log_path, std::ios::app);
+    if (log_file) {
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(log_path, ec);
+        if (!ec) log_written = static_cast<std::uint64_t>(size);
+    }
+}
+
+inline void logToFile(const std::string& line) {
+    std::lock_guard lock(log_mutex);
+    if (log_path.empty()) return;
+    if (log_written + line.size() > log_max_bytes) {
+        if (log_file.is_open()) log_file.close();
+        std::error_code ec;
+        std::filesystem::rename(log_path, log_path.string() + ".1", ec);  // ошибку игнорируем
+        log_file.open(log_path, std::ios::trunc);
+        log_written = 0;
+        if (!log_file) return;
+    }
+    if (!log_file.is_open()) {
+        log_file.open(log_path, std::ios::app);
+        if (!log_file) return;
+    }
+    log_file << line << '\n';
+    log_file.flush();  // строка должна попасть на диск сразу (диагностика)
+    log_written += line.size() + 1;
+}
+
+inline void logWarn(const std::string& msg) {
+    std::cerr << "[warn] " << msg << '\n';
+    logToFile(logTimestamp() + " [warn] " + msg);
+}
+
+inline void logInfo(const std::string& msg) {
+    std::cerr << "[info] " << msg << '\n';
+    logToFile(logTimestamp() + " [info] " + msg);
+}
+
+inline void logError(const std::string& msg) {
     std::cerr << "[error] " << msg << '\n';
+    logToFile(logTimestamp() + " [error] " + msg);
 }
 
 void printUsage(const char* argv0) {

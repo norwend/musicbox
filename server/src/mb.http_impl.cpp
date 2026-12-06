@@ -148,10 +148,32 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     sendError(sock, req, http::status::not_found, "unknown endpoint");
 }
 
+// LOG-2: в access-лог не должны попадать токены из query (?token=... — WS и
+// публичное медиа): значение параметра token маскируется, остальной target
+// (включая прочие query-параметры) пишется как в запросе.
+std::string redactAccessTarget(std::string target) {
+    constexpr std::string_view key = "token=";
+    std::size_t pos = 0;
+    while ((pos = target.find(key.data(), pos, key.size())) != std::string::npos) {
+        const bool at_boundary = pos == 0 || target[pos - 1] == '?' || target[pos - 1] == '&';
+        if (!at_boundary) {
+            pos += key.size();
+            continue;
+        }
+        const auto value_start = pos + key.size();
+        const auto value_end = target.find('&', value_start);
+        const auto end = value_end == std::string::npos ? target.size() : value_end;
+        target.replace(value_start, end - value_start, "***");
+        pos = value_start + 3;
+    }
+    return target;
+}
+
 }  // namespace
 
 void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
                        Mb::PluginHost& plugins, Mb::JobStore& jobs) {
+    const auto started = std::chrono::steady_clock::now();
     beast::error_code ec;
     beast::flat_buffer buffer;
     http::request_parser<http::string_body> parser;
@@ -160,38 +182,73 @@ void handleConnection(tcp::socket sock, const Mb::Config& cfg, Mb::Db& database,
     if (ec) return;
     const auto req = parser.release();
 
+    // LOG-2: адрес клиента для access-лога (ip:port; при ошибке — пусто).
+    std::string client_addr;
+    {
+        beast::error_code endpoint_ec;
+        const auto endpoint = sock.remote_endpoint(endpoint_ec);
+        if (!endpoint_ec) {
+            client_addr = endpoint.address().to_string() + ":" +
+                          std::to_string(endpoint.port());
+        }
+    }
+    // LOG-2: одна строка access-лога на запрос: [access] METHOD target status ms ip:port.
+    // Токены в query (?token=) маскируются — см. redactAccessTarget.
+    const std::string access_target = redactAccessTarget(std::string(req.target()));
+    std::string access_status = "error";
+    const auto log_access = [&]() {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started);
+        Mb::logInfo("access " + std::string(req.method_string()) + " " + access_target +
+                    " " + access_status + " " + std::to_string(elapsed.count()) + "ms " +
+                    client_addr);
+    };
+
     // BUG-17: защита по периметру — любое исключение после чтения запроса
     // (включая запись ответа на уже оборванный клиентом сокет) не должно
     // выходить из detached-потока и приводить к std::terminate.
     try {
         // WebSocket-шина событий: GET /ws, токен в query (?token=...).
         if (beast::websocket::is_upgrade(req)) {
+            access_status = "ws";
             const Route ws_route = parseTarget(req.target());
             if (ws_route.segments.size() != 1 || ws_route.segments[0] != "ws") {
-                return sendError(sock, req, http::status::not_found, "unknown endpoint");
+                sendError(sock, req, http::status::not_found, "unknown endpoint");
+                log_access();
+                return;
             }
             if (cfg.auth_required) {
                 const auto token = queryParam(ws_route.query, "token");
                 if (!token || *token != cfg.token) {
-                    return sendError(sock, req, http::status::unauthorized, "bad ws token");
+                    sendError(sock, req, http::status::unauthorized, "bad ws token");
+                    log_access();
+                    return;
                 }
             }
+            // Решение владельца 2026-12-06: access-строка ws пишется в момент
+            // апгрейда, до блокирующего цикла сессии.
+            log_access();
             handleWebSocketSession(std::move(sock), req);
             return;
         }
 
         try {
             routeRequest(sock, req, parseTarget(req.target()), cfg, database, plugins, jobs);
+            access_status = "200";
         } catch (const std::exception& e) {
             std::cerr << "[http] route error: " << e.what() << '\n';
             sendError(sock, req, http::status::internal_server_error, e.what());
+            access_status = "error";
         }
         sock.shutdown(tcp::socket::shutdown_send, ec);
     } catch (const std::exception& e) {
         std::cerr << "[http] connection error: " << e.what() << '\n';
+        access_status = "error";
     } catch (...) {
         std::cerr << "[http] connection error: unknown\n";
+        access_status = "error";
     }
+    log_access();
 }
 
 }  // namespace Mb::httpd
@@ -209,6 +266,17 @@ void Mb::runHttpServer(const Mb::Config& cfg, Mb::Db& database, Mb::PluginHost& 
         if (ec) {
             Mb::logError("accept: " + ec.message());
             continue;
+        }
+        // LOG-2: событие принятого соединения (адрес — если удалось получить).
+        {
+            boost::beast::error_code endpoint_ec;
+            const auto endpoint = socket.remote_endpoint(endpoint_ec);
+            if (!endpoint_ec) {
+                Mb::logInfo("conn accept from " + endpoint.address().to_string() + ":" +
+                            std::to_string(endpoint.port()));
+            } else {
+                Mb::logInfo("conn accept");
+            }
         }
         // Таймауты чтения/записи на соединение: молчащий/медленный клиент не
         // держит поток вечно (M3). 30 c достаточно для long-poll-подобных

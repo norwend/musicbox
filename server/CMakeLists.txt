@@ -100,5 +100,9 @@ add_executable(mb-search-tests tests/test_search.cpp)
 target_link_libraries(mb-search-tests PRIVATE mb_modules)
 add_test(NAME mb-search-tests COMMAND mb-search-tests)
 
+add_executable(mb-logging-tests tests/test_logging.cpp)
+target_link_libraries(mb-logging-tests PRIVATE mb_modules)
+add_test(NAME mb-logging-tests COMMAND mb-logging-tests)
+
 add_executable(mb-ws-probe tests/ws_probe.cpp)
 target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)
