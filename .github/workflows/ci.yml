@@ -89,3 +89,307 @@ jobs:
         with:
           name: MusicBox-unsigned-ipa
           path: MusicBox-unsigned.ipa
+
+  # Временный спайк MOD-4: Apple Clang + C++23-модули на macOS через CMake+Ninja
+  # (не Xcode generator). Ветка spike/apple-clang-modules, в main не мержится.
+  # Шаги 2-6 — обязательная проверка CMake+Ninja (AppleClang); шаг 7 — диагностика
+  # компилятора AppleClang напрямую (если CMake-путь заблокирован отсутствием
+  # clang-scan-deps в Xcode).
+  apple-clang-modules-spike:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Toolchain versions and C++ module scanner availability
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "${XCODE_APP}" ]; then
+            sudo xcode-select -s "${XCODE_APP}"
+          else
+            echo "::warning::Xcode 26 not found, using installed Xcode"
+          fi
+          xcodebuild -version
+          clang++ --version
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          cmake --version
+          ninja --version
+
+          XCODE_DEV="$(xcode-select -p)"
+          SCAN_XCRUN="$(xcrun --find clang-scan-deps 2>/dev/null || true)"
+          SCAN_XCODE="$(find "${XCODE_DEV}" -maxdepth 6 -name 'clang-scan-deps*' -type f 2>/dev/null | head -1 || true)"
+          SCAN_PATH="$(command -v clang-scan-deps 2>/dev/null || true)"
+          XCODE_TOOLS="$(ls "${XCODE_DEV}/Toolchains/XcodeDefault.xctoolchain/usr/bin" 2>/dev/null | grep -iE 'scan|deps' | tr '\n' ' ' || true)"
+          echo "::warning title=SPIKE Xcode scan tools::[${XCODE_TOOLS:-none}]"
+          echo "::warning title=SPIKE clang-scan-deps locations::xcrun=[${SCAN_XCRUN:-NOT_FOUND}] xcode=[${SCAN_XCODE:-NOT_FOUND}] PATH=[${SCAN_PATH:-NOT_FOUND}]"
+          SCAN_DEPS="${SCAN_XCRUN:-${SCAN_XCODE:-${SCAN_PATH:-}}}"
+          LLVM_PREFIX=""
+          if [ -z "${SCAN_DEPS}" ]; then
+            echo "::warning title=SPIKE scanner::AppleClang has no clang-scan-deps (CMake cannot scan modules for it); trying Homebrew LLVM as external scanner"
+            brew install llvm || true
+            LLVM_PREFIX="$(brew --prefix llvm 2>/dev/null || true)"
+            if [ -n "${LLVM_PREFIX}" ] && [ -x "${LLVM_PREFIX}/bin/clang-scan-deps" ]; then
+              SCAN_DEPS="${LLVM_PREFIX}/bin/clang-scan-deps"
+              SCAN_V="$("${SCAN_DEPS}" --version 2>/dev/null | head -1 || true)"
+              echo "::warning title=SPIKE scanner fallback::${SCAN_DEPS} [${SCAN_V}]"
+            else
+              echo "::error title=SPIKE scanner::clang-scan-deps not found (Xcode + Homebrew LLVM)"
+            fi
+          fi
+          {
+            echo "SPIKE_SCAN_DEPS=${SCAN_DEPS}"
+            echo "SPIKE_LLVM_PREFIX=${LLVM_PREFIX}"
+          } >> "${GITHUB_ENV}"
+          XCODE_V="$(xcodebuild -version | tr '\n' ' ')"
+          CLANG_V="$(clang++ --version | head -1)"
+          CMAKE_V="$(cmake --version | head -1)"
+          NINJA_V="$(ninja --version)"
+          echo "::warning title=SPIKE toolchain::${XCODE_V} | ${CLANG_V} | ${CMAKE_V} | ninja ${NINJA_V}"
+          echo "SPIKE-STEP1-TOOLCHAIN-OK"
+
+      - name: Native modules (named module + implementation partition, no STL in interface)
+        run: |
+          set -euo pipefail
+          SCAN_DEPS="${SPIKE_SCAN_DEPS:-}"
+          if [ -z "${SCAN_DEPS}" ]; then
+            echo "::error title=SPIKE step2::clang-scan-deps missing — AppleClang CMake module scanning unsupported (see step 1)"
+            exit 1
+          fi
+          rm -rf /tmp/modspike-mini
+          mkdir -p /tmp/modspike-mini/src
+          cat > /tmp/modspike-mini/CMakeLists.txt <<'CMAKE'
+          cmake_minimum_required(VERSION 3.28)
+          project(modspike_mini LANGUAGES CXX)
+
+          set(CMAKE_CXX_STANDARD 23)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+
+          add_library(spike_mods OBJECT)
+          target_sources(spike_mods
+            PUBLIC
+              FILE_SET CXX_MODULES
+              BASE_DIRS src
+              FILES src/M.cppm src/M.part.cpp
+          )
+          target_sources(spike_mods PRIVATE src/hub.cpp)
+
+          add_executable(spike_main src/main.cpp)
+          target_link_libraries(spike_main PRIVATE spike_mods)
+          CMAKE
+          cat > /tmp/modspike-mini/src/M.cppm <<'EOF'
+          export module M;
+          export int f();
+          EOF
+          cat > /tmp/modspike-mini/src/M.part.cpp <<'EOF'
+          module M:part;
+          import M;
+          int f() { return 42; }
+          EOF
+          cat > /tmp/modspike-mini/src/hub.cpp <<'EOF'
+          module M;
+          import :part;
+          EOF
+          cat > /tmp/modspike-mini/src/main.cpp <<'EOF'
+          import M;
+          int main() { return f() == 42 ? 0 : 1; }
+          EOF
+          if ! cmake -S /tmp/modspike-mini -B /tmp/modspike-mini/build -G Ninja \
+              -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="${SCAN_DEPS}" > /tmp/step2-cfg.log 2>&1; then
+            echo "::error title=SPIKE step2 configure::$(tail -n 10 /tmp/step2-cfg.log | tr '\n' ' ' | cut -c1-900)"
+            exit 1
+          fi
+          if ! cmake --build /tmp/modspike-mini/build > /tmp/step2-build.log 2>&1; then
+            echo "::error title=SPIKE step2 build::$(tail -n 12 /tmp/step2-build.log | tr '\n' ' ' | cut -c1-1200)"
+            exit 1
+          fi
+          /tmp/modspike-mini/build/spike_main
+          echo "SPIKE-STEP2-NATIVE-PARTITION-OK"
+
+      - name: Native `export import std` and std::string in interface
+        run: |
+          set -euo pipefail
+          SCAN_DEPS="${SPIKE_SCAN_DEPS:-}"
+          if [ -z "${SCAN_DEPS}" ]; then
+            echo "::error title=SPIKE step3::clang-scan-deps missing — AppleClang CMake module scanning unsupported (see step 1)"
+            exit 1
+          fi
+          rm -rf /tmp/modspike-std
+          mkdir -p /tmp/modspike-std/src
+          cat > /tmp/modspike-std/CMakeLists.txt <<'CMAKE'
+          cmake_minimum_required(VERSION 3.28)
+          project(modspike_std LANGUAGES CXX)
+
+          set(CMAKE_CXX_STANDARD 23)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+
+          add_library(spike_mods OBJECT)
+          target_sources(spike_mods
+            PUBLIC
+              FILE_SET CXX_MODULES
+              BASE_DIRS src
+              FILES src/M.cppm src/M.part.cpp
+          )
+          target_sources(spike_mods PRIVATE src/hub.cpp)
+
+          add_executable(spike_main src/main.cpp)
+          target_link_libraries(spike_main PRIVATE spike_mods)
+          CMAKE
+          cat > /tmp/modspike-std/src/M.cppm <<'EOF'
+          export module M;
+          export import std;
+          export std::string greet();
+          EOF
+          cat > /tmp/modspike-std/src/M.part.cpp <<'EOF'
+          module M:part;
+          import M;
+          std::string greet() { return std::string("std-ok"); }
+          EOF
+          cat > /tmp/modspike-std/src/hub.cpp <<'EOF'
+          module M;
+          import :part;
+          EOF
+          cat > /tmp/modspike-std/src/main.cpp <<'EOF'
+          import M;
+          #include <cstdio>
+          int main() {
+              std::string value = greet();
+              std::printf("%s\n", value.c_str());
+              return value == "std-ok" ? 0 : 1;
+          }
+          EOF
+          if ! cmake -S /tmp/modspike-std -B /tmp/modspike-std/build -G Ninja \
+              -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="${SCAN_DEPS}" > /tmp/step3-cfg.log 2>&1; then
+            echo "::error title=SPIKE step3 configure::$(tail -n 10 /tmp/step3-cfg.log | tr '\n' ' ' | cut -c1-900)"
+            exit 1
+          fi
+          if ! cmake --build /tmp/modspike-std/build > /tmp/step3-build.log 2>&1; then
+            echo "::error title=SPIKE step3 build::$(tail -n 12 /tmp/step3-build.log | tr '\n' ' ' | cut -c1-1200)"
+            exit 1
+          fi
+          /tmp/modspike-std/build/spike_main
+          echo "SPIKE-STEP3-NATIVE-STD-OK"
+
+      - name: iOS device cross-compile (CMake+Ninja, iphoneos, arm64, deploy 18.0)
+        run: |
+          set -euo pipefail
+          SCAN_DEPS="${SPIKE_SCAN_DEPS:-}"
+          if [ -z "${SCAN_DEPS}" ]; then
+            echo "::error title=SPIKE step4::clang-scan-deps missing (see step 1)"
+            exit 1
+          fi
+          for project in modspike-mini modspike-std; do
+            if ! cmake -S "/tmp/${project}" -B "/tmp/${project}/build-ios" -G Ninja \
+                -DCMAKE_SYSTEM_NAME=iOS \
+                -DCMAKE_OSX_ARCHITECTURES=arm64 \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+                -DCMAKE_OSX_SYSROOT=iphoneos \
+                -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="${SCAN_DEPS}" > "/tmp/${project}-ios-cfg.log" 2>&1; then
+              echo "::error title=SPIKE step4 ${project} configure::$(tail -n 10 "/tmp/${project}-ios-cfg.log" | tr '\n' ' ' | cut -c1-900)"
+              exit 1
+            fi
+            if ! cmake --build "/tmp/${project}/build-ios" --target spike_mods > "/tmp/${project}-ios-build.log" 2>&1; then
+              echo "::error title=SPIKE step4 ${project} build::$(tail -n 12 "/tmp/${project}-ios-build.log" | tr '\n' ' ' | cut -c1-1000)"
+              exit 1
+            fi
+            echo "SPIKE-STEP4-IOS-DEVICE-${project}-OK"
+          done
+          echo "SPIKE-STEP4-IOS-DEVICE-OK"
+
+      - name: iOS simulator cross-compile (CMake+Ninja, iphonesimulator, arm64, deploy 18.0)
+        run: |
+          set -euo pipefail
+          SCAN_DEPS="${SPIKE_SCAN_DEPS:-}"
+          if [ -z "${SCAN_DEPS}" ]; then
+            echo "::error title=SPIKE step5::clang-scan-deps missing (see step 1)"
+            exit 1
+          fi
+          for project in modspike-mini modspike-std; do
+            if ! cmake -S "/tmp/${project}" -B "/tmp/${project}/build-ios-sim" -G Ninja \
+                -DCMAKE_SYSTEM_NAME=iOS \
+                -DCMAKE_OSX_ARCHITECTURES=arm64 \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+                -DCMAKE_OSX_SYSROOT=iphonesimulator \
+                -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS="${SCAN_DEPS}" > "/tmp/${project}-ios-sim-cfg.log" 2>&1; then
+              echo "::error title=SPIKE step5 ${project} configure::$(tail -n 10 "/tmp/${project}-ios-sim-cfg.log" | tr '\n' ' ' | cut -c1-900)"
+              exit 1
+            fi
+            if ! cmake --build "/tmp/${project}/build-ios-sim" --target spike_mods > "/tmp/${project}-ios-sim-build.log" 2>&1; then
+              echo "::error title=SPIKE step5 ${project} build::$(tail -n 12 "/tmp/${project}-ios-sim-build.log" | tr '\n' ' ' | cut -c1-1000)"
+              exit 1
+            fi
+            echo "SPIKE-STEP5-IOS-SIMULATOR-${project}-OK"
+          done
+          echo "SPIKE-STEP5-IOS-SIMULATOR-OK"
+
+      - name: Compiler-only probes for Apple Clang modules (no CMake)
+        if: always()
+        run: |
+          set -uo pipefail
+          PASS=""
+          FAIL=""
+          probe() {
+            local name="$1"
+            local out
+            local err
+            shift
+            if out="$("$@" 2>&1)"; then
+              PASS="${PASS}[${name}:OK] "
+            else
+              err="$(printf '%s' "${out}" | grep -E 'error:' | head -n 3 | tr '\n' '|' | tr -s ' ' | cut -c1-500)"
+              [ -z "${err}" ] && err="$(printf '%s' "${out}" | head -n 6 | tr '\n' '|' | cut -c1-500)"
+              FAIL="${FAIL}[${name}:FAIL ${err}] "
+            fi
+          }
+          rm -rf /tmp/modspike-probe
+          mkdir -p /tmp/modspike-probe
+          cd /tmp/modspike-probe
+          cat > M.cppm <<'EOF'
+          export module M;
+          export int f();
+          EOF
+          cat > M.part.cpp <<'EOF'
+          module M:part;
+          import M;
+          int f() { return 42; }
+          EOF
+          cat > hub.cpp <<'EOF'
+          module M;
+          import :part;
+          EOF
+          cat > main.cpp <<'EOF'
+          import M;
+          int main() { return f() == 42 ? 0 : 1; }
+          EOF
+          cat > S.cppm <<'EOF'
+          export module S;
+          export import std;
+          export std::string greet();
+          EOF
+          probe "A native M.cppm -fmodule-output" clang++ -std=c++23 -x c++ -fmodule-output=M.pcm -c M.cppm -o M.o
+          probe "B native M.cppm --precompile" clang++ -std=c++23 -x c++-module --precompile M.cppm -o M-legacy.pcm
+          probe "C native M.cppm --precompile -fmodules" clang++ -std=c++23 -fmodules -x c++-module --precompile M.cppm -o M-mod.pcm
+          probe "D native M.cppm -fsyntax-only" clang++ -std=c++23 -fsyntax-only -x c++-module M.cppm
+          probe "E native M.part.cpp -fmodule-output" clang++ -std=c++23 -x c++ -fmodule-output=M.part.pcm -fmodule-file=M=M.pcm -c M.part.cpp -o M.part.o
+          probe "F native hub.cpp import :part" clang++ -std=c++23 -c hub.cpp -fmodule-file=M=M.pcm -fmodule-file=M:part=M.part.pcm -o hub.o
+          probe "G native main.cpp import M" clang++ -std=c++23 -c main.cpp -fmodule-file=M=M.pcm -o main.o
+          probe "H native export import std" clang++ -std=c++23 -x c++ -fmodule-output=S.pcm -c S.cppm -o S.o
+          probe "I native export import std + -fmodules" clang++ -std=c++23 -fmodules -x c++ -fmodule-output=S.pcm -c S.cppm -o S-mod.o
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null || true)"
+          if [ -n "${IOS_SDK}" ]; then
+            probe "J iOS device M.cppm -fmodule-output" clang++ -std=c++23 -target arm64-apple-ios18.0 -isysroot "${IOS_SDK}" -x c++ -fmodule-output=M-ios.pcm -c M.cppm -o M-ios.o
+            probe "K iOS device export import std" clang++ -std=c++23 -target arm64-apple-ios18.0 -isysroot "${IOS_SDK}" -x c++ -fmodule-output=S-ios.pcm -c S.cppm -o S-ios.o
+          else
+            FAIL="${FAIL}[iOS SDK not found] "
+          fi
+          probe "L native M.cppm -std=c++20 -fsyntax-only" clang++ -std=c++20 -fsyntax-only -x c++-module M.cppm
+          probe "M native M.cppm -std=c++20 -fmodules -fmodule-output" clang++ -std=c++20 -fmodules -x c++ -fmodule-output=M20.pcm -c M.cppm -o M20.o
+          probe "N native M.cppm -std=c++2b -fsyntax-only" clang++ -std=c++2b -fsyntax-only -x c++-module M.cppm
+          probe "O native export import std -std=c++20 -fsyntax-only" clang++ -std=c++20 -fsyntax-only -x c++-module S.cppm
+          echo "::warning title=SPIKE AppleClang probes PASS::${PASS:-none}"
+          echo "::warning title=SPIKE AppleClang probes FAIL::$(printf '%s' "${FAIL}" | cut -c1-5000)"
+          if [ -z "${PASS}" ] || [ -n "${FAIL}" ]; then
+            exit 1
+          fi
+          echo "SPIKE-STEP7-COMPILER-PROBES-OK"
