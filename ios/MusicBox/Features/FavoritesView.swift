@@ -77,20 +77,18 @@ struct FavoritesView: View {
             }
             .buttonStyle(.plain)
 
-            VStack(spacing: 8) {
-                ForEach(recentTracks) { track in
-                    TrackRow(
-                        track: track,
-                        showsArtwork: true,
-                        showsDuration: true,
-                        showsFavorite: true,
-                        showsMenu: true,
-                        playAction: {
-                            Task { await model.play(track: track, queue: model.favTracks) }
-                        },
-                        onOpenAlbum: { pushedAlbum = $0 },
-                        onOpenArtist: { pushedArtist = $0 })
-                }
+            GroupedTrackList(recentTracks) { track in
+                TrackRow(
+                    track: track,
+                    showsArtwork: true,
+                    showsDuration: true,
+                    showsFavorite: true,
+                    showsMenu: true,
+                    playAction: {
+                        Task { await model.play(track: track, queue: model.favTracks) }
+                    },
+                    onOpenAlbum: { pushedAlbum = $0 },
+                    onOpenArtist: { pushedArtist = $0 })
             }
         }
         .padding(.horizontal, 16)

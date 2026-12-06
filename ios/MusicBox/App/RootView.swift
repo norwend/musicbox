@@ -8,40 +8,20 @@ struct RootView: View {
     @State private var showSetup = false
 
     var body: some View {
-        TabView {
-            Tab(L10n.feed, systemImage: "sparkles.rectangle.stack") {
-                FeedView()
-            }
-            Tab(L10n.favorites, systemImage: "heart") {
-                FavoritesView()
-            }
-            Tab(L10n.settings, systemImage: "server.rack") {
-                ServerView()
-            }
-            Tab(L10n.search, systemImage: "magnifyingglass") {
-                SearchTabView()
-            }
-        }
-        // BUG-8: системный аксессуар таб-бара iOS 26 (Xcode 26). Система сама размещает
-        // его НАД таб-баром; зазор ≥ 8 pt обеспечивается .padding(.bottom, 8).
-        // Контент аксессуара не наследует окружение, применённое к модифицируемому виду:
-        // без явного environment(model.player) первый рендер мини-плеера падает с
-        // assertionFailure в EnvironmentValues.subscript (crash log EXC_BREAKPOINT /
-        // EnvironmentBox.update → MiniPlayerView).
-        .tabViewBottomAccessory {
-            if model.player.currentTrack != nil || model.toast != nil {
-                VStack(spacing: 8) {
-                    if model.player.currentTrack != nil {
-                        MiniPlayerView(onTap: { showPlayer = true })
-                            .environment(model.player)
-                            .padding(.horizontal, 28)
+        Group {
+            if #available(iOS 26.1, *) {
+                // BUG-8 follow-up: на iOS 26.1 пустой аксессуар больше не скрывается
+                // сам — видимостью управляет isEnabled (Apple, iOS 26.1+).
+                tabs
+                    .tabViewBottomAccessory(isEnabled: hasAccessory) {
+                        accessory
                     }
-                    // Тост UIX-10-4 — внизу, ниже мини-плеера (или один, если плеер скрыт).
-                    if let toast = model.toast {
-                        ToastView(message: toast).padding(.horizontal, 28)
+            } else {
+                // iOS 26.0: прежний модификатор — пустое содержимое не показывается.
+                tabs
+                    .tabViewBottomAccessory {
+                        accessory
                     }
-                }
-                .padding(.bottom, 8)
             }
         }
         // Глобальный баннер ошибки воспроизведения (UIX-13-2 — safeAreaInset сверху).
@@ -79,6 +59,58 @@ struct RootView: View {
         .preferredColorScheme(model.appearance.colorScheme)
         .onAppear {
             showSetup = !model.isSetupDone
+        }
+        .onChange(of: model.player.currentTrack) { _, track in
+            // UIX-1-3: если трека нет (stop/конец очереди) — лист закрывается сам.
+            if track == nil { showPlayer = false }
+        }
+    }
+
+    /// Есть ли что показывать в системном аксессуаре: мини-плеер или тост.
+    private var hasAccessory: Bool {
+        model.player.currentTrack != nil || model.toast != nil
+    }
+
+    /// Вкладки без аксессуара: аксессуар навешивается в `body` с availability-guard.
+    private var tabs: some View {
+        TabView {
+            Tab(L10n.feed, systemImage: "sparkles.rectangle.stack") {
+                FeedView()
+            }
+            Tab(L10n.favorites, systemImage: "heart") {
+                FavoritesView()
+            }
+            Tab(L10n.settings, systemImage: "server.rack") {
+                ServerView()
+            }
+            Tab(L10n.search, systemImage: "magnifyingglass") {
+                SearchTabView()
+            }
+        }
+    }
+
+    /// Содержимое системного аксессуара (BUG-8): система сама размещает его НАД
+    /// таб-баром; зазор ≥ 8 pt обеспечивается `.padding(.bottom, 8)`. Контент
+    /// аксессуара не наследует окружение, применённое к модифицируемому виду:
+    /// без явного environment(model.player) первый рендер мини-плеера падает с
+    /// assertionFailure в EnvironmentValues.subscript (crash log EXC_BREAKPOINT /
+    /// EnvironmentBox.update → MiniPlayerView).
+    @ViewBuilder
+    private var accessory: some View {
+        if model.player.currentTrack != nil || model.toast != nil {
+            VStack(spacing: 8) {
+                if model.player.currentTrack != nil {
+                    // BUG-8 follow-up: фон/капсулу в аксессуаре даёт система —
+                    // собственное стекло и внешний 28-паддинг не нужны.
+                    MiniPlayerView(onTap: { showPlayer = true }, inAccessory: true)
+                        .environment(model.player)
+                }
+                // Тост UIX-10-4 — внизу, ниже мини-плеера (или один, если плеер скрыт).
+                if let toast = model.toast {
+                    ToastView(message: toast).padding(.horizontal, 28)
+                }
+            }
+            .padding(.bottom, 8)
         }
     }
 }

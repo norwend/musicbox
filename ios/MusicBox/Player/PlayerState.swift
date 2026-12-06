@@ -238,8 +238,10 @@ final class PlayerState {
                 self.scrobble("complete")
                 await self.advanceNext()
                 if !self.isPlaying {
-                    self.currentTime = 0
-                    self.updateNowPlayingInfo()
+                    // BUG-8 follow-up: следующего трека нет (конец очереди) —
+                    // очищаем currentTrack/upNext, иначе аксессуар мини-плеера
+                    // остаётся висеть, когда ничего не играет.
+                    self.stop()
                 }
             }
         }
@@ -450,8 +452,21 @@ final class PlayerState {
 struct MiniPlayerView: View {
     @Environment(PlayerState.self) private var player
     let onTap: () -> Void
+    /// true — контент системного аксессуара таб-бара: фон/капсулу рисует система,
+    /// собственное стекло не накладываем (BUG-8 follow-up: двойной слой).
+    var inAccessory: Bool = false
 
     var body: some View {
+        if inAccessory {
+            content
+        } else {
+            content
+                .glassEffect(.regular, in: .capsule)
+                .clipShape(.capsule)
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 12) {
             Button {
                 player.stop()
@@ -493,8 +508,6 @@ struct MiniPlayerView: View {
         .padding(10)
         .contentShape(.capsule)
         .onTapGesture { onTap() }
-        .glassEffect(.regular, in: .capsule)
-        .clipShape(.capsule)
         .accessibilityLabel(player.currentTrack?.title ?? L10n.nothingPlaying)
     }
 
