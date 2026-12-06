@@ -8,6 +8,10 @@ struct ArtworkView: View {
     @Environment(AppModel.self) private var model
     let artworkID: String?
     var placeholderIcon: String = "opticaldisc"
+    /// BUG-13: способ вписывания картинки в рамку. `.fill` (по умолчанию) — как во
+    /// всех существующих местах (кроп по рамке); `.fit` — с сохранением пропорций
+    /// и letterbox (квадратная рамка AlbumTile).
+    var contentMode: ContentMode = .fill
 
     @State private var image: UIImage?
 
@@ -16,7 +20,7 @@ struct ArtworkView: View {
             if let image {
                 Image(uiImage: image)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .aspectRatio(contentMode: contentMode)
             } else {
                 Rectangle()
                     .fill(.quaternary)
