@@ -59,11 +59,13 @@
    interface-партиции (`import mb.x;`, `import :shared;`). Определения из партиций
    линкуются в тот же таргет. Схема проверена минимальным экспериментом
    GCC 16.2/CMake 4.5: partitions в `FILE_SET CXX_MODULES`, primary без импорта —
-   сборка и линковка зелёные.
+   сборка и линковка зелёные. Для boost-зависимого кода действует ограничение
+   п. 7.
 3. **Implementation units** (`module mb.x;`, `.cpp`) — обычные PRIVATE-исходники;
-   используются, когда отдельная партиция не нужна. Текущая база: `mb.cue` —
-   implementation unit (вариант Б спеки после спайка); остальные модули пока также
-   implementation units — их раскладка меняется в MOD-1-3.
+   используются, когда отдельная партиция не нужна. База после MOD-1-1: `mb.cue` —
+   implementation unit (вариант Б спеки после спайка). После MOD-1-3
+   implementation units: `mb.http`, `mb.http_shared_impl.cpp`, `mb.net`, `mb.cue`;
+   non-boost модули переведены в partitions (см. п. 6, 7).
 4. **Схема MOD-1-1 не используется:** primary с `import :impl;` и implementation
    partition `module mb.x:impl;`, импортирующая primary, нереализуема —
    циклическая зависимость CMI (CMake: «Circular dependency detected in the C++
@@ -75,9 +77,33 @@
    второго юнита с тем же именем («multiple rules generate … M-s.gcm»), поэтому
    `mb.http:shared` остаётся interface partition (`mb.http.shared.cppm`), а
    `mb.http_shared_impl.cpp` остаётся implementation unit `module mb.http;`.
-   В `mb.http` партиции — только `:core`, `:media`, `:federation`.
-6. **MOD-1-3** выполняется по этой схеме: `.cppm`-интерфейсы не меняются, партиции —
-   в `FILE_SET CXX_MODULES`, `mb.http_shared.hpp` не трогается.
+   Партиции `:core`, `:media`, `:federation` в `mb.http` не вводятся: их
+   отклоняет GCC 16.2 (см. п. 7), файлы остаются implementation units.
+6. **MOD-1-3** выполняется по этой схеме: `.cppm`-интерфейсы не меняются,
+   партиции — в `FILE_SET CXX_MODULES`, `mb.http_shared.hpp` не трогается.
+   По итогам MOD-1-3 схема применена **частично** (см. п. 7): partitions получили
+   только non-boost impl-файлы — `mb.plugins:impl`, `mb.federation:impl`,
+   `mb.delivery:impl`, `mb.watch:impl`, `mb.proc:impl`.
+7. **Ограничение GCC 16.2: boost внутри implementation partition.**
+   Implementation partition, в purview которой инстанцируются boost-шаблоны,
+   GCC 16.2 отвергает:
+   `boost/intrusive/list.hpp:1351:19: error: «…iterator_to(…)» exposes TU-local
+   entity «…boost::intrusive::detail::uncast(…)»` (note: «declared with internal
+   linkage»; до 12 диагностик на файл, также `bstree_algorithms.hpp:922/785/226`).
+   Причина: `boost::intrusive`-шаблоны инстанцируются в purview партиции, а
+   `uncast` — TU-local сущность из GMF; GCC 16.2 трактует это как exposure для
+   любого partition. Тот же код в implementation unit компилируется.
+   Минимальное репро (MOD-1-3): `module;` + `#include <boost/beast/http.hpp>` +
+   `module M:part;` с использованием `basic_fields` → ошибка; тот же файл с
+   `module M;` → OK. `nlohmann::json` в партиции проходит; `-fpermissive`,
+   `-Wno-expose-global-module-tu-local`, `-Wno-template-names-tu-local`,
+   `-Wno-external-tu-local`, `import M;` в партиции и `export module` не помогают.
+   Затронуты: `mb.http:core`, `mb.http:media`, `mb.http:federation`, `mb.net` —
+   остаются implementation units. Это тот же класс проблемы, что и шпилька
+   `mb.http_shared.hpp` (см. раздел «История mb.http_shared.hpp»).
+   **Частичное решение владельца (2026-12-06):** на GCC 16.2 partitions — только
+   для non-boost файлов; boost-зависимые модули остаются implementation units;
+   снятие ограничения — отдельной задачей при обновлении тулчейна.
 
 ## Результаты замеров спайка MOD-1-1
 
@@ -128,6 +154,11 @@ Clang/Xcode 26. Удаление — **отдельной задачей** (MOD-
 «выпиливать силой» до выполнения условия запрещено (non-goals спеки). В MOD-1-3
 файл не трогается.
 
+MOD-1-3 подтвердил тот же класс проблемы: boost-инстанцирования в purview
+implementation partition GCC 16.2 не принимает («exposes TU-local entity»,
+см. п. 7 «Решения»); поэтому шпилька `mb.http_shared.hpp` остаётся, а
+boost-зависимые `mb.http`-юниты — implementation units.
+
 ## Последствия
 
 Правило для всех будущих модулей сервера (по итогам спайка MOD-1-1 и решения
@@ -150,3 +181,7 @@ Clang/Xcode 26. Удаление — **отдельной задачей** (MOD-
 7. Решение **пересматривается при обновлении тулчейна**: если CMake/GCC позволят
    primary импортировать implementation partition без цикла, схему можно упростить;
    до этого действует текущее правило.
+8. **Boost в implementation partition запрещён на GCC 16.2** (TU-local exposure из
+   `boost::intrusive`, см. п. 7 «Решения»): такие файлы остаются implementation
+   units; partitions — только для кода, который не инстанцирует boost-шаблоны в
+   purview. Ограничение снимается при обновлении тулчейна отдельной задачей.

@@ -43,6 +43,11 @@ target_sources(mb_modules
       src/mb.cue.cppm
       src/mb.proc.cppm
       plugins/sdk/mb.plugin.cppm
+      src/mb.plugins_impl.cpp
+      src/mb.federation_impl.cpp
+      src/mb.delivery_impl.cpp
+      src/mb.watch_impl.cpp
+      src/mb.proc_impl.cpp
 )
 target_sources(mb_modules PRIVATE
   src/mb.http_impl.cpp
@@ -50,13 +55,8 @@ target_sources(mb_modules PRIVATE
   src/mb.http_core_impl.cpp
   src/mb.http_media_impl.cpp
   src/mb.http_federation_impl.cpp
-  src/mb.plugins_impl.cpp
   src/mb.net_impl.cpp
-  src/mb.federation_impl.cpp
-  src/mb.delivery_impl.cpp
-  src/mb.watch_impl.cpp
   src/mb.cue_impl.cpp
-  src/mb.proc_impl.cpp
 )
 target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS} OpenSSL::SSL OpenSSL::Crypto)
 target_include_directories(mb_modules PUBLIC

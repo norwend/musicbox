@@ -6,7 +6,8 @@ module;
 #include <sys/inotify.h>
 #include <unistd.h>
 
-module mb.watch;
+module mb.watch:impl;
+import mb.watch;
 
 import std;
 import mb.db;

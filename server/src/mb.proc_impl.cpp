@@ -5,7 +5,8 @@ module;
 #include <sys/wait.h>
 #include <unistd.h>
 
-module mb.proc;
+module mb.proc:impl;
+import mb.proc;
 
 import std;
 
