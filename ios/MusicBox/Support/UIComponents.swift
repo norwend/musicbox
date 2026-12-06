@@ -106,8 +106,9 @@ struct TrackRow: View {
 
 /// Контейнер строк для ScrollView-экранов в стиле `List(.insetGrouped)`:
 /// групповой фон, скругление 12, разделители между строками (последняя — без)
-/// с отступом под текст (обложка 44 + 12 + 8). Внешний отступ 16 задаёт экран;
-/// строки — существующий `TrackRow`, без дублей разметки.
+/// с отступом под текст (16 + обложка 44 + 8). Внешний отступ 16 задаёт экран;
+/// строки — существующий `TrackRow`, без дублей разметки. Инсеты строк — как
+/// у List(.insetGrouped) («Треки»): 16 по горизонтали и 11 по вертикали.
 struct GroupedTrackList<Item: Identifiable, Row: View>: View {
     let items: [Item]
     private let row: (Item) -> Row
@@ -121,10 +122,11 @@ struct GroupedTrackList<Item: Identifiable, Row: View>: View {
         VStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { index in
                 row(items[index])
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
                 if index < items.count - 1 {
                     Divider()
-                        .padding(.leading, 64)
+                        .padding(.leading, 68)
                 }
             }
         }
