@@ -138,15 +138,13 @@ struct AlbumView: View {
     }
 
     /// Обложка UIX-7: статичная (BUG-10), ширина окна − 32, квадрат, r8.
-    /// BUG-10 follow-up: clip — на финальном side×side контейнере (после frame),
-    /// поэтому все четыре угла имеют один и тот же радиус; тени нет.
+    /// BUG-10 follow-up 4: clipShape применяется к самому ArtworkView (обложке),
+    /// а не к прозрачному Color.clear-контейнеру с overlay — поэтому скругляется
+    /// именно видимая обложка и все четыре угла имеют один радиус; тени нет.
     private func coverSection(width: CGFloat) -> some View {
         let side = max(width - 32, 1)
-        return Color.clear
+        return ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
             .frame(width: side, height: side)
-            .overlay {
-                ArtworkView(artworkID: artworkID, placeholderIcon: "opticaldisc")
-            }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .frame(maxWidth: .infinity)
     }
