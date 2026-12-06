@@ -15,13 +15,10 @@
  * Ошибки (не Bandcamp / нет аудио / сеть) — {"ok":false,"error":"..."}, чтобы задача
  * импорта получала понятную причину, а не исключение через ABI-границу.
  */
-#include <nlohmann/json.hpp>
 
 import mb.kit;
 
 namespace {
-
-using nlohmann::json;
 
 // UA важен: Bandcamp отдаёт разную версию страницы. С этим UA на странице трека
 // присутствует classic-разметка data-tralbum с trackinfo[0].file["mp3-128"].

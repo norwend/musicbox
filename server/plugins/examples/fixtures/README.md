@@ -7,7 +7,8 @@
 ## Сборка
 
 ```sh
-make -C server/plugins/examples/fixtures
+cmake -S server/plugins/examples/fixtures -B server/plugins/examples/fixtures/build -G Ninja
+cmake --build server/plugins/examples/fixtures/build
 cp server/plugins/examples/fixtures/build/libfixtures_addon.so build/plugins/
 ```
 

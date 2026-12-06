@@ -1,0 +1,53 @@
+/* mb.xmpp.cppm — bridge.xmpp: интерфейс модуля примера (docs/specs/modules.md MOD-2-3).
+ *
+ * Логика транспорта — в implementation partition `mb.xmpp_impl.cpp`
+ * (`module mb.xmpp:impl;`); здесь только объявление класса аддона. GMF-заголовки
+ * ниже — C/POSIX-набор модуля (GMF не наследуется между юнитами модуля, поэтому
+ * impl-партиция повторяет свой набор в собственном GMF; это C-заголовки, а не
+ * бизнес-код — правила MOD-2 не нарушаются).
+ *
+ * Два режима работы (см. mb.xmpp_impl.cpp):
+ *   - без кредов (jid/password пусты) — stanza уходит в лог ядра: test/mode для E2E;
+ *   - с кредами — минимальный реальный XMPP-транспорт:
+ *       TCP(host:5222) → <stream:stream> → SASL PLAIN → новый stream →
+ *       resource bind → <presence/> → <presence><tune>… (XEP-0118) → </stream:stream>.
+ */
+module;
+
+#include <arpa/inet.h>
+#include <cerrno>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <fcntl.h>
+#include <initializer_list>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <stdexcept>
+#include <string>
+#include <sys/socket.h>
+#include <unistd.h>
+
+export module mb.xmpp;
+
+import mb.kit;
+
+export class XmppBridge : public Mb::Addon {
+public:
+    std::string id() const override;
+    std::string manifest() const override;
+
+    // Креды аддона из конфига в БД; пустые jid/password → лог-режим (test/mode).
+    void configure(const std::string& config_json) override;
+
+    // {"type":"listen","activity":{...},"credentials":{"xmpp":{jid,password,host,port?}}}
+    void notify(const std::string& event_json) override;
+
+private:
+    std::string jid_;
+    std::string password_;
+    std::string host_;
+    int port_ = 5222;
+};

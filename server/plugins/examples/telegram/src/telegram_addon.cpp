@@ -4,13 +4,10 @@
  * и отправляет уведомление через Bot API. Креды приходят через configure()
  * из конфига аддона в БД (endpoint/token/chat_id) и хранятся у нас.
  */
-#include <nlohmann/json.hpp>
 
 import mb.kit;
 
 namespace {
-
-using nlohmann::json;
 
 std::string urlEncode(const std::string& value) {
     std::string out;
