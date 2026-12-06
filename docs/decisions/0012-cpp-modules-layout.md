@@ -159,6 +159,64 @@ implementation partition GCC 16.2 не принимает («exposes TU-local en
 см. п. 7 «Решения»); поэтому шпилька `mb.http_shared.hpp` остаётся, а
 boost-зависимые `mb.http`-юниты — implementation units.
 
+## Отказ iOS-спайка MOD-4-1: mbcore остаётся на заголовках
+
+§MOD-4-1 (`docs/specs/modules.md`) — gate-спайк: перевести **только** `mbcore.models`
+и `mbcore.http` на C++-модули (интерфейсные юниты + implementation partition
+`mbcore.http:posix`) и проверить сборку под iOS (Xcode 26, device + simulator,
+Debug/Release, Xcode-генератор) **до** полной конвертации mbcore. Linux-часть спайка
+собрана и зелёная (`mbcore` 4/4, сервер 6/6, e2e «PLUGINS E2E OK»), но iOS-гейт
+**красный по вине тулчейна**, а не кода спайка.
+
+**Evidence (GitHub Actions, репозиторий `norwend/musicbox`):**
+
+- Gate на спайке: RUN [47648897673](https://github.com/norwend/musicbox/actions/runs/47648897673),
+  job `ios` [146080153899](https://github.com/norwend/musicbox/actions/runs/47648897673/job/146080153899) — **failed**.
+- Apple Clang spike (изолированные минимальные модульные юниты): RUN
+  [47651462731](https://github.com/norwend/musicbox/actions/runs/47651462731) — шаги
+  «Native modules» и «Compiler-only probes» **failed** (все 15 вариантов).
+- Версии: Xcode 26.6 (17F113), Apple clang 21.0.0, CMake 4.5.1.
+
+**Точные причины:**
+
+1. **В Xcode-тулчейне нет `clang-scan-deps`.** CMake 4.5.1 не может построить
+   импорт-граф и отказывается: «compiler does not provide a way to discover the
+   import graph dependencies». Без сканера C++-модули для AppleClang в CMake
+   не поддерживаются в принципе.
+2. **Apple Clang 21.0.0 не парсит named modules**: `expected template`,
+   `unknown type name 'module'` — все 15 вариантов минимальных юнитов
+   (интерфейс `export module M;`, implementation unit `module M;`, partitions,
+   импорты) дают parse-ошибки; `import std;` тоже не парсится. Это отсутствие
+   поддержки синтаксиса C++20/23-модулей в Apple-компиляторе, а не частичная
+   реализация.
+3. **Путь «CMake + Ninja для iOS» не годится как обход Xcode-генератора**: сканера
+   в тулчейне нет, а CMake поддерживает сканирование модулей только генераторами
+   Ninja / Ninja Multi-Config / Visual Studio (Xcode-генератор не поддерживает
+   C++-модули вовсе). iOS-сборка `mbcore` в CI — `cmake -G Xcode` со step
+   «Build mbcore for iOS (device + simulator)».
+
+**Откат по праву §MOD-4-1** («красный (Xcode-generator не тянет
+CXX_MODULES/header units) → откат на заголовки для mbcore целиком»):
+
+- `mbcore` откачен на заголовки; ветка `feat/mod-4-1` сброшена на `main` —
+  диффа по `core/` нет (итог ветки — только docs-only коммит с этой записью).
+- **MOD-4-2 отменена**: полная конвертация mbcore на модули не выполняется.
+  `mbcore` остаётся на `.hpp`-заголовках; iOS/Swift-клиент продолжает работать
+  через стабильный C-API `core/include/mbcore/capi.h` (ABI v3, не менялся).
+- Серверная модулизация (MOD-1…MOD-3, SDK/примеры) от этого отказа не зависит
+  и выполнена по своим правилам (см. разделы выше).
+
+**Условие возврата к MOD-4** (пересмотр — отдельной задачей/решением владельца):
+
+1. Apple Clang получает поддержку C++20/23 named modules (`export module`,
+   `import`), а CMake — AppleClang-сканирование модулей (`clang-scan-deps` в
+   Xcode-тулчейне и поддержка модулей Xcode-генератором); **или**
+2. отдельное решение о сборке `mbcore` для iOS через Homebrew LLVM (Clang с
+   модулями) с линковкой в Xcode-приложение, которое остаётся на AppleClang;
+   требует проверки совместимости ABI/рантайма libc++ и отдельного CI-джоба.
+
+До выполнения любого из условий `mbcore` на модули не переводится.
+
 ## Последствия
 
 Правило для всех будущих модулей сервера (по итогам спайка MOD-1-1 и решения
@@ -185,3 +243,7 @@ boost-зависимые `mb.http`-юниты — implementation units.
    `boost::intrusive`, см. п. 7 «Решения»): такие файлы остаются implementation
    units; partitions — только для кода, который не инстанцирует boost-шаблоны в
    purview. Ограничение снимается при обновлении тулчейна отдельной задачей.
+9. **`mbcore` остаётся на заголовках** (см. раздел «Отказ iOS-спайка MOD-4-1»):
+   Apple Clang 21.0.0 / Xcode 26.6 не поддерживают named modules, в Xcode-тулчейне
+   нет `clang-scan-deps`; MOD-4-2 отменена. Возврат к конвертации — только при
+   выполнении условия возврата из того же раздела.
