@@ -39,20 +39,90 @@ struct ArtworkView: View {
             image = nil
             return
         }
-        // BUG-9: обложка не должна «теряться» из-за транзиентного сбоя сети —
-        // до 3 попыток с паузой 2 с; успех прекращает попытки (заглушка — после).
-        for attempt in 1...3 {
-            do {
-                let file = try await model.artworkFile(forArtworkID: artworkID)
-                image = UIImage(contentsOfFile: file.path)
-                if image != nil { return }
-                print("[artwork] failed to decode \(file.path) (artworkID=\(artworkID))")
-            } catch {
-                image = nil
-                print("[artwork] fetch failed for artworkID=\(artworkID) (attempt \(attempt)/3): \(error)")
-            }
-            try? await Task.sleep(for: .seconds(2))
-            if Task.isCancelled { return }
-        }
+        image = await loadArtworkImage(artworkID: artworkID, model: model)
     }
+}
+
+/// BUG-11 follow-up 5: квадратная область обложки полного плеера (ширину окно−32
+/// задаёт VStack с padding 16). Картинка вписывается aspect-fit (без кропа), поля
+/// letterbox непрозрачны (цвет фона, по умолчанию systemGroupedBackground), а
+/// r8 continuous применяется к самому artwork, а не к квадратному контейнеру.
+struct SquareArtworkView: View {
+    @Environment(AppModel.self) private var model
+    let artworkID: String?
+    /// Готовая картинка (например, из PlayerState.artwork); если нет — грузим по artworkID.
+    var image: UIImage? = nil
+    /// Непрозрачный фон полей вписывания; по умолчанию совпадает с фоном плеера.
+    var letterboxColor: Color = Color(.systemGroupedBackground)
+    var cornerRadius: CGFloat = 8
+
+    @State private var loadedImage: UIImage?
+
+    private var displayedImage: UIImage? { image ?? loadedImage }
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = max(min(geo.size.width, geo.size.height), 1)
+            ZStack {
+                letterboxColor
+                if let displayedImage {
+                    artwork(displayedImage, side: side)
+                } else {
+                    Image(systemName: "opticaldisc")
+                        .font(.system(size: max(side * 0.18, 20)))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: side, height: side)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .task(id: artworkID) { await load() }
+    }
+
+    /// Artwork вписывается в квадрат с сохранением пропорций; clip r8 — на самой
+    /// картинке (её видимом прямоугольнике), а не на квадрате-контейнере.
+    private func artwork(_ image: UIImage, side: CGFloat) -> some View {
+        let ratio = image.size.width / max(image.size.height, 1)
+        let fitted = ratio >= 1
+            ? CGSize(width: side, height: side / ratio)
+            : CGSize(width: side * ratio, height: side)
+        return Image(uiImage: image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: fitted.width, height: fitted.height)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+
+    @MainActor
+    private func load() async {
+        if image != nil {
+            loadedImage = nil
+            return
+        }
+        guard let artworkID else {
+            loadedImage = nil
+            return
+        }
+        loadedImage = await loadArtworkImage(artworkID: artworkID, model: model)
+    }
+}
+
+/// BUG-9: обложка не должна «теряться» из-за транзиентного сбоя сети —
+/// до 3 попыток с паузой 2 с; успех прекращает попытки (заглушка — после).
+@MainActor
+private func loadArtworkImage(artworkID: String, model: AppModel) async -> UIImage? {
+    for attempt in 1...3 {
+        do {
+            let file = try await model.artworkFile(forArtworkID: artworkID)
+            if let image = UIImage(contentsOfFile: file.path) {
+                return image
+            }
+            print("[artwork] failed to decode \(file.path) (artworkID=\(artworkID))")
+        } catch {
+            print("[artwork] fetch failed for artworkID=\(artworkID) (attempt \(attempt)/3): \(error)")
+        }
+        try? await Task.sleep(for: .seconds(2))
+        if Task.isCancelled { return nil }
+    }
+    return nil
 }

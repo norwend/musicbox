@@ -78,23 +78,15 @@ struct PlayerView: View {
             .ignoresSafeArea()
     }
 
-    /// BUG-11: ограниченный квадрат — ширина окно−32 за счёт padding 16 у VStack;
-    /// картинка рисуется ВНУТРИ рамки, r8 continuous по всем сторонам; высота
-    /// подстраивается под доступное место (aspectRatio .fit), cover не full-screen.
+    /// BUG-11 follow-up 5: квадрат со стороной окно−32 (padding 16 у VStack);
+    /// картинка вписывается aspect-fit (без кропа), поля letterbox непрозрачны
+    /// (совпадают с фоном плеера), r8 continuous — на самом artwork, а не на
+    /// квадратном контейнере. Cover не full-screen и не выходит за ширину контента.
     private var cover: some View {
-        Color.clear
-            .aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: .infinity)
-            .overlay {
-                if let artwork = model.player.artwork {
-                    Image(uiImage: artwork)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    ArtworkView(artworkID: model.artworkID(forTrack: track))
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        SquareArtworkView(
+            artworkID: model.artworkID(forTrack: track),
+            image: model.player.artwork,
+            cornerRadius: 8)
             .gesture(
                 DragGesture(minimumDistance: 60)
                     .onEnded { value in
