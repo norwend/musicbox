@@ -159,7 +159,7 @@ void testQueueUpcoming() {
     const auto all = q.upcoming();
     CHECK(all.size() == tracks.size());
     CHECK(q.currentIndex() == std::nullopt);
-    CHECK(q.current() == nullptr);
+    CHECK(!q.current().has_value());
 
     // Порядок upcoming совпадает с последовательностью next().
     std::vector<std::int64_t> by_next;

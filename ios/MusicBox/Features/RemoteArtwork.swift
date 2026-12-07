@@ -107,12 +107,14 @@ struct SquareArtworkView: View {
     }
 }
 
-/// BUG-9: обложка не должна «теряться» из-за транзиентного сбоя сети —
-/// до 3 попыток с паузой 2 с; успех прекращает попытки (заглушка — после).
+/// BUG-22: обложка не должна «теряться» из-за транзиентного сбоя сети — 1 попытка
+/// и 4 повтора с паузами 2/5/15/30 c; успех прекращает попытки (заглушка — после).
+/// ASYNC-2: вызов идёт через единственный конкурентный client, UI не блокируется.
 @MainActor
 private func loadArtworkImage(artworkID: String, model: AppModel) async -> UIImage? {
     var lastError: Error?
-    for attempt in 1...3 {
+    let delays: [Int] = [2, 5, 15, 30]  // паузы после неудачных попыток (BUG-22)
+    for attempt in 1...(delays.count + 1) {
         do {
             let file = try await model.artworkFile(forArtworkID: artworkID)
             if let image = UIImage(contentsOfFile: file.path) {
@@ -121,9 +123,12 @@ private func loadArtworkImage(artworkID: String, model: AppModel) async -> UIIma
             print("[artwork] failed to decode \(file.path) (artworkID=\(artworkID))")
         } catch {
             lastError = error
-            print("[artwork] fetch failed for artworkID=\(artworkID) (attempt \(attempt)/3): \(error)")
+            print("[artwork] fetch failed for artworkID=\(artworkID) " +
+                  "(attempt \(attempt)/\(delays.count + 1)): \(error)")
         }
-        try? await Task.sleep(for: .seconds(2))
+        if Task.isCancelled { return nil }
+        if attempt > delays.count { break }
+        try? await Task.sleep(for: .seconds(delays[attempt - 1]))
         if Task.isCancelled { return nil }
     }
     // LOG-4: в лог приложения — только после исчерпания всех ретраев.

@@ -5,23 +5,27 @@
 namespace MBCore {
 
 void Queue::clear() {
+    std::scoped_lock lock(mutex_);
     tracks_.clear();
     order_.clear();
     current_.reset();
 }
 
 void Queue::setTracks(std::vector<Track> tracks) {
+    std::scoped_lock lock(mutex_);
     tracks_ = std::move(tracks);
     current_.reset();
     rebuildOrder();
 }
 
 void Queue::append(Track track) {
+    std::scoped_lock lock(mutex_);
     tracks_.push_back(std::move(track));
     rebuildOrder();
 }
 
 void Queue::insert(std::size_t index, Track track) {
+    std::scoped_lock lock(mutex_);
     index = std::min(index, tracks_.size());
     tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(index), std::move(track));
     if (current_ && index <= *current_) ++*current_;
@@ -29,6 +33,7 @@ void Queue::insert(std::size_t index, Track track) {
 }
 
 void Queue::remove(std::size_t index) {
+    std::scoped_lock lock(mutex_);
     if (index >= tracks_.size()) return;
     tracks_.erase(tracks_.begin() + static_cast<std::ptrdiff_t>(index));
     if (tracks_.empty()) {
@@ -43,12 +48,14 @@ void Queue::remove(std::size_t index) {
     rebuildOrder();
 }
 
-const Track* Queue::current() const {
-    if (!current_ || *current_ >= tracks_.size()) return nullptr;
-    return &tracks_[*current_];
+std::optional<Track> Queue::current() const {
+    std::scoped_lock lock(mutex_);
+    if (!current_ || *current_ >= tracks_.size()) return std::nullopt;
+    return tracks_[*current_];
 }
 
 std::vector<Track> Queue::upcoming() const {
+    std::scoped_lock lock(mutex_);
     std::vector<Track> result;
     if (tracks_.empty()) return result;
     std::size_t start = 0;
@@ -64,12 +71,16 @@ std::vector<Track> Queue::upcoming() const {
 }
 
 void Queue::setShuffle(bool on, unsigned seed) {
+    std::scoped_lock lock(mutex_);
     shuffle_ = on;
     rng_.seed(seed);
     rebuildOrder();
 }
 
-void Queue::setRepeat(RepeatMode mode) { repeat_ = mode; }
+void Queue::setRepeat(RepeatMode mode) {
+    std::scoped_lock lock(mutex_);
+    repeat_ = mode;
+}
 
 void Queue::rebuildOrder() {
     order_.resize(tracks_.size());
@@ -102,6 +113,7 @@ std::optional<std::size_t> Queue::previousIndex() {
 }
 
 std::optional<Track> Queue::next() {
+    std::scoped_lock lock(mutex_);
     const auto index = nextIndex();
     if (!index) return std::nullopt;
     current_ = *index;
@@ -109,6 +121,7 @@ std::optional<Track> Queue::next() {
 }
 
 std::optional<Track> Queue::previous() {
+    std::scoped_lock lock(mutex_);
     const auto index = previousIndex();
     if (!index) return std::nullopt;
     current_ = *index;
@@ -116,14 +129,23 @@ std::optional<Track> Queue::previous() {
 }
 
 bool Queue::select(std::size_t index) {
+    std::scoped_lock lock(mutex_);
     if (index >= tracks_.size()) return false;
     current_ = index;
     return true;
 }
 
 std::optional<Track> Queue::advanceAfterFinish() {
-    if (repeat_ == RepeatMode::one && current_) return tracks_[*current_];
-    return next();
+    std::scoped_lock lock(mutex_);
+    // next() здесь вызывать нельзя: он берёт тот же std::mutex (рекурсивный lock
+    // был бы UB), поэтому повторяем его тело через приватный nextIndex().
+    if (repeat_ == RepeatMode::one && current_ && *current_ < tracks_.size()) {
+        return tracks_[*current_];
+    }
+    const auto index = nextIndex();
+    if (!index) return std::nullopt;
+    current_ = *index;
+    return tracks_[*index];
 }
 
 }  // namespace mbcore
