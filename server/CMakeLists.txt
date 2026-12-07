@@ -104,5 +104,21 @@ add_executable(mb-logging-tests tests/test_logging.cpp)
 target_link_libraries(mb-logging-tests PRIVATE mb_modules)
 add_test(NAME mb-logging-tests COMMAND mb-logging-tests)
 
+# ASYNC-3: ограниченный пул потоков (submit/overflow).
+find_package(Threads REQUIRED)
+add_executable(mb-threadpool-tests tests/test_threadpool.cpp)
+target_link_libraries(mb-threadpool-tests PRIVATE mb_modules Threads::Threads)
+add_test(NAME mb-threadpool-tests COMMAND mb-threadpool-tests)
+
+# ASYNC-6: WAL/busy_timeout при открытии БД (параллельные пишущий/читающий).
+add_executable(mb-db-wal-tests tests/test_db_wal.cpp)
+target_link_libraries(mb-db-wal-tests PRIVATE mb_modules Threads::Threads)
+add_test(NAME mb-db-wal-tests COMMAND mb-db-wal-tests)
+
+# ASYNC-4: лимит тела запроса 512 МБ (upload читается целиком).
+add_executable(mb-body-limit-tests tests/test_body_limit.cpp)
+target_link_libraries(mb-body-limit-tests PRIVATE mb_modules)
+add_test(NAME mb-body-limit-tests COMMAND mb-body-limit-tests)
+
 add_executable(mb-ws-probe tests/ws_probe.cpp)
 target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)

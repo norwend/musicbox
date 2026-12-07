@@ -12,6 +12,7 @@ module;
 export module mb.db;
 
 export import std;
+import mb.core;
 
 export namespace Mb {
 
@@ -196,7 +197,17 @@ public:
     explicit Db(const std::filesystem::path& file)
         : data_dir_(file.parent_path()), db_(open(file)) {
         registerFunctions(db_);
-        exec("PRAGMA journal_mode=WAL;");
+        // ASYNC-6: WAL + busy_timeout + synchronous=NORMAL — параллельные пишущий
+        // и читающий не получают «database is locked»; файлы -wal/-shm штатны.
+        // Ошибки PRAGMA — лог, не падать (БД уже открыта).
+        for (const char* pragma : {"PRAGMA journal_mode=WAL;", "PRAGMA busy_timeout=5000;",
+                                   "PRAGMA synchronous=NORMAL;"}) {
+            try {
+                exec(pragma);
+            } catch (const std::exception& e) {
+                Mb::logWarn(std::string("sqlite: ") + pragma + " failed: " + e.what());
+            }
+        }
         exec("PRAGMA foreign_keys=ON;");
         exec(R"(
             CREATE TABLE IF NOT EXISTS artists (
