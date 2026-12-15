@@ -45,12 +45,13 @@ public:
 
     std::string manifest() const override {
         return R"({
-  "schema": 1,
-  "abi": 3,
+  "schema": 2,
+  "abi": 4,
   "id": "org.musicbox.${name}",
   "name": "${name}",
   "version": "0.1.0",
-  "capabilities": [],
+  "events": [],
+  "contributes": {},
   "formSchema": {"type": "object", "properties": {}},
   "permissions": ["network"],
   "runtime": "shared",
@@ -58,12 +59,19 @@ public:
 })";
     }
 
-    // Примеры переопределений (нужное — раскомментируйте):
+    // Примеры переопределений ABI v4 (нужное — раскомментируйте):
     // std::string metadataSearch(const std::string& query_json) override { ... }
     // std::string importSubmit(const std::string& params_json,
     //                          const std::string& staging_dir) override { ... }
     // void configure(const std::string& config_json) override { ... }
     // void init(Mb::Ctx* ctx) override { Mb::Addon::init(ctx); ... }
+    // void onEvent(const std::string& type, const std::string& data_json) override { ... }
+    // std::string feed(const std::string& query_json) override { ... }
+    // std::string trackMenu(const std::string& track_json) override { ... }
+    // std::string profileMenu() override { ... }
+    // std::string serverMenu() override { ... }
+    // std::string action(const std::string& action_id,
+    //                    const std::string& payload_json) override { ... }
 };
 
 }  // namespace
@@ -123,7 +131,7 @@ EOF
 
     cat > "$dir/tests.txt" <<'EOF'
 # Формат: <op>	<args JSON>	<ожидаемая подстрока> (пусто = ожидается пустой результат)
-# Операции харнесса: metadataSearch, metadataFetch, importSubmit, configure, notify, scrobble.
+# Операции харнесса: metadataSearch, metadataFetch, importSubmit, configure, event, feed, trackMenu, profileMenu, serverMenu, action.
 metadataSearch	{"query":"test"}
 EOF
 

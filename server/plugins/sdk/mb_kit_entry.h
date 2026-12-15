@@ -7,15 +7,15 @@
  *
  * Автор пишет класс и одну строку:
  *     MB_PLUGIN(MyAddon);
- * — без extern "C", без MbPluginV1, без атрибутов видимости. Символ mbPluginEntry
+ * — без extern "C", без MbPluginV2, без атрибутов видимости. Символ mbPluginEntry
  * остаётся экспортируемым (загрузчик ядра ищет символ mbPluginEntry): C-линковка + default visibility
- * выдаются макросом. MbPluginV1 и Mb::Bridge видны из `import mb.kit;`.
+ * выдаются макросом. MbPluginV2 и Mb::Bridge видны из `import mb.kit;`.
  */
 #ifndef MB_KIT_ENTRY_H
 #define MB_KIT_ENTRY_H
 
 #define MB_PLUGIN(AddonClass)                                                     \
     extern "C" __attribute__((visibility("default")))                             \
-    const MbPluginV1* mbPluginEntry() { return Mb::Bridge<AddonClass>::vtable(); }
+    const MbPluginV2* mbPluginEntry() { return Mb::Bridge<AddonClass>::vtable(); }
 
 #endif  // MB_KIT_ENTRY_H

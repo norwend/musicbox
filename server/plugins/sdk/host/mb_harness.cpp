@@ -1,12 +1,13 @@
-/* mb_harness.cpp — локальный тест-драйвер аддонов (часть SDK).
+/* mb_harness.cpp — локальный тест-драйвер аддонов (часть SDK, ABI v4).
  *
  * Запуск: mb_harness <Addon.so> <tests.txt>
  * Формат tests.txt — строки, поля через TAB:
  *     <op>	<args JSON>	<ожидаемая подстрока>
  * Пустая третья колонка означает «ожидается пустой результат».
  *
- * Операции: metadataSearch, metadataFetch, importSubmit, configure, notify,
- * scrobble (ops v1). dlopen/dlsym в репозитории живут только здесь и в
+ * Операции ABI v4: metadataSearch, metadataFetch, importSubmit, configure,
+ * event, feed, trackMenu, profileMenu, serverMenu, action.
+ * dlopen/dlsym в репозитории живут только здесь и в
  * server/src/mb.plugins_impl.cpp — аддоны точку входа не пишут (MB_PLUGIN).
  */
 import mb.plugin;
@@ -38,8 +39,11 @@ int main(int argc, char* argv[]) {
     auto* entry = reinterpret_cast<MbPluginEntryFn>(dlsym(handle, "mbPluginEntry"));
     if (!entry) { std::cerr << "dlsym: " << dlerror() << "\n"; return 1; }
 
-    const MbPluginV1* p = entry();
-    std::printf("Addon: %s\n", p->manifestJson());
+    const MbPluginV2* p = entry();
+    char* manifest = nullptr;
+    int manifest_rc = p->manifest ? p->manifest(&manifest) : -1;
+    std::printf("Addon: %s\n", manifest_rc == 0 && manifest ? manifest : "(no manifest)");
+    if (manifest) std::free(manifest);
 
     MbCtxV1 ctx{};
     ctx.log = logCb;
@@ -63,12 +67,28 @@ int main(int argc, char* argv[]) {
         char* out = nullptr;
         char* err = nullptr;
         int rc = -1;
-        if (op == "metadataSearch") rc = p->ops.metadataSearch(&ctx, args.c_str(), &out, &err);
-        else if (op == "metadataFetch") rc = p->ops.metadataFetch(&ctx, args.c_str(), &out, &err);
-        else if (op == "importSubmit") rc = p->ops.importSubmit(&ctx, args.c_str(), "", &out, &err);
-        else if (op == "configure") rc = p->configure(&ctx, args.c_str());
-        else if (op == "notify") rc = p->ops.notify(&ctx, args.c_str(), &err);
-        else if (op == "scrobble") rc = p->ops.scrobble(&ctx, args.c_str(), &err);
+        if (op == "metadataSearch") rc = p->metadataSearch(args.c_str(), &out, &err);
+        else if (op == "metadataFetch") rc = p->metadataFetch(args.c_str(), &out, &err);
+        else if (op == "importSubmit") rc = p->importSubmit(args.c_str(), "", &out, &err);
+        else if (op == "configure") rc = p->configure(args.c_str());
+        else if (op == "event") {
+            // args: "<type>" или "<type> <data_json>"; data по умолчанию "{}".
+            const auto space = args.find(' ');
+            const std::string type = args.substr(0, space);
+            const std::string data = space == std::string::npos ? "{}" : args.substr(space + 1);
+            rc = p->event(type.c_str(), data.c_str(), &err);
+        }
+        else if (op == "feed") rc = p->feed(args.c_str(), &out, &err);
+        else if (op == "trackMenu") rc = p->trackMenu(args.c_str(), &out, &err);
+        else if (op == "profileMenu") rc = p->profileMenu(&out, &err);
+        else if (op == "serverMenu") rc = p->serverMenu(&out, &err);
+        else if (op == "action") {
+            // args: "<action_id>" или "<action_id> <payload_json>".
+            const auto space = args.find(' ');
+            const std::string action_id = args.substr(0, space);
+            const std::string payload = space == std::string::npos ? "{}" : args.substr(space + 1);
+            rc = p->action(action_id.c_str(), payload.c_str(), &out, &err);
+        }
         else { std::printf("  FAIL line %d: unknown op '%s'\n", lineno, op.c_str()); ++failed; continue; }
 
         const bool ok = (rc == 0) && ((expect.empty() && !out) || (out && std::strstr(out, expect.c_str())));
@@ -82,7 +102,7 @@ int main(int argc, char* argv[]) {
         if (err) std::free(err);
     }
 
-    p->shutdown(&ctx);
+    p->shutdown();
     dlclose(handle);
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed == 0 ? 0 : 1;

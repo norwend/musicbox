@@ -1,7 +1,10 @@
-/* mb.kit.cppm — эргономичный слой SDK для авторов аддонов.
+/* mb.kit.cppm — эргономичный слой SDK для авторов аддонов (ABI v4).
  *
- * ABI — в `mb.plugin` (C-граница, extern "C" точка входа); здесь — C++-удобства:
+ * ABI — в `mb.plugin` (C-граница ABI v4, extern "C" точка входа); здесь — C++-удобства:
  *   - автор наследуется от Mb::Addon и переопределяет нужные методы (std::string, JSON);
+ *   - PLUG-3: onEvent вызывается синхронно в потоке публикатора и обязан
+ *     вернуться < 1 c; сеть — через httpGet/httpRequest (короткие запросы),
+ *     долгую работу — в свой фоновый поток;
  *   - исключения не пересекают границу — мост Mb::Bridge ловит, пишет текст в err и коды;
  *   - память (malloc/free для char**) — за мостом;
  *   - `export import std;` и `export import mb.json;` — аддону достаточно
@@ -38,7 +41,7 @@ public:
     virtual ~Addon() = default;
 
     virtual std::string id() const = 0;                    /* для логов */
-    virtual std::string manifest() const { return "{}"; }  /* JSON-манифест §3 */
+    virtual std::string manifest() const { return "{}"; }  /* JSON-манифест schema 2 */
 
     virtual void init(MbCtxV1* ctx) { ctx_ = ctx; }
     virtual void configure(const std::string& config_json) { (void)config_json; }
@@ -57,10 +60,35 @@ public:
         (void)staging_dir;
         return {};
     }
-    virtual void scrobble(const std::string& event_json) { (void)event_json; }
-    virtual void notify(const std::string& event_json) { (void)event_json; }
-    virtual std::string recommend(const std::string& query_json) {
+
+    /* PLUG-3: событие шины, на которое аддон подписан в манифесте. Вызывается
+       синхронно в потоке публикатора. Колбэк обязан вернуться < 1 c; долгую
+       работу (сеть сверх короткого запроса) — в фоновый поток аддона или job. */
+    virtual void onEvent(const std::string& type, const std::string& data_json) {
+        (void)type;
+        (void)data_json;
+    }
+
+    /* PLUG-4: секция ленты. query_json = {"limit":10}; пустая строка — секции нет. */
+    virtual std::string feed(const std::string& query_json) {
         (void)query_json;
+        return {};
+    }
+
+    /* PLUG-5: пункты меню трека. track_json — Track JSON; пусто — пунктов нет. */
+    virtual std::string trackMenu(const std::string& track_json) {
+        (void)track_json;
+        return {};
+    }
+
+    /* PLUG-6: пункты меню профиля/сервера. Пусто — пунктов нет. */
+    virtual std::string profileMenu() { return {}; }
+    virtual std::string serverMenu() { return {}; }
+
+    /* PLUG-5-2: действие пункта меню. Пустой объект "{}" — ничего не показывать. */
+    virtual std::string action(const std::string& action_id, const std::string& payload_json) {
+        (void)action_id;
+        (void)payload_json;
         return {};
     }
 
@@ -159,7 +187,7 @@ private:
     }
 };
 
-/* Мост класс → vtable: исключения конвертируются в коды + текст err. */
+/* Мост класс → vtable v4: исключения конвертируются в коды + текст err. */
 template <class T>
 class Bridge {
     static T& instance() { static T t; return t; }
@@ -170,10 +198,20 @@ class Bridge {
         return -3;
     }
 
-    static const char* manifestCb() {
-        static std::string s;
-        try { s = instance().manifest(); } catch (...) { s = "{}"; }
-        return s.c_str();
+    static int manifestCb(char** out) {
+        if (!out) return -1;
+        *out = nullptr;
+        try {
+            std::string r = instance().manifest();
+            if (!r.empty()) *out = take(std::move(r));
+            return 0;
+        } catch (const std::exception& e) {
+            instance().log(2, std::string("exception: ") + e.what());
+            return -3;
+        } catch (...) {
+            instance().log(2, "exception: unknown error");
+            return -3;
+        }
     }
 
     static int initCb(MbCtxV1* ctx) {
@@ -182,20 +220,17 @@ class Bridge {
         catch (...) { return report("unknown error", nullptr); }
     }
 
-    static int configureCb(MbCtxV1* ctx, const char* json) {
-        (void)ctx;
+    static int configureCb(const char* json) {
         try { instance().configure(json ? json : ""); return 0; }
         catch (const std::exception& e) { return report(e.what(), nullptr); }
         catch (...) { return report("unknown error", nullptr); }
     }
 
-    static void shutdownCb(MbCtxV1* ctx) {
-        (void)ctx;
+    static void shutdownCb() {
         try { instance().shutdown(); } catch (...) {}
     }
 
-    static int searchCb(MbCtxV1* ctx, const char* query, char** out, char** err) {
-        (void)ctx;
+    static int searchCb(const char* query, char** out, char** err) {
         if (!out) return -1;
         *out = nullptr;
         try {
@@ -207,8 +242,7 @@ class Bridge {
         catch (...) { return report("unknown error", err); }
     }
 
-    static int fetchCb(MbCtxV1* ctx, const char* mbids, char** out, char** err) {
-        (void)ctx;
+    static int fetchCb(const char* mbids, char** out, char** err) {
         if (!out) return -1;
         *out = nullptr;
         try {
@@ -220,9 +254,7 @@ class Bridge {
         catch (...) { return report("unknown error", err); }
     }
 
-    static int importCb(MbCtxV1* ctx, const char* params, const char* staging,
-                        char** out, char** err) {
-        (void)ctx;
+    static int importCb(const char* params, const char* staging, char** out, char** err) {
         if (!out) return -1;
         *out = nullptr;
         try {
@@ -234,17 +266,9 @@ class Bridge {
         catch (...) { return report("unknown error", err); }
     }
 
-    static int scrobbleCb(MbCtxV1* ctx, const char* event, char** err) {
-        (void)ctx;
-        try { instance().scrobble(event ? event : ""); return 0; }
-        catch (const std::exception& e) { return report(e.what(), err); }
-        catch (...) { return report("unknown error", err); }
-    }
-
-    static int notifyCb(MbCtxV1* ctx, const char* event, char** err) {
-        (void)ctx;
+    static int eventCb(const char* type, const char* data_json, char** err) {
         try {
-            instance().notify(event ? event : "");
+            instance().onEvent(type ? type : "", data_json ? data_json : "");
             return 0;
         } catch (const std::exception& e) {
             return report(e.what(), err);
@@ -253,12 +277,23 @@ class Bridge {
         }
     }
 
-    static int recommendCb(MbCtxV1* ctx, const char* query, char** out, char** err) {
-        (void)ctx;
+    static int feedCb(const char* query, char** out, char** err) {
         if (!out) return -1;
         *out = nullptr;
         try {
-            std::string r = instance().recommend(query ? query : "");
+            std::string r = instance().feed(query ? query : "");
+            if (!r.empty()) *out = take(std::move(r));
+            return 0;   /* пусто = секции нет (PLUG-4-1) */
+        }
+        catch (const std::exception& e) { return report(e.what(), err); }
+        catch (...) { return report("unknown error", err); }
+    }
+
+    static int trackMenuCb(const char* track, char** out, char** err) {
+        if (!out) return -1;
+        *out = nullptr;
+        try {
+            std::string r = instance().trackMenu(track ? track : "");
             if (!r.empty()) *out = take(std::move(r));
             return 0;
         }
@@ -266,10 +301,49 @@ class Bridge {
         catch (...) { return report("unknown error", err); }
     }
 
+    static int profileMenuCb(char** out, char** err) {
+        if (!out) return -1;
+        *out = nullptr;
+        try {
+            std::string r = instance().profileMenu();
+            if (!r.empty()) *out = take(std::move(r));
+            return 0;
+        }
+        catch (const std::exception& e) { return report(e.what(), err); }
+        catch (...) { return report("unknown error", err); }
+    }
+
+    static int serverMenuCb(char** out, char** err) {
+        if (!out) return -1;
+        *out = nullptr;
+        try {
+            std::string r = instance().serverMenu();
+            if (!r.empty()) *out = take(std::move(r));
+            return 0;
+        }
+        catch (const std::exception& e) { return report(e.what(), err); }
+        catch (...) { return report("unknown error", err); }
+    }
+
+    static int actionCb(const char* action_id, const char* payload, char** out, char** err) {
+        if (!out) return -1;
+        *out = nullptr;
+        try {
+            std::string r = instance().action(action_id ? action_id : "",
+                                              payload ? payload : "");
+            if (!r.empty()) *out = take(std::move(r));
+            return 0;   /* пусто = действии нет/неизвестно */
+        }
+        catch (const std::exception& e) { return report(e.what(), err); }
+        catch (...) { return report("unknown error", err); }
+    }
+
 public:
-    static const MbPluginV1* vtable() {
-        static const MbPluginV1 v{manifestCb, initCb, configureCb, shutdownCb,
-                                  {searchCb, fetchCb, importCb, scrobbleCb, recommendCb, notifyCb}};
+    static const MbPluginV2* vtable() {
+        static const MbPluginV2 v{manifestCb, initCb, configureCb, shutdownCb,
+                                  searchCb, fetchCb, importCb,
+                                  eventCb, feedCb, trackMenuCb,
+                                  profileMenuCb, serverMenuCb, actionCb};
         return &v;
     }
 };
