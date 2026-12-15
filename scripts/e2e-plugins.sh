@@ -335,7 +335,7 @@ case "$RECS" in *'"source":"lastfm"'*) ;;
 case "$RECS" in *'Similar One'*) ;;
     *) echo "FAIL: recommendation cards"; exit 1 ;; esac
 
-echo "== bridge.telegram: уведомление о Listen"
+echo "== telegram/xmpp: события listen.complete"
 BRIDGE_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
     -H 'Content-Type: application/json' -d '{"enabled":true}' \
     "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.bridge.telegram")
@@ -345,8 +345,8 @@ XMPP_ON=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H "$TOKEN" \
     "http://127.0.0.1:$PORT/api/v1/providers/org.musicbox.bridge.xmpp")
 [ "$XMPP_ON" = "200" ] || { echo "FAIL: enable xmpp bridge (got $XMPP_ON)"; exit 1; }
 curl -s -o /dev/null -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
-    -d '{"type":"Listen","object":{"type":"Track","id":"bridge-track","name":"Alpha","artist_credit":[{"name":"Test Artist"}]}}' \
-    "http://127.0.0.1:$PORT/api/v1/federation/publish"
+    -d '{"event":"complete","position":4,"duration":4}' \
+    "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/scrobble"
 for _ in $(seq 1 50); do
     grep -q "TELEGRAM sendMessage" build/mb-stub.log 2>/dev/null && break
     sleep 0.1
@@ -435,6 +435,9 @@ echo "== favorites + plays/recent"
 FAV_TRACK_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
     "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/favorite")
 [ "$FAV_TRACK_CODE" = "204" ] || { echo "FAIL: favorite track ($FAV_TRACK_CODE)"; exit 1; }
+for _ in $(seq 1 50); do grep -q "mock: event track.liked" "$LOG" 2>/dev/null && break; sleep 0.1; done
+grep -q "mock: event track.liked" "$LOG" 2>/dev/null \
+    || { echo "FAIL: track.liked event not delivered to mock"; tail -8 "$LOG"; exit 1; }
 FAV_ALBUM_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
     "http://127.0.0.1:$PORT/api/v1/library/albums/$ALBUM_ID/favorite")
 [ "$FAV_ALBUM_CODE" = "204" ] || { echo "FAIL: favorite album ($FAV_ALBUM_CODE)"; exit 1; }
@@ -550,10 +553,15 @@ case "$ALBUM_DETAIL" in
     *) echo "$ALBUM_DETAIL"; echo "FAIL: playable_formats"; exit 1 ;;
 esac
 
-echo "== providers?capability="
-PROV_CAP=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers?capability=metadata.lookup")
-case "$PROV_CAP" in *'org.musicbox.musicbrainz'*) ;; *) echo "$PROV_CAP"; echo "FAIL: capability filter"; exit 1 ;; esac
-case "$PROV_CAP" in *'org.musicbox.coverart'*) echo "$PROV_CAP"; echo "FAIL: filter пропустил чужой capability"; exit 1 ;; esac
+echo "== providers?capability= (производные capabilities)"
+PROV_CAP=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers?capability=feed")
+case "$PROV_CAP" in *'org.musicbox.example.mock'*) ;; *) echo "$PROV_CAP"; echo "FAIL: capability filter (feed)"; exit 1 ;; esac
+case "$PROV_CAP" in *'org.musicbox.musicbrainz'*) echo "$PROV_CAP"; echo "FAIL: filter пропустил не-feed плагин"; exit 1 ;; esac
+PROV_OLD=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/providers?capability=metadata.lookup")
+case "$PROV_OLD" in
+    *'org.musicbox.musicbrainz'*) echo "$PROV_OLD"; echo "FAIL: metadata.lookup capability must be removed"; exit 1 ;;
+    *) ;;
+esac
 
 echo "== enable"
 ENABLED=$(curl -s -X PATCH -H "$TOKEN" -H 'Content-Type: application/json' \
@@ -563,6 +571,29 @@ case "$ENABLED" in
     *'"enabled":true'*) ;;
     *) echo "FAIL: enable"; exit 1 ;;
 esac
+
+echo "== plugins v4: feed / menu / action"
+FEED=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/feed")
+echo "$FEED"
+case "$FEED" in *'"id":"plugin:org.musicbox.example.mock"'*) ;; *) echo "FAIL: /feed has no mock plugin section"; exit 1 ;; esac
+case "$FEED" in *'"id":"recent"'*) ;; *) echo "FAIL: /feed has no recent section"; exit 1 ;; esac
+case "$FEED" in *'"kind":"cards"'*) ;; *) echo "FAIL: /feed has no cards section"; exit 1 ;; esac
+MENU=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/menu")
+echo "$MENU"
+case "$MENU" in *'"plugin":"org.musicbox.example.mock"'*) ;; *) echo "$MENU"; echo "FAIL: track menu has no mock item"; exit 1 ;; esac
+case "$MENU" in *'"action_id":"share"'*) ;; *) echo "$MENU"; echo "FAIL: track menu action_id"; exit 1 ;; esac
+PROFILE_MENU=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/plugins/menu/profile")
+case "$PROFILE_MENU" in *'"plugin":"org.musicbox.example.mock"'*) ;; *) echo "$PROFILE_MENU"; echo "FAIL: profile menu"; exit 1 ;; esac
+SERVER_MENU=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/plugins/menu/server")
+case "$SERVER_MENU" in *'"plugin":"org.musicbox.example.mock"'*) ;; *) echo "$SERVER_MENU"; echo "FAIL: server menu"; exit 1 ;; esac
+ACTION=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' -d '{}' \
+    "http://127.0.0.1:$PORT/api/v1/plugins/org.musicbox.example.mock/actions/share")
+echo "$ACTION"
+case "$ACTION" in *'"toast":"Mock action: share"'*) ;; *) echo "$ACTION"; echo "FAIL: plugin action toast"; exit 1 ;; esac
+ACTION_404=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
+    -H 'Content-Type: application/json' -d '{}' \
+    "http://127.0.0.1:$PORT/api/v1/plugins/org.musicbox.example.mock/actions/nope")
+[ "$ACTION_404" = "404" ] || { echo "FAIL: unknown plugin action should be 404 ($ACTION_404)"; exit 1; }
 
 echo "== search through addon"
 SEARCH=$(curl -s -X POST -H "$TOKEN" -H 'Content-Type: application/json' \
@@ -585,6 +616,9 @@ case "$STATE" in
     *'mock-album-1'*) ;;
     *) echo "FAIL: job result"; exit 1 ;;
 esac
+for _ in $(seq 1 50); do grep -q "mock: event library.imported" "$LOG" 2>/dev/null && break; sleep 0.1; done
+grep -q "mock: event library.imported" "$LOG" 2>/dev/null \
+    || { echo "FAIL: library.imported event not delivered to mock"; tail -8 "$LOG"; exit 1; }
 
 echo "== staging import via fixtures addon"
 mkdir -p build/plugin-fixtures-src

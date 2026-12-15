@@ -128,5 +128,20 @@ add_executable(mb-auth-tests tests/test_auth.cpp)
 target_link_libraries(mb-auth-tests PRIVATE mb_modules Threads::Threads)
 add_test(NAME mb-auth-tests COMMAND mb-auth-tests)
 
+# PLUG-11: юнит-тесты плагинов v4 — тестовый аддон (ABI v4, sidecar) + пример
+# lastfm (событийная миграция). Тестовый аддон — не модуль и не пример автора.
+add_library(mb-test-plugin-v4 SHARED tests/test_addon_v4.cpp)
+target_include_directories(mb-test-plugin-v4 PRIVATE "${NLOHMANN_INCLUDE_DIR}")
+set_target_properties(mb-test-plugin-v4 PROPERTIES PREFIX "lib")
+
+# lastfm собирается собственным CMake примера (модули SDK + OpenSSL).
+add_subdirectory(plugins/examples/lastfm ${CMAKE_BINARY_DIR}/test-lastfm)
+
+add_executable(mb-plugins-tests tests/test_plugins.cpp)
+target_link_libraries(mb-plugins-tests PRIVATE mb_modules Threads::Threads)
+add_dependencies(mb-plugins-tests mb-test-plugin-v4 lastfm_addon)
+add_test(NAME mb-plugins-tests
+         COMMAND mb-plugins-tests $<TARGET_FILE:mb-test-plugin-v4> $<TARGET_FILE:lastfm_addon>)
+
 add_executable(mb-ws-probe tests/ws_probe.cpp)
 target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)
