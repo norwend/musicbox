@@ -3,6 +3,8 @@ import SwiftUI
 /// Вкладка «Настройки»: подключение, профиль, аддоны, добавление музыки, плейлисты,
 /// квоты и паки (docs/ios.md §3, ui-and-shaders.md §2).
 struct ServerView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         NavigationStack {
             List {
@@ -50,8 +52,26 @@ struct ServerView: View {
                         Label(L10n.logs, systemImage: "doc.text")
                     }
                 }
+
+                // PLUG-6: секция «Расширения» — пункты плагинов из serverMenu.
+                if !model.serverMenuItems.isEmpty {
+                    Section(L10n.extensions) {
+                        ForEach(model.serverMenuItems) { item in
+                            Button {
+                                Task {
+                                    _ = await model.runPluginAction(
+                                        pluginId: item.plugin,
+                                        actionId: item.action.actionId)
+                                }
+                            } label: {
+                                Label(item.title, systemImage: pluginSymbolName(item.symbol))
+                            }
+                        }
+                    }
+                }
             }
             .navigationTitle(L10n.settings)
+            .task { await model.loadServerMenu() }
         }
     }
 }

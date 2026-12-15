@@ -137,3 +137,32 @@ private func loadArtworkImage(artworkID: String, model: AppModel) async -> UIIma
     }
     return nil
 }
+
+/// PLUG-4-1: обложка карточки ленты по абсолютному URL (artwork_url). Сеть и
+/// дисковый кэш (artworkCacheDir, имя — хэш URL) — в AppModel.remoteArtworkImage.
+struct RemoteArtworkView: View {
+    @Environment(AppModel.self) private var model
+    let urlString: String
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                Rectangle()
+                    .fill(.quaternary)
+                    .overlay {
+                        Image(systemName: "music.note")
+                            .foregroundStyle(.secondary)
+                    }
+            }
+        }
+        .task(id: urlString) {
+            image = await model.remoteArtworkImage(urlString: urlString)
+        }
+    }
+}

@@ -247,3 +247,122 @@ struct Profile: Decodable, Sendable {
         case actor, instance
     }
 }
+
+// MARK: - Плагины v4 (PLUG-4…PLUG-6, PLUG-9)
+
+/// Ответ GET /api/v1/feed (mbcoreFeed): секции ядра и плагинов.
+struct FeedResponse: Decodable, Sendable {
+    let sections: [FeedSection]
+}
+
+/// Секция ленты. kind: recent (items — RecentPlay) или cards (items — FeedCard).
+struct FeedSection: Decodable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    let kind: String
+    let recentItems: [RecentPlay]
+    let cards: [FeedCard]
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, kind, items
+    }
+
+    init(id: String, title: String, kind: String,
+         recentItems: [RecentPlay], cards: [FeedCard]) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.recentItems = recentItems
+        self.cards = cards
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        kind = try container.decode(String.self, forKey: .kind)
+        if kind == "recent" {
+            recentItems = (try? container.decode([RecentPlay].self, forKey: .items)) ?? []
+            cards = []
+        } else {
+            recentItems = []
+            cards = (try? container.decode([FeedCard].self, forKey: .items)) ?? []
+        }
+    }
+
+    var isEmpty: Bool { recentItems.isEmpty && cards.isEmpty }
+}
+
+/// Карточка секции cards (PLUG-4-1): album/track/text. Схема расширяема:
+/// неизвестный type декодируется и отфильтровывается в AppModel.loadFeed.
+struct FeedCard: Decodable, Identifiable, Sendable {
+    let type: String
+    let itemID: String?
+    let title: String?
+    let artist: String?
+    let subtitle: String?
+    let extra: String?
+    let artworkURL: String?
+    let text: String?
+    let action: FeedAction?
+
+    var id: String {
+        if let itemID { return "\(type)-\(itemID)" }
+        return "\(type)-\(title ?? text ?? "")-\(artist ?? "")"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case type, title, artist, subtitle, extra, text, action
+        case itemID = "id"
+        case artworkURL = "artwork_url"
+    }
+}
+
+struct FeedAction: Decodable, Sendable {
+    let type: String?
+    let trackId: Int64?
+    let albumId: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case trackId = "track_id"
+        case albumId = "album_id"
+    }
+}
+
+/// Пункт меню плагина (PLUG-5/PLUG-6, GET /tracks/{id}/menu и /plugins/menu/*).
+struct PluginMenuItem: Decodable, Identifiable, Hashable, Sendable {
+    let plugin: String
+    let itemID: String
+    let title: String
+    let symbol: String?
+    let action: PluginMenuAction
+
+    var id: String { "\(plugin)-\(itemID)" }
+
+    enum CodingKeys: String, CodingKey {
+        case plugin, title, symbol, action
+        case itemID = "id"
+    }
+}
+
+struct PluginMenuAction: Decodable, Hashable, Sendable {
+    let type: String
+    let actionId: String
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case actionId = "action_id"
+    }
+}
+
+/// Ответ POST /api/v1/plugins/{id}/actions/{action_id}: toast/navigate или {}.
+struct PluginActionResponse: Decodable, Sendable {
+    let toast: String?
+    let navigate: PluginNavigate?
+}
+
+struct PluginNavigate: Decodable, Sendable {
+    let type: String?
+    let url: String?
+}

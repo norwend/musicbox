@@ -58,6 +58,23 @@ struct ProfileView: View {
                 LabeledContent(L10n.instance, value: model.profile?.instance ?? "—")
             }
 
+            // PLUG-6: секция «Расширения» — пункты плагинов из profileMenu.
+            if !model.profileMenuItems.isEmpty {
+                Section(L10n.extensions) {
+                    ForEach(model.profileMenuItems) { item in
+                        Button {
+                            Task {
+                                _ = await model.runPluginAction(
+                                    pluginId: item.plugin,
+                                    actionId: item.action.actionId)
+                            }
+                        } label: {
+                            Label(item.title, systemImage: pluginSymbolName(item.symbol))
+                        }
+                    }
+                }
+            }
+
             // UIX-11-2: секция «Безопасность» (смена пароля, фаза AUTH).
             Section(L10n.security) {
                 Button(L10n.changePassword) {
@@ -80,6 +97,7 @@ struct ProfileView: View {
         }
         .task {
             await model.loadProfile()
+            await model.loadProfileMenu()
         }
         .sheet(isPresented: $showNameEditor) {
             nameEditor
