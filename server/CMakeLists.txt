@@ -122,5 +122,10 @@ add_executable(mb-body-limit-tests tests/test_body_limit.cpp)
 target_link_libraries(mb-body-limit-tests PRIVATE mb_modules)
 add_test(NAME mb-body-limit-tests COMMAND mb-body-limit-tests)
 
+# AUTH-9: KDF, login/logout/change-password и Bearer-гейт через loopback HTTP.
+add_executable(mb-auth-tests tests/test_auth.cpp)
+target_link_libraries(mb-auth-tests PRIVATE mb_modules Threads::Threads)
+add_test(NAME mb-auth-tests COMMAND mb-auth-tests)
+
 add_executable(mb-ws-probe tests/ws_probe.cpp)
 target_link_libraries(mb-ws-probe PRIVATE mb_modules OpenSSL::Crypto)
