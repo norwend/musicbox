@@ -31,6 +31,9 @@ struct Config {
     std::string federation_public_key_pem;   // заполняется в main из data/federation
     std::string federation_private_key_pem;  // только для подписи исходящих
     bool auth_required = true;
+    // AUTH-4/5: имя владельца для bootstrap-токена и CLI --username.
+    // Окончательный default (--actor либо "musicbox") выставляет parseArgs.
+    std::string username{"musicbox"};
 };
 
 // --- файловый лог (LOG-1) ---

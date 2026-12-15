@@ -364,4 +364,64 @@ AuthResult authenticate(const Mb::Config& cfg, Mb::Db& db,
     return authenticateToken(cfg, db, *token);
 }
 
+// TODO(auth): rate-limiting/блокировка после N неверных попыток — НЕ делать
+// (Non-goals спецификации AUTH).
+LoginOutcome login(Mb::Db& db, const std::string& username, const std::string& password) {
+    LoginOutcome outcome;
+    const auto user = db.userByUsername(username);
+    if (!user || user->password_hash.empty()) {
+        outcome.status = db.hasConfiguredUser() ? LoginStatus::invalid_credentials
+                                                : LoginStatus::auth_not_configured;
+        return outcome;
+    }
+    if (!verifyPassword(password, user->password_hash)) {
+        outcome.status = LoginStatus::invalid_credentials;
+        return outcome;
+    }
+    const auto token = generateToken();
+    const auto expires_at = sessionExpiresAt(nowUnix());
+    db.createSession(user->id, tokenHash(token), expires_at);
+    outcome.status = LoginStatus::ok;
+    outcome.session = {token, expires_at};
+    return outcome;
+}
+
+ChangePasswordOutcome changePassword(const Mb::Config& cfg, Mb::Db& db, std::string_view token,
+                                     const std::string& old_password,
+                                     const std::string& new_password) {
+    ChangePasswordOutcome outcome;
+    // Владелец: bootstrap → cfg.username; сессионный токен → user сессии.
+    std::optional<UserRow> user;
+    if (constantTimeEqual(token, cfg.token)) {
+        user = db.userByUsername(cfg.username);
+    } else {
+        const auto session = db.sessionByTokenHash(tokenHash(std::string(token)));
+        if (session && !session->revoked && session->expires_at > nowUnix()) {
+            user = db.userById(session->user_id);
+        }
+    }
+    if (!user || user->password_hash.empty() ||
+        !verifyPassword(old_password, user->password_hash)) {
+        outcome.status = ChangePasswordStatus::invalid_credentials;
+        return outcome;
+    }
+    if (!validNewPassword(new_password)) {
+        outcome.status = ChangePasswordStatus::invalid_password;
+        return outcome;
+    }
+    const auto new_hash = hashPassword(new_password);
+    db.updatePasswordAndRevokeSessions(user->id, new_hash);
+    const auto new_token = generateToken();
+    const auto expires_at = sessionExpiresAt(nowUnix());
+    db.createSession(user->id, tokenHash(new_token), expires_at);
+    outcome.status = ChangePasswordStatus::ok;
+    outcome.session = {new_token, expires_at};
+    return outcome;
+}
+
+void logout(const Mb::Config& cfg, Mb::Db& db, std::string_view token) {
+    if (constantTimeEqual(token, cfg.token)) return;  // bootstrap не отзывается
+    db.revokeSessionByHash(tokenHash(std::string(token)));
+}
+
 }  // namespace Mb::Auth

@@ -25,6 +25,7 @@ import mb.db;
 import mb.plugins;
 import mb.jobs;
 import mb.events;
+import mb.auth;
 import :shared;
 #include "mb.http_shared.hpp"
 
@@ -190,14 +191,29 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
 
     const bool health = seg.size() == 3 && seg[2] == "healthz";
 
+    // AUTH-3/4: публичный вход — POST /api/v1/auth/login (без Bearer).
+    const bool login_post = seg.size() == 4 && seg[2] == "auth" && seg[3] == "login" &&
+                            req.method() == http::verb::post;
+
     // Публичное медиа (GET stream/preview) пускаем мимо Bearer-gate двумя
     // способами: подпись федерации (federation.md §6, одобренный подписчик) и
     // ?token= для headerless-клиентов. Остальные API — только Bearer. Порядок
-    // проверок: Bearer (authorized) → подпись → query-токен.
+    // проверок: Bearer (AUTH-3) → подпись → query-токен.
     const bool media_get = seg.size() == 5 && seg[2] == "tracks" &&
                            (seg[4] == "stream" || seg[4] == "preview") &&
                            req.method() == http::verb::get;
-    const bool bearer_ok = authorized(cfg, req);
+    bool bearer_ok = false;
+    Mb::Auth::AuthResult auth;
+    if (!cfg.auth_required || health || login_post) {
+        bearer_ok = true;
+    } else {
+        std::string authorization;
+        if (const auto it = req.find(http::field::authorization); it != req.end()) {
+            authorization = std::string(it->value());
+        }
+        auth = Mb::Auth::authenticate(cfg, database, authorization);
+        bearer_ok = auth.status == Mb::Auth::TokenStatus::ok;
+    }
     bool media_signed = false;
     bool media_token = false;
     if (!bearer_ok && media_get) {
@@ -208,8 +224,15 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
         media_token = mediaQueryTokenAuthorized(cfg, req);
     }
 
-    if (!health && !bearer_ok && !media_signed && !media_token) {
-        return sendError(sock, req, http::status::unauthorized, "bearer token required");
+    if (!bearer_ok && !media_signed && !media_token) {
+        const char* error = "invalid_token";
+        switch (auth.status) {
+            case Mb::Auth::TokenStatus::missing_token: error = "missing_token"; break;
+            case Mb::Auth::TokenStatus::invalid_token: error = "invalid_token"; break;
+            case Mb::Auth::TokenStatus::session_expired: error = "session_expired"; break;
+            case Mb::Auth::TokenStatus::ok: break;
+        }
+        return sendJson(sock, req, http::status::unauthorized, json{{"error", error}});
     }
 
     // Группы маршрутов не пересекаются; short-circuit фиксирует порядок проверок.

@@ -46,4 +46,44 @@ AuthResult authenticate(const Mb::Config& cfg, Mb::Db& db,
                         std::string_view authorization_header);
 AuthResult authenticateToken(const Mb::Config& cfg, Mb::Db& db, std::string_view token);
 
+// AUTH-4: вход владельца по логину/паролю. TODO(auth): rate-limiting/блокировка
+// после N неверных попыток — НЕ делать (Non-goals).
+enum class LoginStatus {
+    ok,
+    invalid_credentials,
+    auth_not_configured,
+};
+
+struct IssuedSession {
+    std::string token;
+    std::int64_t expires_at{};
+};
+
+struct LoginOutcome {
+    LoginStatus status{LoginStatus::invalid_credentials};
+    IssuedSession session;
+};
+
+LoginOutcome login(Mb::Db& db, const std::string& username, const std::string& password);
+
+// AUTH-4: сменить пароль и выдать новую сессию; все прежние сессии (включая
+// текущую) отзываются. Для bootstrap-токена пользователь — cfg.username.
+enum class ChangePasswordStatus {
+    ok,
+    invalid_credentials,
+    invalid_password,
+};
+
+struct ChangePasswordOutcome {
+    ChangePasswordStatus status{ChangePasswordStatus::invalid_credentials};
+    IssuedSession session;
+};
+
+ChangePasswordOutcome changePassword(const Mb::Config& cfg, Mb::Db& db, std::string_view token,
+                                     const std::string& old_password,
+                                     const std::string& new_password);
+
+// AUTH-4: logout отзывает текущую сессию; bootstrap-токен не отзывается.
+void logout(const Mb::Config& cfg, Mb::Db& db, std::string_view token);
+
 }  // namespace Mb::Auth

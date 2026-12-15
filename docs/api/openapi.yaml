@@ -16,7 +16,7 @@ info:
     Ошибки: RFC 7807 `application/problem+json`. Пагинация: курсорная (`cursor`, `limit`, `next_cursor`).
 
     Маршруты, помеченные `x-plan`, ещё не реализованы в коде — это план по
-    `docs/specs/auth.md` (AUTH-4), `docs/specs/plugins-v4.md` (PLUG-4…PLUG-6) и
+    `docs/specs/plugins-v4.md` (PLUG-4…PLUG-6) и
     `docs/specs/ui-spec.md` §18 (API-1).
 servers:
   - url: https://{host}
@@ -55,14 +55,12 @@ paths:
                   status: { type: string, example: ok }
                   version: { type: string }
 
-  # ---- авторизация владельца (план: AUTH-4, фаза 5) ----
+  # ---- авторизация владельца (AUTH-4, реализовано) ----
   /api/v1/auth/login:
-    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
     post:
       tags: [auth]
       operationId: authLogin
-      x-plan: AUTH-4
-      summary: Вход владельца по паролю (план, AUTH-4)
+      summary: Вход владельца по паролю (AUTH-4)
       security: []
       requestBody:
         required: true
@@ -81,47 +79,47 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [token, expires_at]
+                required: [token, expires_at, profile]
                 properties:
                   token: { type: string }
                   expires_at: { type: integer, format: int64, description: "unix-время" }
                   profile: { $ref: "#/components/schemas/Profile" }
         "400":
-          description: "invalid_request (нет username/password или это не строки)"
+          description: "invalid_request (нет username/password, это не строки или пустой username)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
         "401":
-          description: "invalid_credentials"
+          description: "invalid_credentials (неверные имя пользователя или пароль)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
         "503":
           description: "auth_not_configured (пароль не задан при старте)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
 
   /api/v1/auth/logout:
-    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
     post:
       tags: [auth]
       operationId: authLogout
-      x-plan: AUTH-4
-      summary: Выход — отзыв текущей сессии (план, AUTH-4)
+      summary: Выход — отзыв текущей сессии (AUTH-4)
       security: [{ BearerAuth: [] }]
       responses:
         "204":
           description: Сессия помечена revoked (bootstrap-токен не отзывается)
-        "401": { $ref: "#/components/responses/Problem" }
+        "401":
+          description: "missing_token / invalid_token / session_expired (Bearer-гейт AUTH-3)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
 
   /api/v1/auth/change-password:
-    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
     post:
       tags: [auth]
       operationId: authChangePassword
-      x-plan: AUTH-4
-      summary: Смена пароля владельца (план, AUTH-4)
+      summary: Смена пароля владельца (AUTH-4)
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -135,7 +133,7 @@ paths:
                 new_password: { type: string, format: password }
       responses:
         "200":
-          description: Новый токен; все прочие сессии отозваны
+          description: Новый токен; все прочие сессии (включая текущую) отозваны
           content:
             application/json:
               schema:
@@ -145,15 +143,15 @@ paths:
                   token: { type: string }
                   expires_at: { type: integer, format: int64, description: "unix-время" }
         "400":
-          description: "invalid_request (нет полей) или invalid_password (политика)"
+          description: "invalid_request (нет полей) или invalid_password (политика 8..128)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
         "401":
-          description: "invalid_credentials (старый пароль неверен)"
+          description: "invalid_credentials (старый пароль неверен) или ошибка Bearer-гейта"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
 
   # ---- профиль владельца (реализовано) ----
   /api/v1/profile:
@@ -1843,6 +1841,22 @@ components:
         status: { type: integer }
         detail: { type: string }
         instance: { type: string }
+
+    # AUTH-4: auth-роуты и Bearer-гейт отвечают {"error":"<код>"} (не Problem).
+    AuthError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum:
+            - invalid_request
+            - invalid_credentials
+            - auth_not_configured
+            - invalid_password
+            - missing_token
+            - invalid_token
+            - session_expired
 
     Profile:
       type: object

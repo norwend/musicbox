@@ -21,6 +21,7 @@ import mb.plugins;
 import mb.jobs;
 import mb.net;
 import mb.proc;
+import mb.auth;
 import :shared;
 #include "mb.http_shared.hpp"
 
@@ -555,6 +556,123 @@ bool routeCore(Ctx& ctx) {
         sendJson(sock, req, http::status::ok,
                  makeObject({{"status", "ok"}, {"version", std::string(Mb::version)}}));
         return true;
+    }
+
+    // AUTH-4: авторизация владельца (вход, выход, смена пароля).
+    if (seg[2] == "auth") {
+        const auto authError = [&](Mb::Auth::TokenStatus status) {
+            const char* error = "invalid_token";
+            switch (status) {
+                case Mb::Auth::TokenStatus::missing_token: error = "missing_token"; break;
+                case Mb::Auth::TokenStatus::invalid_token: error = "invalid_token"; break;
+                case Mb::Auth::TokenStatus::session_expired: error = "session_expired"; break;
+                case Mb::Auth::TokenStatus::ok: break;
+            }
+            sendJson(sock, req, http::status::unauthorized, makeObject({{"error", error}}));
+        };
+        const auto requestAuth = [&]() {
+            std::string authorization;
+            if (const auto it = req.find(http::field::authorization); it != req.end()) {
+                authorization = std::string(it->value());
+            }
+            return Mb::Auth::authenticate(cfg, database, authorization);
+        };
+
+        if (seg.size() == 4 && seg[3] == "login" && req.method() == http::verb::post) {
+            json body;
+            try {
+                body = json::parse(req.body());
+            } catch (const std::exception&) {
+                sendJson(sock, req, http::status::bad_request,
+                         makeObject({{"error", "invalid_request"}}));
+                return true;
+            }
+            if (!body.is_object() || !body.contains("username") ||
+                !body["username"].is_string() || !body.contains("password") ||
+                !body["password"].is_string()) {
+                sendJson(sock, req, http::status::bad_request,
+                         makeObject({{"error", "invalid_request"}}));
+                return true;
+            }
+            const auto username = body["username"].get<std::string>();
+            if (username.empty()) {
+                sendJson(sock, req, http::status::bad_request,
+                         makeObject({{"error", "invalid_request"}}));
+                return true;
+            }
+            const auto outcome =
+                Mb::Auth::login(database, username, body["password"].get<std::string>());
+            if (outcome.status == Mb::Auth::LoginStatus::auth_not_configured) {
+                sendJson(sock, req, http::status::service_unavailable,
+                         makeObject({{"error", "auth_not_configured"}}));
+                return true;
+            }
+            if (outcome.status == Mb::Auth::LoginStatus::invalid_credentials) {
+                sendJson(sock, req, http::status::unauthorized,
+                         makeObject({{"error", "invalid_credentials"}}));
+                return true;
+            }
+            const std::string display_name =
+                database.setting("profile.display_name", cfg.actor_name);
+            const json profile = makeObject({{"display_name", display_name},
+                                             {"actor", cfg.actor_name},
+                                             {"instance", cfg.instance_host}});
+            sendJson(sock, req, http::status::ok,
+                     makeObject({{"token", outcome.session.token},
+                                 {"expires_at", outcome.session.expires_at},
+                                 {"profile", profile}}));
+            return true;
+        }
+        if (seg.size() == 4 && seg[3] == "logout" && req.method() == http::verb::post) {
+            const auto auth = requestAuth();
+            if (auth.status != Mb::Auth::TokenStatus::ok) {
+                authError(auth.status);
+                return true;
+            }
+            Mb::Auth::logout(cfg, database, auth.token);
+            sendEmpty(sock, req, http::status::no_content);
+            return true;
+        }
+        if (seg.size() == 4 && seg[3] == "change-password" &&
+            req.method() == http::verb::post) {
+            const auto auth = requestAuth();
+            if (auth.status != Mb::Auth::TokenStatus::ok) {
+                authError(auth.status);
+                return true;
+            }
+            json body;
+            try {
+                body = json::parse(req.body());
+            } catch (const std::exception&) {
+                sendJson(sock, req, http::status::bad_request,
+                         makeObject({{"error", "invalid_request"}}));
+                return true;
+            }
+            if (!body.is_object() || !body.contains("old_password") ||
+                !body["old_password"].is_string() || !body.contains("new_password") ||
+                !body["new_password"].is_string()) {
+                sendJson(sock, req, http::status::bad_request,
+                         makeObject({{"error", "invalid_request"}}));
+                return true;
+            }
+            const auto outcome = Mb::Auth::changePassword(
+                cfg, database, auth.token, body["old_password"].get<std::string>(),
+                body["new_password"].get<std::string>());
+            if (outcome.status == Mb::Auth::ChangePasswordStatus::invalid_credentials) {
+                sendJson(sock, req, http::status::unauthorized,
+                         makeObject({{"error", "invalid_credentials"}}));
+                return true;
+            }
+            if (outcome.status == Mb::Auth::ChangePasswordStatus::invalid_password) {
+                sendJson(sock, req, http::status::bad_request,
+                         makeObject({{"error", "invalid_password"}}));
+                return true;
+            }
+            sendJson(sock, req, http::status::ok,
+                     makeObject({{"token", outcome.session.token},
+                                 {"expires_at", outcome.session.expires_at}}));
+            return true;
+        }
     }
 
     if (seg[2] == "library") {
