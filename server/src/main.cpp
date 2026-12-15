@@ -4,6 +4,7 @@
 import std;
 import mb.core;
 import mb.db;
+import mb.auth;
 import mb.library;
 import mb.http;
 import mb.plugins;
@@ -29,6 +30,13 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(cfg.packs_dir);
 
         Mb::Db database(cfg.data_dir / "musicbox.db");
+
+        // AUTH-5: --username/--password создают или обновляют владельца; без
+        // пароля и без пользователя вход отключён (AUTH-4: login → 503). Пароль
+        // в лог не печатаем никогда.
+        if (!Mb::Auth::configureOwner(database, cfg)) {
+            Mb::logWarn("auth: password not set; login disabled (restart with --password)");
+        }
 
         // REMARK-3: при смене корней библиотеки (даже с той же --data) чистим
         // библиотечные таблицы; settings/служебные данные сохраняются.

@@ -424,4 +424,14 @@ void logout(const Mb::Config& cfg, Mb::Db& db, std::string_view token) {
     db.revokeSessionByHash(tokenHash(std::string(token)));
 }
 
+bool configureOwner(Mb::Db& db, const Mb::Config& cfg) {
+    if (cfg.password) {
+        // AUTH-5: повторный запуск с --password обновляет хэш (пароль в лог не пишем).
+        db.saveUserPassword(cfg.username, hashPassword(*cfg.password));
+        return true;
+    }
+    const auto user = db.userByUsername(cfg.username);
+    return user && !user->password_hash.empty();
+}
+
 }  // namespace Mb::Auth

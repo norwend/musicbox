@@ -86,4 +86,8 @@ ChangePasswordOutcome changePassword(const Mb::Config& cfg, Mb::Db& db, std::str
 // AUTH-4: logout отзывает текущую сессию; bootstrap-токен не отзывается.
 void logout(const Mb::Config& cfg, Mb::Db& db, std::string_view token);
 
+// AUTH-5: применить CLI --password (создать/обновить владельца) либо проверить,
+// что у владельца уже есть хэш. false — пользователя с хэшем нет (login 503).
+bool configureOwner(Mb::Db& db, const Mb::Config& cfg);
+
 }  // namespace Mb::Auth
