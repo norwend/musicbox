@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 /// Экран «Профиль» (UIX-11-2): аватар с инициалами, отображаемое имя (шит
-/// редактирования), тема оформления. Секции «Безопасность»/«Выход» появятся
-/// в фазе AUTH (AUTH-8).
+/// редактирования), тема оформления, безопасность (смена пароля) и выход.
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
 
     @State private var showNameEditor = false
+    @State private var showPasswordSheet = false
     @State private var nameDraft = ""
     @State private var saving = false
     @State private var saveMessage: String?
@@ -57,6 +57,20 @@ struct ProfileView: View {
                 LabeledContent(L10n.account, value: model.profile?.actor ?? "—")
                 LabeledContent(L10n.instance, value: model.profile?.instance ?? "—")
             }
+
+            // UIX-11-2: секция «Безопасность» (смена пароля, фаза AUTH).
+            Section(L10n.security) {
+                Button(L10n.changePassword) {
+                    showPasswordSheet = true
+                }
+            }
+
+            // UIX-11-2: секция «Выход» — ревок сессии, очистка Keychain, LoginView.
+            Section(L10n.logoutSection) {
+                Button(L10n.logout, role: .destructive) {
+                    Task { await model.logout() }
+                }
+            }
         }
         .navigationTitle(L10n.profile)
         .overlay {
@@ -69,6 +83,9 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showNameEditor) {
             nameEditor
+        }
+        .sheet(isPresented: $showPasswordSheet) {
+            ChangePasswordSheet()
         }
     }
 
@@ -162,6 +179,64 @@ struct ProfileView: View {
                 UIAccessibility.post(notification: .announcement, argument: L10n.saved)
             } else {
                 saveMessage = L10n.errorGeneric
+            }
+        }
+    }
+}
+
+/// Шит смены пароля (UIX-11-2, AUTH-7): текущий/новый/повтор → model.changePassword.
+private struct ChangePasswordSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var currentPassword = ""
+    @State private var newPassword = ""
+    @State private var repeatPassword = ""
+    @State private var checking = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField(L10n.currentPassword, text: $currentPassword)
+                    SecureField(L10n.newPassword, text: $newPassword)
+                    SecureField(L10n.repeatPassword, text: $repeatPassword)
+                }
+                if let message = model.passwordChangeError {
+                    Text(message)
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle(L10n.changePassword)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(checking ? L10n.saving : L10n.change) {
+                        submit()
+                    }
+                    // UIX-11-2: disabled, пока новый пуст или не совпал с повтором.
+                    .disabled(checking || newPassword.isEmpty || newPassword != repeatPassword)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .onAppear {
+            model.clearPasswordChangeError()
+        }
+    }
+
+    private func submit() {
+        checking = true
+        let old = currentPassword
+        let new = newPassword
+        Task {
+            let ok = await model.changePassword(old: old, new: new)
+            checking = false
+            if ok {
+                dismiss()
             }
         }
     }

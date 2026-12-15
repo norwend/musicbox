@@ -109,6 +109,29 @@ Profile parse_profile(const nlohmann::json& j) {
     return p;
 }
 
+// AUTH-6: expires_at приходит числом (unix-секунды), в LoginResult — строкой.
+std::string parse_expires_at(const nlohmann::json& j) {
+    if (!j.contains("expires_at")) return {};
+    const auto& value = j["expires_at"];
+    if (value.is_string()) return value.get<std::string>();
+    if (value.is_number_integer()) return std::to_string(value.get<std::int64_t>());
+    if (value.is_number_unsigned()) return std::to_string(value.get<std::uint64_t>());
+    if (value.is_number_float()) {
+        return std::to_string(static_cast<std::int64_t>(value.get<double>()));
+    }
+    return {};
+}
+
+LoginResult parse_login_result(const nlohmann::json& j) {
+    LoginResult r;
+    r.token = j.value("token", "");
+    r.expires_at = parse_expires_at(j);
+    if (j.contains("profile") && j["profile"].is_object()) {
+        r.profile = parse_profile(j["profile"]);
+    }
+    return r;
+}
+
 // BUG-1: ретраить можно только безопасные GET без тела.
 bool isRetryableRequest(const HttpRequest& request) {
     return (request.method.empty() || request.method == "GET") && request.body.empty();
@@ -425,6 +448,56 @@ std::expected<Profile, ApiError> ApiClient::profileSet(const std::string& displa
     if (!response) return std::unexpected(response.error());
     try {
         return parse_profile(nlohmann::json::parse(response->body));
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<LoginResult, ApiError> ApiClient::login(const std::string& username,
+                                                      const std::string& password) {
+    // AUTH-6: login — без Bearer (на сервере публичный POST /auth/login).
+    HttpRequest req;
+    req.method = "POST";
+    req.url = base_url_ + "/api/v1/auth/login";
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    req.body = nlohmann::json{{"username", username}, {"password", password}}.dump();
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    try {
+        return parse_login_result(nlohmann::json::parse(response->body));
+    } catch (const std::exception& e) {
+        return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
+    }
+}
+
+std::expected<void, ApiError> ApiClient::logout() {
+    // POST → одна попытка (BUG-1); Bearer — текущий токен.
+    HttpRequest req;
+    req.method = "POST";
+    req.url = base_url_ + "/api/v1/auth/logout";
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    return {};
+}
+
+std::expected<LoginResult, ApiError> ApiClient::changePassword(const std::string& old_password,
+                                                               const std::string& new_password) {
+    // POST → одна попытка (BUG-1); Bearer — текущий токен.
+    HttpRequest req;
+    req.method = "POST";
+    req.url = base_url_ + "/api/v1/auth/change-password";
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    req.body = nlohmann::json{{"old_password", old_password},
+                              {"new_password", new_password}}.dump();
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    try {
+        return parse_login_result(nlohmann::json::parse(response->body));
     } catch (const std::exception& e) {
         return std::unexpected(ApiError{std::string("bad json: ") + e.what(), response->status});
     }

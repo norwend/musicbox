@@ -11,12 +11,14 @@ info:
     федерация — от корня (`/federation/*`, `/.well-known/*`, `/nodeinfo/2.1`),
     WebSocket-шина — `/ws`.
 
-    Авторизация: `Authorization: Bearer <token>` (кроме публичной федерации —
-    HTTP Signatures, и медиа-стрима — подпись/`?token=`).
-    Ошибки: RFC 7807 `application/problem+json`. Пагинация: курсорная (`cursor`, `limit`, `next_cursor`).
+    Авторизация: `Authorization: Bearer <token>` (bootstrap или сессионный токен, AUTH-3;
+    кроме публичной федерации — HTTP Signatures, и медиа-стрима — подпись/`?token=`).
+    Ошибки: RFC 7807 `application/problem+json`; для auth-роутов и Bearer-гейта —
+    `application/json` `{"error":"<код>"}` (см. AuthError).
+    Пагинация: курсорная (`cursor`, `limit`, `next_cursor`).
 
     Маршруты, помеченные `x-plan`, ещё не реализованы в коде — это план по
-    `docs/specs/auth.md` (AUTH-4), `docs/specs/plugins-v4.md` (PLUG-4…PLUG-6) и
+    `docs/specs/plugins-v4.md` (PLUG-4…PLUG-6) и
     `docs/specs/ui-spec.md` §18 (API-1).
 servers:
   - url: https://{host}
@@ -55,14 +57,12 @@ paths:
                   status: { type: string, example: ok }
                   version: { type: string }
 
-  # ---- авторизация владельца (план: AUTH-4, фаза 5) ----
+  # ---- авторизация владельца (AUTH-4, реализовано) ----
   /api/v1/auth/login:
-    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
     post:
       tags: [auth]
       operationId: authLogin
-      x-plan: AUTH-4
-      summary: Вход владельца по паролю (план, AUTH-4)
+      summary: Вход владельца по паролю (AUTH-4)
       security: []
       requestBody:
         required: true
@@ -81,47 +81,47 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [token, expires_at]
+                required: [token, expires_at, profile]
                 properties:
                   token: { type: string }
                   expires_at: { type: integer, format: int64, description: "unix-время" }
                   profile: { $ref: "#/components/schemas/Profile" }
         "400":
-          description: "invalid_request (нет username/password или это не строки)"
+          description: "invalid_request (нет username/password, это не строки или пустой username)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
         "401":
-          description: "invalid_credentials"
+          description: "invalid_credentials (неверные имя пользователя или пароль)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
         "503":
           description: "auth_not_configured (пароль не задан при старте)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
 
   /api/v1/auth/logout:
-    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
     post:
       tags: [auth]
       operationId: authLogout
-      x-plan: AUTH-4
-      summary: Выход — отзыв текущей сессии (план, AUTH-4)
+      summary: Выход — отзыв текущей сессии (AUTH-4)
       security: [{ BearerAuth: [] }]
       responses:
         "204":
           description: Сессия помечена revoked (bootstrap-токен не отзывается)
-        "401": { $ref: "#/components/responses/Problem" }
+        "401":
+          description: "missing_token / invalid_token / session_expired (Bearer-гейт AUTH-3)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
 
   /api/v1/auth/change-password:
-    # план: AUTH-4 — в коде ещё не реализовано (фаза 5).
     post:
       tags: [auth]
       operationId: authChangePassword
-      x-plan: AUTH-4
-      summary: Смена пароля владельца (план, AUTH-4)
+      summary: Смена пароля владельца (AUTH-4)
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -135,7 +135,7 @@ paths:
                 new_password: { type: string, format: password }
       responses:
         "200":
-          description: Новый токен; все прочие сессии отозваны
+          description: Новый токен; все прочие сессии (включая текущую) отозваны
           content:
             application/json:
               schema:
@@ -145,15 +145,15 @@ paths:
                   token: { type: string }
                   expires_at: { type: integer, format: int64, description: "unix-время" }
         "400":
-          description: "invalid_request (нет полей) или invalid_password (политика)"
+          description: "invalid_request (нет полей) или invalid_password (политика 8..128)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
         "401":
-          description: "invalid_credentials (старый пароль неверен)"
+          description: "invalid_credentials (старый пароль неверен) или ошибка Bearer-гейта"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/AuthError" }
 
   # ---- профиль владельца (реализовано) ----
   /api/v1/profile:
@@ -168,7 +168,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Profile" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
     patch:
       tags: [profile]
       operationId: updateProfile
@@ -190,7 +190,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Profile" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   # ---- библиотека ----
   /api/v1/library/albums:
@@ -215,7 +215,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Album" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/library/albums/{id}:
     get:
@@ -239,7 +239,7 @@ paths:
                         type: array
                         items: { $ref: "#/components/schemas/Track" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/library/albums/{id}/favorite:
@@ -253,7 +253,7 @@ paths:
       responses:
         "204": { description: Добавлено }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [library]
@@ -265,7 +265,7 @@ paths:
       responses:
         "204": { description: Убрано }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/library/artists:
@@ -289,7 +289,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Artist" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/library/tracks:
     get:
@@ -316,7 +316,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Track" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/library/enrich:
     post:
@@ -347,7 +347,7 @@ paths:
                   status: { type: string, example: queued }
                   kind: { type: string, example: enrich }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/library/scan:
     post:
@@ -367,7 +367,7 @@ paths:
                   id: { type: string }
                   status: { type: string, example: queued }
                   kind: { type: string, example: scan }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/search:
     get:
@@ -392,7 +392,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Track" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/favorites:
     get:
@@ -417,7 +417,7 @@ paths:
                   playlists:
                     type: array
                     items: { $ref: "#/components/schemas/Playlist" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/plays/recent:
     get:
@@ -444,7 +444,7 @@ paths:
                       properties:
                         track: { $ref: "#/components/schemas/Track" }
                         played_at: { type: string }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/recommendations:
     get:
@@ -471,7 +471,7 @@ paths:
                   items: { type: array, items: { type: object, additionalProperties: true } }
                   errors: { type: array, items: { type: string } }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   # ---- треки ----
@@ -510,7 +510,7 @@ paths:
           content:
             audio/*: { schema: { type: string, format: binary } }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
         "416": { description: Range Not Satisfiable }
         "500": { $ref: "#/components/responses/Problem" }
@@ -534,7 +534,7 @@ paths:
           content:
             audio/*: { schema: { type: string, format: binary } }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "503": { description: ffmpeg недоступен }
@@ -550,7 +550,7 @@ paths:
       responses:
         "204": { description: Добавлено }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [tracks]
@@ -562,7 +562,7 @@ paths:
       responses:
         "204": { description: Убрано }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/tracks/{id}/lyrics:
@@ -585,7 +585,7 @@ paths:
                   synced: { type: [string, "null"] }
                   source: { type: string, example: lrclib }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/tracks/{id}/scrobble:
@@ -619,7 +619,7 @@ paths:
                   providers: { type: array, items: { type: string } }
                   errors: { type: array, items: { type: string } }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/tracks/{id}/metadata:
@@ -663,7 +663,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Track" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/tracks/{id}/enrich:
@@ -686,7 +686,7 @@ paths:
                   id: { type: string }
                   status: { type: string, example: queued }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/tracks/{id}/menu:
@@ -722,7 +722,7 @@ paths:
                           properties:
                             type: { type: string, example: plugin_action }
                             action_id: { type: string }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/artwork/{id}:
     get:
@@ -742,7 +742,7 @@ paths:
           content:
             image/jpeg: { schema: { type: string, format: binary } }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   # ---- плейлисты ----
@@ -760,7 +760,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Playlist" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
     post:
       tags: [playlists]
       operationId: createPlaylist
@@ -784,7 +784,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Playlist" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "500": { $ref: "#/components/responses/Problem" }
 
   /api/v1/playlists/{id}:
@@ -814,7 +814,7 @@ paths:
                         type: array
                         items: { $ref: "#/components/schemas/Track" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       tags: [playlists]
@@ -838,7 +838,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Playlist" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [playlists]
@@ -848,7 +848,7 @@ paths:
       responses:
         "204": { description: Удалён }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/playlists/{id}/items:
@@ -872,7 +872,7 @@ paths:
       responses:
         "204": { description: Добавлено }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [playlists]
@@ -891,7 +891,7 @@ paths:
       responses:
         "204": { description: Убрано }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/playlists/{id}/favorite:
@@ -905,7 +905,7 @@ paths:
       responses:
         "204": { description: Добавлено }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [playlists]
@@ -917,7 +917,7 @@ paths:
       responses:
         "204": { description: Убрано }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   # ---- загрузка/импорт/задачи ----
@@ -950,7 +950,7 @@ paths:
                   id: { type: string }
                   status: { type: string, example: queued }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/import:
     post:
@@ -980,7 +980,7 @@ paths:
                   id: { type: string }
                   status: { type: string, example: queued }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
 
@@ -1001,7 +1001,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Job" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/jobs/{id}:
     get:
@@ -1017,7 +1017,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Job" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   # ---- провайдеры/аддоны ----
@@ -1042,7 +1042,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Provider" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/providers/{id}:
     patch:
@@ -1068,7 +1068,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Provider" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/providers/{id}/config:
@@ -1088,7 +1088,7 @@ paths:
                 type: object
                 properties:
                   config: { type: [object, "null"], additionalProperties: true }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       tags: [providers]
@@ -1113,7 +1113,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Provider" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/providers/{id}/search:
@@ -1140,7 +1140,7 @@ paths:
             application/json:
               schema: { type: object, additionalProperties: true }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { description: "provider disabled" }
         "502": { description: "Ошибка провайдера" }
@@ -1162,7 +1162,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Pack" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   # ---- лента и меню плагинов (план: PLUG-4…PLUG-6, фаза 6) ----
   /api/v1/feed:
@@ -1191,7 +1191,7 @@ paths:
                         title: { type: string }
                         kind: { type: string, enum: [recent, cards] }
                         items: { type: array, items: { type: object, additionalProperties: true } }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/plugins/menu/profile:
     # план: PLUG-6 — в коде ещё не реализовано (фаза 6).
@@ -1214,7 +1214,7 @@ paths:
                     items:
                       type: object
                       additionalProperties: true
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/plugins/menu/server:
     # план: PLUG-6 — в коде ещё не реализовано (фаза 6).
@@ -1237,7 +1237,7 @@ paths:
                     items:
                       type: object
                       additionalProperties: true
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/plugins/{plugin_id}/actions/{action_id}:
     # план: PLUG-5 — в коде ещё не реализовано (фаза 6).
@@ -1279,7 +1279,7 @@ paths:
                       type: { type: string, example: url }
                       url: { type: string }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "404":
           description: "unknown_action"
           content:
@@ -1455,7 +1455,7 @@ paths:
                 type: object
                 properties:
                   now_playing_audience: { type: string, enum: [public, followers, off] }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
     patch:
       tags: [federation]
       operationId: updateFederationSettings
@@ -1480,7 +1480,7 @@ paths:
                 properties:
                   now_playing_audience: { type: string }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/federation/publish:
     x-phase: 3
@@ -1510,7 +1510,7 @@ paths:
                   id: { type: string }
                   type: { type: string }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "409": { description: "federation/now playing выключены" }
         "429": { description: "Listen троттлится (1 раз в 5 минут на трек)" }
 
@@ -1541,7 +1541,7 @@ paths:
                   id: { type: string }
                   type: { type: string, example: Follow }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
         "403": { description: "Не удалось загрузить документ актора" }
         "409": { description: "federation выключена" }
         "502": { description: "У актора нет inbox" }
@@ -1567,7 +1567,7 @@ paths:
                 properties:
                   items: { type: array, items: { type: object, additionalProperties: true } }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/federation/followers:
     x-phase: 3
@@ -1592,7 +1592,7 @@ paths:
                         actor: { type: string }
                         inbox: { type: string }
                         approved: { type: boolean }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
     patch:
       tags: [federation]
       operationId: updateFollower
@@ -1618,7 +1618,7 @@ paths:
                 properties:
                   status: { type: string, example: updated }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/federation/queue:
     x-phase: 3
@@ -1636,7 +1636,7 @@ paths:
                 type: object
                 properties:
                   items: { type: array, items: { type: string } }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/federation/blocked:
     x-phase: 3
@@ -1654,7 +1654,7 @@ paths:
                 type: object
                 properties:
                   items: { type: array, items: { type: string } }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
     post:
       tags: [federation]
       operationId: blockDomain
@@ -1679,7 +1679,7 @@ paths:
                 properties:
                   status: { type: string, example: blocked }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/federation/tracks:
     x-phase: 3
@@ -1716,7 +1716,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Track" }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/federation/quotas:
     x-phase: 3
@@ -1740,7 +1740,7 @@ paths:
                       properties:
                         actor: { type: string }
                         max_bytes: { type: integer, format: int64 }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
     patch:
       tags: [federation]
       operationId: setQuota
@@ -1767,7 +1767,7 @@ paths:
                   actor: { type: string }
                   max_bytes: { type: integer, format: int64 }
         "400": { $ref: "#/components/responses/Problem" }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/federation/gc:
     x-phase: 3
@@ -1787,7 +1787,7 @@ paths:
                   deleted: { type: integer }
                   freed_bytes: { type: integer, format: int64 }
                   actors: { type: object, additionalProperties: true }
-        "401": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/AuthError" }
 
 components:
   securitySchemes:
@@ -1832,6 +1832,11 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    AuthError:
+      description: "Ошибка Bearer-гейта AUTH-3: missing_token / invalid_token / session_expired"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthError" }
 
   schemas:
     Problem:
@@ -1843,6 +1848,22 @@ components:
         status: { type: integer }
         detail: { type: string }
         instance: { type: string }
+
+    # AUTH-4: auth-роуты и Bearer-гейт отвечают {"error":"<код>"} (не Problem).
+    AuthError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum:
+            - invalid_request
+            - invalid_credentials
+            - auth_not_configured
+            - invalid_password
+            - missing_token
+            - invalid_token
+            - session_expired
 
     Profile:
       type: object

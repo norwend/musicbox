@@ -782,6 +782,108 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Лог пуст" } },
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Лог пуст" } }
       }
+    },
+    "accountSection" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Учётная запись" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Учётная запись" } }
+      }
+    },
+    "username" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Имя пользователя" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Имя пользователя" } }
+      }
+    },
+    "password" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Пароль" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Пароль" } }
+      }
+    },
+    "login" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Войти" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Войти" } }
+      }
+    },
+    "loggingIn" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Вход…" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Вход…" } }
+      }
+    },
+    "loginFailed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Неверное имя пользователя или пароль" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Неверное имя пользователя или пароль" } }
+      }
+    },
+    "authNotConfigured" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "На сервере не задан пароль. Запустите сервер с --password" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "На сервере не задан пароль. Запустите сервер с --password" } }
+      }
+    },
+    "passwordPolicy" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Пароль: от 8 до 128 символов" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Пароль: от 8 до 128 символов" } }
+      }
+    },
+    "sessionExpired" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Сессия истекла — войдите снова" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сессия истекла — войдите снова" } }
+      }
+    },
+    "changePassword" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Сменить пароль" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сменить пароль" } }
+      }
+    },
+    "logout" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Выйти" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Выйти" } }
+      }
+    },
+    "security" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Безопасность" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Безопасность" } }
+      }
+    },
+    "logoutSection" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Выход" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Выход" } }
+      }
+    },
+    "currentPassword" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Текущий пароль" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Текущий пароль" } }
+      }
+    },
+    "newPassword" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Новый пароль" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Новый пароль" } }
+      }
+    },
+    "repeatPassword" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Повторите пароль" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Повторите пароль" } }
+      }
+    },
+    "change" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Сменить" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сменить" } }
+      }
     }
   },
   "version" : "1.0"

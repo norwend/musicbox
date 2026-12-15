@@ -8,11 +8,6 @@ struct ServerView: View {
             List {
                 Section(L10n.connectionSection) {
                     NavigationLink {
-                        ConnectionView()
-                    } label: {
-                        Label(L10n.connectToServer, systemImage: "network")
-                    }
-                    NavigationLink {
                         ProfileView()
                     } label: {
                         Label(L10n.profile, systemImage: "person.crop.circle")

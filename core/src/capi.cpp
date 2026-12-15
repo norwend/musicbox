@@ -130,6 +130,20 @@ json profileJson(const MBCore::Profile& profile) {
                 {"instance", profile.instance}};
 }
 
+// AUTH-6: в REST expires_at — число; LoginResult хранит его строкой.
+json expiresAtJson(const std::string& value) {
+    if (!value.empty()) {
+        try {
+            std::size_t pos = 0;
+            const auto number = std::stoll(value, &pos);
+            if (pos == value.size()) return number;
+        } catch (const std::exception&) {
+            // не число — отдаём строку как есть
+        }
+    }
+    return value;
+}
+
 json favoritesJson(const MBCore::Favorites& favorites) {
     json tracks = json::array();
     for (const auto& track : favorites.tracks) tracks.push_back(trackJson(track));
@@ -451,6 +465,51 @@ char* mbcoreProfileSet(MbcoreClient* client, const char* display_name, char** ou
     auto result = impl->api.profileSet(display_name);
     if (!result) return finishOfflineError(result.error(), out_err);
     return finishJsonOrError(json{{"status", "updated"}}, out_err);
+}
+
+// AUTH-6: login/logout/change-password. Ошибки — NULL + out_err (как у остальных
+// char*-функций); POST не ретраится (BUG-1).
+char* mbcoreLogin(MbcoreClient* client, const char* username, const char* password,
+                  char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !username || !password) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.login(username, password);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"token", result->token},
+                                  {"expires_at", expiresAtJson(result->expires_at)},
+                                  {"profile", profileJson(result->profile)}},
+                             out_err);
+}
+
+char* mbcoreLogout(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.logout();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"status", "updated"}}, out_err);
+}
+
+char* mbcoreChangePassword(MbcoreClient* client, const char* old_password,
+                           const char* new_password, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !old_password || !new_password) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.changePassword(old_password, new_password);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    return finishJsonOrError(json{{"token", result->token},
+                                  {"expires_at", expiresAtJson(result->expires_at)}},
+                             out_err);
 }
 
 char* mbcoreFavorites(MbcoreClient* client, char** out_err) {

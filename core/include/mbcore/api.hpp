@@ -67,6 +67,14 @@ struct Profile {
     std::string instance;
 };
 
+// AUTH-6: результат login/changePassword. expires_at — unix-секунды строкой
+// (как в контракте mbcore); profile заполняется только login.
+struct LoginResult {
+    std::string token;
+    std::string expires_at;
+    Profile profile;
+};
+
 // Ответ 202 от POST /api/v1/upload: созданная фоновая задача.
 struct UploadJob {
     std::string id;
@@ -124,6 +132,14 @@ public:
     // Профиль владельца: GET, затем PATCH имени (сервер валидирует 1..100 символов).
     [[nodiscard]] std::expected<Profile, ApiError> profile();
     [[nodiscard]] std::expected<Profile, ApiError> profileSet(const std::string& display_name);
+
+    // AUTH-6: авторизация владельца. login — без Bearer; logout/changePassword —
+    // POST с текущим Bearer-токеном (не ретраятся — правило BUG-1).
+    [[nodiscard]] std::expected<LoginResult, ApiError> login(const std::string& username,
+                                                             const std::string& password);
+    [[nodiscard]] std::expected<void, ApiError> logout();
+    [[nodiscard]] std::expected<LoginResult, ApiError> changePassword(
+        const std::string& old_password, const std::string& new_password);
     // Загрузка файла извне: multipart/form-data, поле "files", 202 → UploadJob.
     [[nodiscard]] std::expected<UploadJob, ApiError> upload(const std::string& filename,
                                                             const std::string& data);

@@ -79,6 +79,19 @@ char* mbcorePlaysRecent(MbcoreClient* client, int limit, char** out_err);
 char* mbcoreProfile(MbcoreClient* client, char** out_err);
 char* mbcoreProfileSet(MbcoreClient* client, const char* display_name, char** out_err);
 
+/* ---- AUTH-6: авторизация владельца ----
+ * mbcoreLogin → JSON {"token","expires_at","profile"} (POST /auth/login без Bearer);
+ * mbcoreLogout → JSON {"status":"updated"} (POST /auth/logout, текущий Bearer);
+ * mbcoreChangePassword → JSON {"token","expires_at"} (POST /auth/change-password,
+ * текущий Bearer; сервер отзывает все прежние сессии и выдаёт новый токен).
+ * При ошибке возвращают NULL и пишут текст ошибки в *out_err.
+ */
+char* mbcoreLogin(MbcoreClient* client, const char* username, const char* password,
+                  char** out_err);
+char* mbcoreLogout(MbcoreClient* client, char** out_err);
+char* mbcoreChangePassword(MbcoreClient* client, const char* old_password,
+                           const char* new_password, char** out_err);
+
 /* ---- MVP: загрузка файлов извне и статус задачи ----
  * mbcoreUpload → JSON {"id":"...","status":"..."} (ответ 202); data — сырые байты
  * файла длиной data_len (внутри допустим '\0').

@@ -31,6 +31,12 @@ struct Config {
     std::string federation_public_key_pem;   // заполняется в main из data/federation
     std::string federation_private_key_pem;  // только для подписи исходящих
     bool auth_required = true;
+    // AUTH-4/5: имя владельца для bootstrap-токена и CLI --username.
+    // Окончательный default (--actor либо "musicbox") выставляет parseArgs.
+    std::string username{"musicbox"};
+    // AUTH-5: пароль владельца из CLI (--password); nullopt — флаг не задан.
+    // В лог не печатается никогда.
+    std::optional<std::string> password;
 };
 
 // --- файловый лог (LOG-1) ---
@@ -123,12 +129,16 @@ void printUsage(const char* argv0) {
         << "  --actor NAME       имя локального актора (default me)\n"
         << "  --public-url URL   публичный URL инстанса (default https://HOST)\n"
         << "  --token TOKEN      bearer-токен (default musicbox-dev)\n"
+        << "  --username NAME    имя владельца (default: --actor или musicbox)\n"
+        << "  --password PASS    пароль владельца (создать или обновить хэш)\n"
         << "  --no-auth          отключить авторизацию (только для dev)\n";
 }
 
 Config parseArgs(int argc, char** argv) {
     Config cfg;
     std::vector<std::filesystem::path> custom_roots;
+    bool actor_given = false;
+    bool username_given = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         auto next = [&](const char* name) -> std::string {
@@ -146,12 +156,18 @@ Config parseArgs(int argc, char** argv) {
         else if (arg == "--threads") cfg.threads = static_cast<std::size_t>(std::stoul(next("--threads")));
         else if (arg == "--media-threads") cfg.media_threads = static_cast<std::size_t>(std::stoul(next("--media-threads")));
         else if (arg == "--instance") { cfg.instance_host = next("--instance"); cfg.federation_enabled = true; }
-        else if (arg == "--actor") cfg.actor_name = next("--actor");
+        else if (arg == "--actor") { cfg.actor_name = next("--actor"); actor_given = true; }
         else if (arg == "--public-url") cfg.public_url = next("--public-url");
         else if (arg == "--token") cfg.token = next("--token");
+        else if (arg == "--username") { cfg.username = next("--username"); username_given = true; }
+        else if (arg == "--password") cfg.password = next("--password");
         else if (arg == "--no-auth") cfg.auth_required = false;
         else if (arg == "--help" || arg == "-h") { printUsage(argv[0]); std::exit(0); }
         else throw std::runtime_error("неизвестный аргумент: " + std::string(arg));
+    }
+    if (!username_given) {
+        // AUTH-5: --username по умолчанию = --actor, если его не задавали — musicbox.
+        cfg.username = actor_given ? cfg.actor_name : "musicbox";
     }
     if (!custom_roots.empty()) cfg.library_roots = std::move(custom_roots);
     return cfg;

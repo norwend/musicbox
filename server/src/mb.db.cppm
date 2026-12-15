@@ -192,6 +192,21 @@ struct TagUpdate {
     [[nodiscard]] bool any() const { return title || artist || album || year || genre; }
 };
 
+// AUTH-1/3: владелец и его сессия.
+struct UserRow {
+    std::int64_t id{};
+    std::string username;
+    std::string password_hash;
+};
+
+struct SessionRow {
+    std::int64_t id{};
+    std::int64_t user_id{};
+    std::string token_hash;
+    std::int64_t expires_at{};
+    bool revoked{};
+};
+
 class Db {
 public:
     explicit Db(const std::filesystem::path& file)
@@ -302,6 +317,21 @@ public:
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL DEFAULT ''
+            );
+            -- AUTH-1: владелец и сессии (sessions хранит только SHA-256 токена).
+            CREATE TABLE IF NOT EXISTS users (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                username      TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                created       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                token_hash TEXT NOT NULL UNIQUE,
+                created    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+                expires_at INTEGER NOT NULL,
+                revoked    INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS quotas (
                 actor TEXT PRIMARY KEY,
@@ -1051,6 +1081,125 @@ public:
         s.bindText(1, std::string(key));
         s.bindText(2, std::string(value));
         s.exec();
+    }
+
+    // ---- AUTH-1/3: владелец и сессии ----
+
+    std::optional<UserRow> userByUsername(std::string_view username) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT id, username, password_hash FROM users WHERE username = ?;");
+        s.bindText(1, std::string(username));
+        if (!s.step()) return std::nullopt;
+        return UserRow{s.colInt64(0), s.colText(1), s.colText(2)};
+    }
+
+    std::optional<UserRow> userById(std::int64_t id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT id, username, password_hash FROM users WHERE id = ?;");
+        s.bindInt64(1, id);
+        if (!s.step()) return std::nullopt;
+        return UserRow{s.colInt64(0), s.colText(1), s.colText(2)};
+    }
+
+    // Есть ли в БД хотя бы один пользователь с настроенным хэшем (AUTH-4: иначе 503).
+    bool hasConfiguredUser() {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "SELECT 1 FROM users WHERE password_hash <> '' LIMIT 1;");
+        return s.step();
+    }
+
+    // AUTH-5: создать пользователя или обновить его хэш (повторный --password).
+    std::int64_t saveUserPassword(const std::string& username, const std::string& password_hash) {
+        std::lock_guard lock(mu_);
+        {
+            Stmt s(db_, "SELECT id FROM users WHERE username = ?;");
+            s.bindText(1, username);
+            if (s.step()) {
+                const auto id = s.colInt64(0);
+                Stmt u(db_, "UPDATE users SET password_hash = ? WHERE id = ?;");
+                u.bindText(1, password_hash);
+                u.bindInt64(2, id);
+                u.exec();
+                return id;
+            }
+        }
+        Stmt ins(db_, "INSERT INTO users(username, password_hash) VALUES (?, ?);");
+        ins.bindText(1, username);
+        ins.bindText(2, password_hash);
+        ins.exec();
+        return sqlite3_last_insert_rowid(db_);
+    }
+
+    std::optional<SessionRow> sessionByTokenHash(std::string_view token_hash) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_,
+               "SELECT id, user_id, token_hash, expires_at, revoked FROM sessions "
+               "WHERE token_hash = ?;");
+        s.bindText(1, std::string(token_hash));
+        if (!s.step()) return std::nullopt;
+        return SessionRow{s.colInt64(0), s.colInt64(1), s.colText(2), s.colInt64(3),
+                          s.colInt64(4) != 0};
+    }
+
+    std::int64_t createSession(std::int64_t user_id, std::string_view token_hash,
+                               std::int64_t expires_at) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "INSERT INTO sessions(user_id, token_hash, expires_at) VALUES (?, ?, ?);");
+        s.bindInt64(1, user_id);
+        s.bindText(2, std::string(token_hash));
+        s.bindInt64(3, expires_at);
+        s.exec();
+        return sqlite3_last_insert_rowid(db_);
+    }
+
+    void revokeSessionByHash(std::string_view token_hash) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "UPDATE sessions SET revoked = 1 WHERE token_hash = ?;");
+        s.bindText(1, std::string(token_hash));
+        s.exec();
+    }
+
+    void revokeAllSessions(std::int64_t user_id) {
+        std::lock_guard lock(mu_);
+        Stmt s(db_, "UPDATE sessions SET revoked = 1 WHERE user_id = ?;");
+        s.bindInt64(1, user_id);
+        s.exec();
+    }
+
+    // AUTH-4 change-password: новый хэш и отзыв ВСЕХ сессий пользователя одной
+    // транзакцией (текущая сессия тоже отзывается; новая выдаётся отдельно).
+    void updatePasswordAndRevokeSessions(std::int64_t user_id, std::string_view password_hash) {
+        std::lock_guard lock(mu_);
+        const auto run = [this](const char* sql) {
+            char* err = nullptr;
+            if (sqlite3_exec(db_, sql, nullptr, nullptr, &err) != SQLITE_OK) {
+                std::string message = err ? err : "sqlite error";
+                sqlite3_free(err);
+                throw std::runtime_error(message);
+            }
+        };
+        run("BEGIN IMMEDIATE;");
+        try {
+            {
+                Stmt s(db_, "UPDATE users SET password_hash = ? WHERE id = ?;");
+                s.bindText(1, std::string(password_hash));
+                s.bindInt64(2, user_id);
+                s.exec();
+            }
+            {
+                Stmt s(db_, "UPDATE sessions SET revoked = 1 WHERE user_id = ?;");
+                s.bindInt64(1, user_id);
+                s.exec();
+            }
+            run("COMMIT;");
+        } catch (...) {
+            try {
+                run("ROLLBACK;");
+            } catch (...) {
+                // ошибку отката не маскируем исходную
+            }
+            throw;
+        }
     }
 
     // Полный сброс контента библиотеки (REMARK-3): дочерние таблицы — строго

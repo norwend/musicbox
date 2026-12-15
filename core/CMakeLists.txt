@@ -41,6 +41,11 @@ add_executable(mbcore-http-timeout-tests tests/test_http_timeout.cpp)
 target_link_libraries(mbcore-http-timeout-tests PRIVATE mbcore Threads::Threads)
 add_test(NAME mbcore-http-timeout-tests COMMAND mbcore-http-timeout-tests)
 
+# AUTH-9: login/logout/change-password в ApiClient и C-API.
+add_executable(mbcore-auth-tests tests/test_auth.cpp tests/fake_http.hpp)
+target_link_libraries(mbcore-auth-tests PRIVATE mbcore Threads::Threads)
+add_test(NAME mbcore-auth-tests COMMAND mbcore-auth-tests)
+
 # ASYNC-1: конкурентность одного клиента (HTTP/очередь/кэш избранного/C-API).
 add_executable(mbcore-concurrency-tests tests/test_concurrency.cpp)
 target_link_libraries(mbcore-concurrency-tests PRIVATE mbcore Threads::Threads)

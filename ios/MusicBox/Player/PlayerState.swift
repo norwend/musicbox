@@ -89,6 +89,14 @@ final class PlayerState {
         beginPlayback(track: track, streamUrl: streamUrl, artworkID: artworkID)
     }
 
+    /// AUTH-followup (AUTH-7): после смены пароля обновить client/token для будущих
+    /// стримов, next/previous, текстов и скробблов. Текущее воспроизведение не
+    /// останавливаем.
+    func updateAuth(client: CoreClient, token: String) {
+        self.client = client
+        self.token = token
+    }
+
     func toggle() {
         isPlaying ? pause() : resume()
     }
