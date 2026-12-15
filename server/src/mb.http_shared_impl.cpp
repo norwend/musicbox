@@ -281,14 +281,4 @@ json jobJson(const Mb::Job& job) {
     return value;
 }
 
-// id включённых провайдеров заданной capability в порядке реестра аддонов.
-std::vector<std::string> enabledProviderIds(Mb::PluginHost& plugins,
-                                            const std::string& capability) {
-    std::vector<std::string> ids;
-    for (const auto& provider : plugins.list(capability)) {
-        if (provider.enabled) ids.push_back(provider.id);
-    }
-    return ids;
-}
-
 }  // namespace Mb::httpd

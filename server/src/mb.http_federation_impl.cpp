@@ -22,7 +22,6 @@ module mb.http;
 import std;
 import mb.core;
 import mb.db;
-import mb.plugins;
 import mb.federation;
 import mb.delivery;
 import mb.net;
@@ -542,7 +541,6 @@ bool routeFederationApi(Ctx& ctx) {
     const auto& seg = r.segments;
     const auto& cfg = ctx.cfg;
     auto& database = ctx.database;
-    auto& plugins = ctx.plugins;
 
     if (seg.size() == 4 && seg[2] == "federation" && seg[3] == "settings" &&
         req.method() == http::verb::get) {
@@ -657,12 +655,8 @@ bool routeFederationApi(Ctx& ctx) {
             Mb::EventBus::instance().publish("listen", activity.dump());
         }
         Mb::enqueueToFollowers(database, payload);
-        if (type == "Listen") {
-            json bridge_event;
-            bridge_event["type"] = "listen";
-            bridge_event["activity"] = activity;
-            plugins.notifyAll(bridge_event.dump());
-        }
+        // PLUG-8: notifyAll-рассылка bridge-аддонам удалена; события доставляются
+        // подписчикам манифеста через mb.events (listen.play/listen.complete и др.).
         sendJson(sock, req, http::status::accepted,
                  makeObject({{"id", id}, {"type", type}}));
         return true;
