@@ -31,6 +31,7 @@ target_sources(mb_modules
       src/mb.core.cppm
       src/mb.events.cppm
       src/mb.db.cppm
+      src/mb.auth.cppm
       src/mb.library.cppm
       src/mb.http.cppm
       src/mb.http.shared.cppm
@@ -57,6 +58,7 @@ target_sources(mb_modules PRIVATE
   src/mb.http_federation_impl.cpp
   src/mb.net_impl.cpp
   src/mb.cue_impl.cpp
+  src/mb.auth_impl.cpp
 )
 target_link_libraries(mb_modules PUBLIC ${CMAKE_DL_LIBS} OpenSSL::SSL OpenSSL::Crypto)
 target_include_directories(mb_modules PUBLIC
