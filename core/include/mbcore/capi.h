@@ -117,6 +117,24 @@ char* mbcoreOfflineList(MbcoreClient* client, const char* dir, char** out_err);
 char* mbcoreOfflineRemove(MbcoreClient* client, const char* dir, const char* track_id,
                           char** out_err);
 
+/* ---- PLUG-10: плагины v4 — лента, меню и действия ----
+ * Возвращают JSON-ответ сервера (освобождается mbFree()):
+ *   mbcoreFeed        → {"sections":[...]} (GET /api/v1/feed);
+ *   mbcoreTrackMenu   → {"items":[...]}   (GET /api/v1/tracks/{id}/menu);
+ *   mbcoreProfileMenu → {"items":[...]}   (GET /api/v1/plugins/menu/profile);
+ *   mbcoreServerMenu  → {"items":[...]}   (GET /api/v1/plugins/menu/server);
+ *   mbcorePluginAction → ответ плагина {"toast":...}/{"navigate":...}/{}
+ *                        (POST /api/v1/plugins/{plugin_id}/actions/{action_id};
+ *                        payload_json — JSON-объект тела, NULL/пусто = {}).
+ * При ошибке (в т.ч. 404 unknown_action) возвращают NULL и пишут текст ошибки в *out_err.
+ */
+char* mbcoreFeed(MbcoreClient* client, char** out_err);
+char* mbcoreTrackMenu(MbcoreClient* client, int64_t track_id, char** out_err);
+char* mbcoreProfileMenu(MbcoreClient* client, char** out_err);
+char* mbcoreServerMenu(MbcoreClient* client, char** out_err);
+char* mbcorePluginAction(MbcoreClient* client, const char* plugin_id, const char* action_id,
+                         const char* payload_json, char** out_err);
+
 void mbFree(char* ptr);
 const char* mbcoreVersion(void);
 

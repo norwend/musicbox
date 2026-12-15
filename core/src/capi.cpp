@@ -982,3 +982,85 @@ char* mbcoreRecommendations(MbcoreClient* client, int64_t track_id, int limit, c
     }
     return finishJsonOrError(json{{"items", items}}, out_err);
 }
+
+extern "C" {
+
+// PLUG-10: GET /api/v1/feed.
+char* mbcoreFeed(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.feed();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    char* out = dupString(*result);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
+
+// PLUG-10: GET /api/v1/tracks/{id}/menu.
+char* mbcoreTrackMenu(MbcoreClient* client, int64_t track_id, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.trackMenu(track_id);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    char* out = dupString(*result);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
+
+// PLUG-10: GET /api/v1/plugins/menu/profile.
+char* mbcoreProfileMenu(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.profileMenu();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    char* out = dupString(*result);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
+
+// PLUG-10: GET /api/v1/plugins/menu/server.
+char* mbcoreServerMenu(MbcoreClient* client, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    auto result = impl->api.serverMenu();
+    if (!result) return finishOfflineError(result.error(), out_err);
+    char* out = dupString(*result);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
+
+// PLUG-10: POST /api/v1/plugins/{plugin_id}/actions/{action_id}.
+char* mbcorePluginAction(MbcoreClient* client, const char* plugin_id, const char* action_id,
+                         const char* payload_json, char** out_err) {
+    if (out_err) *out_err = nullptr;
+    if (!client || !plugin_id || !action_id) {
+        if (out_err) *out_err = dupString("invalid argument");
+        return nullptr;
+    }
+    auto* impl = reinterpret_cast<ClientImpl*>(client);
+    const std::string payload =
+        (payload_json && *payload_json) ? std::string(payload_json) : std::string("{}");
+    auto result = impl->api.pluginAction(plugin_id, action_id, payload);
+    if (!result) return finishOfflineError(result.error(), out_err);
+    char* out = dupString(*result);
+    if (!out && out_err) *out_err = dupString("out of memory");
+    return out;
+}
+
+}  // extern "C"
