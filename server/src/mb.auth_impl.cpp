@@ -400,8 +400,11 @@ ChangePasswordOutcome changePassword(const Mb::Config& cfg, Mb::Db& db, std::str
             user = db.userById(session->user_id);
         }
     }
-    if (!user || user->password_hash.empty() ||
-        !verifyPassword(old_password, user->password_hash)) {
+    if (!user || user->password_hash.empty()) {
+        outcome.status = ChangePasswordStatus::auth_not_configured;
+        return outcome;
+    }
+    if (!verifyPassword(old_password, user->password_hash)) {
         outcome.status = ChangePasswordStatus::invalid_credentials;
         return outcome;
     }

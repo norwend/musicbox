@@ -201,6 +201,12 @@ void testHttpAuth(int port, Mb::Db& database, const Mb::Config& cfg) {
     CHECK(response.status == 503);
     CHECK(errorField(response) == "auth_not_configured");
 
+    // AUTH-followup (2026-12-16): change-password без настроенного пользователя → 503.
+    response = request(port, "POST", "/api/v1/auth/change-password", "musicbox-dev",
+                       R"({"old_password":"secret123","new_password":"newsecret456"})");
+    CHECK(response.status == 503);
+    CHECK(errorField(response) == "auth_not_configured");
+
     // AUTH-5: configureOwner создаёт пользователя и хэш.
     CHECK(Mb::Auth::configureOwner(database, cfg));
     const auto user = database.userByUsername("owner");
@@ -223,6 +229,20 @@ void testHttpAuth(int port, Mb::Db& database, const Mb::Config& cfg) {
 
     response = request(port, "POST", "/api/v1/auth/login", {},
                        R"({"username":"","password":"secret123"})");
+    CHECK(response.status == 400);
+    CHECK(errorField(response) == "invalid_request");
+
+    // AUTH-followup: пустые/пробельные username или password → 400 invalid_request.
+    response = request(port, "POST", "/api/v1/auth/login", {},
+                       R"({"username":"owner","password":""})");
+    CHECK(response.status == 400);
+    CHECK(errorField(response) == "invalid_request");
+    response = request(port, "POST", "/api/v1/auth/login", {},
+                       R"({"username":"   ","password":"secret123"})");
+    CHECK(response.status == 400);
+    CHECK(errorField(response) == "invalid_request");
+    response = request(port, "POST", "/api/v1/auth/login", {},
+                       R"({"username":"owner","password":"   "})");
     CHECK(response.status == 400);
     CHECK(errorField(response) == "invalid_request");
 

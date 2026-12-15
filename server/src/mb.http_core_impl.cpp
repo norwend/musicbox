@@ -30,6 +30,13 @@ namespace Mb::httpd {
 namespace {
 constexpr std::uint64_t TRANSCODE_CACHE_MAX_BYTES = 2ull * 1024 * 1024 * 1024;  // 2 GiB
 
+// AUTH-followup: пустое после trim значение (AUTH-4: login username/password).
+bool isBlank(std::string_view value) {
+    return std::ranges::all_of(value, [](unsigned char c) {
+        return std::isspace(c) != 0;
+    });
+}
+
 std::filesystem::path transcodeCacheDir(const std::filesystem::path& data_dir) {
     return data_dir / "cache" / "transcode";
 }
@@ -595,13 +602,15 @@ bool routeCore(Ctx& ctx) {
                 return true;
             }
             const auto username = body["username"].get<std::string>();
-            if (username.empty()) {
+            const auto password = body["password"].get<std::string>();
+            // AUTH-4 (уточнено 2026-12-16): пустые после trim username ИЛИ password → 400.
+            // В БД username сравнивается как есть, без trim.
+            if (isBlank(username) || isBlank(password)) {
                 sendJson(sock, req, http::status::bad_request,
                          makeObject({{"error", "invalid_request"}}));
                 return true;
             }
-            const auto outcome =
-                Mb::Auth::login(database, username, body["password"].get<std::string>());
+            const auto outcome = Mb::Auth::login(database, username, password);
             if (outcome.status == Mb::Auth::LoginStatus::auth_not_configured) {
                 sendJson(sock, req, http::status::service_unavailable,
                          makeObject({{"error", "auth_not_configured"}}));
@@ -658,6 +667,11 @@ bool routeCore(Ctx& ctx) {
             const auto outcome = Mb::Auth::changePassword(
                 cfg, database, auth.token, body["old_password"].get<std::string>(),
                 body["new_password"].get<std::string>());
+            if (outcome.status == Mb::Auth::ChangePasswordStatus::auth_not_configured) {
+                sendJson(sock, req, http::status::service_unavailable,
+                         makeObject({{"error", "auth_not_configured"}}));
+                return true;
+            }
             if (outcome.status == Mb::Auth::ChangePasswordStatus::invalid_credentials) {
                 sendJson(sock, req, http::status::unauthorized,
                          makeObject({{"error", "invalid_credentials"}}));

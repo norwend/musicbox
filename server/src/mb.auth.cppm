@@ -72,6 +72,7 @@ enum class ChangePasswordStatus {
     ok,
     invalid_credentials,
     invalid_password,
+    auth_not_configured,
 };
 
 struct ChangePasswordOutcome {

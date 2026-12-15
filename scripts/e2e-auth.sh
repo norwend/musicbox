@@ -8,6 +8,8 @@ cd "$root"
 PORT="${PORT:-18082}"
 DATA="build/e2e-auth-data"
 LOG="build/e2e-auth.log"
+DATA_NOPASS="build/e2e-auth-nopass-data"
+LOG_NOPASS="build/e2e-auth-nopass.log"
 BASE="http://127.0.0.1:$PORT"
 BOOTSTRAP="musicbox-dev"
 PASSWORD="secret123"
@@ -46,7 +48,28 @@ json_field() {
     python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"
 }
 
-rm -rf "$DATA"
+rm -rf "$DATA" "$DATA_NOPASS"
+
+echo "== AUTH-followup: сервер без --password — пользователь/пароль не настроены"
+./build/server/musicbox-server --library tests/fixtures/music --data "$DATA_NOPASS" \
+    --port "$PORT" --no-watch --username owner > "$LOG_NOPASS" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 100); do
+    curl -sf "$BASE/api/v1/healthz" >/dev/null && break
+    sleep 0.2
+done
+curl -sf "$BASE/api/v1/healthz" >/dev/null || { echo "FAIL: nopass server did not start"; cat "$LOG_NOPASS"; exit 1; }
+
+echo "== AUTH-followup: change-password без настроенного пользователя → 503"
+CODE=$(curl -s -o build/e2e-auth-nopass-change.json -w '%{http_code}' -X POST \
+    -H "Authorization: Bearer $BOOTSTRAP" -H 'Content-Type: application/json' \
+    -d "{\"old_password\":\"$PASSWORD\",\"new_password\":\"$NEW_PASSWORD\"}" \
+    "$BASE/api/v1/auth/change-password")
+expect_code "change-password without configured user" 503 "$CODE"
+expect_error "change-password without configured user body" \
+    "$(cat build/e2e-auth-nopass-change.json)" auth_not_configured
+stop
+
 ./build/server/musicbox-server --library tests/fixtures/music --data "$DATA" \
     --port "$PORT" --no-watch --username owner --password "$PASSWORD" > "$LOG" 2>&1 &
 SERVER_PID=$!
@@ -72,6 +95,14 @@ CODE=$(curl -s -o build/e2e-auth-wrong.json -w '%{http_code}' -X POST \
     "$BASE/api/v1/auth/login")
 expect_code "login wrong password" 401 "$CODE"
 expect_error "login wrong body" "$(cat build/e2e-auth-wrong.json)" invalid_credentials
+
+echo "== AUTH-followup: пустой пароль → 400 invalid_request"
+CODE=$(curl -s -o build/e2e-auth-empty-password.json -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/json' -d '{"username":"owner","password":""}' \
+    "$BASE/api/v1/auth/login")
+expect_code "login empty password" 400 "$CODE"
+expect_error "login empty password body" \
+    "$(cat build/e2e-auth-empty-password.json)" invalid_request
 
 echo "== AUTH-A: login → токен"
 LOGIN=$(curl -s -X POST -H 'Content-Type: application/json' \
@@ -135,10 +166,12 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
 expect_code "login with new password" 200 "$CODE"
 
 echo "== AUTH-H: пароли не попадают в логи"
-if grep -qF "$PASSWORD" "$LOG" "$DATA/logs/server.log" 2>/dev/null; then
+if grep -qF "$PASSWORD" "$LOG" "$DATA/logs/server.log" \
+    "$LOG_NOPASS" "$DATA_NOPASS/logs/server.log" 2>/dev/null; then
     echo "FAIL: old password found in server logs"; exit 1
 fi
-if grep -qF "$NEW_PASSWORD" "$LOG" "$DATA/logs/server.log" 2>/dev/null; then
+if grep -qF "$NEW_PASSWORD" "$LOG" "$DATA/logs/server.log" \
+    "$LOG_NOPASS" "$DATA_NOPASS/logs/server.log" 2>/dev/null; then
     echo "FAIL: new password found in server logs"; exit 1
 fi
 
