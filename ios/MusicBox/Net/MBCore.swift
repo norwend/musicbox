@@ -6,6 +6,12 @@ struct MBCoreError: LocalizedError, Sendable {
     var errorDescription: String? { message }
 }
 
+/// AUTH-7: результат mbcoreLogin/mbcoreChangePassword (expires_at не нужен UI).
+struct AuthSession: Decodable, Sendable {
+    let token: String
+    let profile: Profile?
+}
+
 /// Детали плейлиста (API-1, GET /api/v1/playlists/{id}): поля плейлиста + items-[Track].
 struct PlaylistDetail: Decodable, Sendable {
     let id: String
@@ -274,6 +280,43 @@ final class CoreClient: @unchecked Sendable {
                     mbcoreProfileSet(handle, displayName, error)
                 }
             }
+        }.value
+    }
+
+    // MARK: Авторизация (AUTH-7)
+
+    /// Вход владельца: POST /api/v1/auth/login без Bearer (mbcoreLogin).
+    func login(username: String, password: String) async throws -> AuthSession {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("login", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreLogin(handle, username, password, error)
+                }
+            }
+            return try JSONDecoder().decode(AuthSession.self, from: data)
+        }.value
+    }
+
+    /// Выход: POST /api/v1/auth/logout с текущим Bearer (mbcoreLogout).
+    func logout() async throws {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            _ = try CoreClient.call("logout", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreLogout(handle, error)
+                }
+            }
+        }.value
+    }
+
+    /// Смена пароля: POST /api/v1/auth/change-password; возвращает новый токен.
+    func changePassword(oldPassword: String, newPassword: String) async throws -> AuthSession {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("changePassword", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreChangePassword(handle, oldPassword, newPassword, error)
+                }
+            }
+            return try JSONDecoder().decode(AuthSession.self, from: data)
         }.value
     }
 

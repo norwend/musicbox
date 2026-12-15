@@ -74,6 +74,25 @@ enum L10n {
     static var invalidURL: String { String(localized: "Enter a valid server address.") }
     static var connectFailed: String { String(localized: "Could not connect to the server.") }
 
+    // MARK: Авторизация владельца (AUTH-7 / UIX-12)
+    static var accountSection: String { String(localized: "accountSection") }
+    static var username: String { String(localized: "username") }
+    static var password: String { String(localized: "password") }
+    static var login: String { String(localized: "login") }
+    static var loggingIn: String { String(localized: "loggingIn") }
+    static var loginFailed: String { String(localized: "loginFailed") }
+    static var authNotConfigured: String { String(localized: "authNotConfigured") }
+    static var passwordPolicy: String { String(localized: "passwordPolicy") }
+    static var sessionExpired: String { String(localized: "sessionExpired") }
+    static var changePassword: String { String(localized: "changePassword") }
+    static var logout: String { String(localized: "logout") }
+    static var security: String { String(localized: "security") }
+    static var logoutSection: String { String(localized: "logoutSection") }
+    static var currentPassword: String { String(localized: "currentPassword") }
+    static var newPassword: String { String(localized: "newPassword") }
+    static var repeatPassword: String { String(localized: "repeatPassword") }
+    static var change: String { String(localized: "change") }
+
     // MARK: Настройки / Сервер
     static var connectToServer: String { String(localized: "Connect to Server") }
     static var bridges: String { String(localized: "Bridges") }

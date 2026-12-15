@@ -6,7 +6,6 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var showPlayer = false
-    @State private var showSetup = false
 
     var body: some View {
         Group {
@@ -49,8 +48,10 @@ struct RootView: View {
             }
             .environment(model.player)
         }
-        .sheet(isPresented: $showSetup) {
-            NavigationStack { ConnectionView() }
+        // AUTH-7 / UIX-12: вход логином/паролем вместо ConnectionView-шита;
+        // показывается на первом запуске или после 401 (requireLogin).
+        .fullScreenCover(isPresented: loginPresented) {
+            NavigationStack { LoginView() }
         }
         // Окружение для вкладок: PlayerView пушится в NavigationStack внутри Tab.
         // Применяем после safeAreaInset/sheet — контент этих модификаторов
@@ -58,9 +59,6 @@ struct RootView: View {
         .environment(model.player)
         // Тема оформления (UIX-11-1): для .system возвращается nil — системная тема.
         .preferredColorScheme(model.appearance.colorScheme)
-        .onAppear {
-            showSetup = !model.isSetupDone
-        }
         .onChange(of: model.player.currentTrack) { _, track in
             // UIX-1-3: если трека нет (stop/конец очереди) — лист закрывается сам.
             if track == nil { showPlayer = false }
@@ -69,6 +67,19 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             model.log.append("app", "scene → \(phase)")
         }
+    }
+
+    /// AUTH-7: экран входа на первом запуске (`!isSetupDone`) или после 401
+    /// (`requireLogin`). Сеть/состояние меняет AppModel, поэтому setter пустой.
+    private var loginPresented: Binding<Bool> {
+        // Явное чтение в body-области: SwiftUI-наблюдение @Observable должно
+        // перерисовать RootView при смене requireLogin/isSetupDone.
+        let _ = model.requireLogin
+        let _ = model.isSetupDone
+        return Binding(
+            get: { model.requireLogin || !model.isSetupDone },
+            set: { _ in }
+        )
     }
 
     /// Есть ли что показывать в системном аксессуаре: мини-плеер или тост.

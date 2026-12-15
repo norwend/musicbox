@@ -37,6 +37,11 @@ enum KeychainStore {
         SecItemDelete(baseQuery(account) as CFDictionary)
     }
 
+    /// AUTH-7: синоним delete для logout (термин из specs/auth.md).
+    static func clear(_ account: String) {
+        delete(account)
+    }
+
     private static func baseQuery(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,

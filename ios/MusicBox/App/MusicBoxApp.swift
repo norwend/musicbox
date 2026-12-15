@@ -70,6 +70,12 @@ final class AppModel {
         didSet { UserDefaults.standard.set(baseURL, forKey: Keys.baseURL) }
     }
     private(set) var token: String
+    /// AUTH-7: требуется показать экран входа (сессия истекла/токен недействителен).
+    private(set) var requireLogin = false
+    /// AUTH-7: последняя ошибка входа для LoginView (nil — нет).
+    private(set) var loginError: String?
+    /// AUTH-7: ошибка смены пароля для ChangePasswordSheet.
+    private(set) var passwordChangeError: String?
 
     var isSetupDone: Bool {
         didSet { UserDefaults.standard.set(isSetupDone, forKey: Keys.setupDone) }
@@ -120,16 +126,21 @@ final class AppModel {
 
     init() {
         let url = UserDefaults.standard.string(forKey: Keys.baseURL) ?? "http://127.0.0.1:18080"
-        let storedToken = KeychainStore.read(Keys.token) ?? "musicbox-dev"
+        // AUTH-7: без токена в Keychain не подставляем bootstrap-токен — иначе
+        // после выхода приложение снова оказывалось бы авторизованным.
+        let storedToken = KeychainStore.read(Keys.token) ?? ""
         let logStore = LogStore()
         self.log = logStore
         self.baseURL = url
         self.token = storedToken
         self.client = CoreClient(baseURL: url, token: storedToken, log: logStore)
-        self.isSetupDone = UserDefaults.standard.bool(forKey: Keys.setupDone)
+        let setupDone = UserDefaults.standard.bool(forKey: Keys.setupDone)
+        self.isSetupDone = setupDone
         self.appearance = AppearanceMode(
             rawValue: UserDefaults.standard.string(forKey: Keys.appearanceMode) ?? ""
         ) ?? .system
+        // AUTH-7: после выхода (токен очищен) на следующем запуске сразу просим вход.
+        self.requireLogin = storedToken.isEmpty && setupDone
         // Cover-aware artworkID для next/previous (BUG-5 C3): nil для альбома без обложки.
         player.artworkIDProvider = { [weak self] track in
             self?.artworkID(forTrack: track)
@@ -164,6 +175,104 @@ final class AppModel {
         self.client = CoreClient(baseURL: baseURL, token: token, log: log)
     }
 
+    // MARK: Авторизация (AUTH-7)
+
+    /// Вход по логину/паролю (UIX-12): login без Bearer, затем новый клиент с
+    /// токеном сессии; токен сохраняется в Keychain. Ошибка — для LoginView.
+    func login(baseURL: String, username: String, password: String) async -> Bool {
+        log.append("app", "login → \(baseURL)")
+        loginError = nil
+        let probe = CoreClient(baseURL: baseURL, token: "", log: log)
+        do {
+            let result = try await probe.login(username: username, password: password)
+            self.baseURL = baseURL
+            self.token = result.token
+            KeychainStore.save(result.token, for: Keys.token)
+            self.client = CoreClient(baseURL: baseURL, token: result.token, log: log)
+            isSetupDone = true
+            requireLogin = false
+            resetAllData()
+            return true
+        } catch {
+            loginError = loginErrorMessage(for: error)
+            log.append("app", "login → err \(L10n.message(for: error))")
+            return false
+        }
+    }
+
+    /// Выход (AUTH-7): отзыв сессии, очистка Keychain, экран входа, стоп плеера.
+    func logout() async {
+        log.append("app", "logout")
+        try? await client.logout()
+        token = ""
+        KeychainStore.clear(Keys.token)
+        client = CoreClient(baseURL: baseURL, token: "", log: log)
+        requireLogin = true
+        player.stop()
+    }
+
+    /// Смена пароля (AUTH-7): при успехе — новый токен в Keychain и новом клиенте.
+    func changePassword(old: String, new: String) async -> Bool {
+        do {
+            let result = try await client.changePassword(oldPassword: old, newPassword: new)
+            token = result.token
+            KeychainStore.save(result.token, for: Keys.token)
+            client = CoreClient(baseURL: baseURL, token: result.token, log: log)
+            passwordChangeError = nil
+            return true
+        } catch {
+            let authFailure = handleAuthError(error)
+            passwordChangeError = authFailure ? L10n.sessionExpired
+                                              : changePasswordErrorMessage(for: error)
+            log.append("app", "changePassword → err \(L10n.message(for: error))")
+            return false
+        }
+    }
+
+    func clearLoginError() {
+        loginError = nil
+    }
+
+    func clearPasswordChangeError() {
+        passwordChangeError = nil
+    }
+
+    /// AUTH-4: клиентские сообщения для login-ошибок.
+    private func loginErrorMessage(for error: Error) -> String {
+        if let mb = error as? MBCoreError {
+            if mb.message.contains("auth_not_configured") { return L10n.authNotConfigured }
+            if mb.message.contains("invalid_credentials") { return L10n.loginFailed }
+        }
+        return L10n.message(for: error)
+    }
+
+    /// AUTH-2/4: клиентские сообщения для смены пароля.
+    private func changePasswordErrorMessage(for error: Error) -> String {
+        if let mb = error as? MBCoreError {
+            if mb.message.contains("invalid_password") { return L10n.passwordPolicy }
+            if mb.message.contains("invalid_credentials") { return L10n.loginFailed }
+            if mb.message.contains("invalid_request") { return L10n.errorInvalidArg }
+        }
+        return L10n.message(for: error)
+    }
+
+    /// AUTH-7/AUTH-3: 401-ответы mbcore (char*-API не отдаёт HTTP-код — BUG-21)
+    /// распознаём по JSON-телу {"error":"..."} и показываем LoginView.
+    private func isAuthError(_ error: Error) -> Bool {
+        guard let mb = error as? MBCoreError else { return false }
+        if mb.code == MBCORE_ERR_HTTP && mb.message.contains("session_expired") { return true }
+        return mb.message.contains("session_expired")
+            || mb.message.contains("invalid_token")
+            || mb.message.contains("missing_token")
+    }
+
+    @discardableResult
+    private func handleAuthError(_ error: Error) -> Bool {
+        guard isAuthError(error) else { return false }
+        requireLogin = true
+        return true
+    }
+
     /// BUG-9: транспортный сбой mbcore (MBCORE_ERR_TRANSPORT) — хэндл мог
     /// могла «умереть», помогает только новый CoreClient.
     private func isTransportError(_ error: Error) -> Bool {
@@ -178,6 +287,7 @@ final class AppModel {
         do {
             return try await request()
         } catch {
+            if handleAuthError(error) { throw error }
             guard isTransportError(error) else { throw error }
             reconnect()
             return try await request()
@@ -353,6 +463,7 @@ final class AppModel {
             searchResults = try await client.search(trimmed)
             searchState = .loaded
         } catch {
+            _ = handleAuthError(error)
             searchResults = []
             searchState = .failed(L10n.message(for: error))
         }
@@ -390,6 +501,7 @@ final class AppModel {
                 artworkCacheDir: artworkCacheDir,
                 queue: finalQueue)
         } catch {
+            _ = handleAuthError(error)
             log.append("app", "play → err \(L10n.message(for: error))")
             log.append("player", "streamUrl failed \(error)")
             playbackError = L10n.message(for: error)
@@ -417,6 +529,7 @@ final class AppModel {
                 queue: [first] + upcoming,
                 queueAlreadyPrepared: true)
         } catch {
+            _ = handleAuthError(error)
             playbackError = L10n.message(for: error)
         }
     }
@@ -430,6 +543,7 @@ final class AppModel {
             _ = try await client.queueInsertNext(track)
             return true
         } catch {
+            _ = handleAuthError(error)
             playbackError = L10n.message(for: error)
             return false
         }
@@ -471,6 +585,7 @@ final class AppModel {
             await loadPlaylists()
             return playlist
         } catch {
+            _ = handleAuthError(error)
             if isTransportError(error) { reconnect() }
             playlistError = L10n.message(for: error)
             return nil
@@ -490,6 +605,7 @@ final class AppModel {
             await loadPlaylists()
             return true
         } catch {
+            _ = handleAuthError(error)
             if isTransportError(error) { reconnect() }
             playlistError = L10n.message(for: error)
             return false
@@ -505,6 +621,7 @@ final class AppModel {
             playlistDetailState = .loaded
             return detail
         } catch {
+            _ = handleAuthError(error)
             let message = L10n.message(for: error)
             playlistDetailState = .failed(message)
             log.append("app", "loadPlaylist → err \(message)")
@@ -528,6 +645,7 @@ final class AppModel {
             }
             return true
         } catch {
+            _ = handleAuthError(error)
             if isTransportError(error) { reconnect() }
             playlistError = L10n.message(for: error)
             return false
@@ -540,6 +658,7 @@ final class AppModel {
             profile?.displayName = displayName
             return true
         } catch {
+            _ = handleAuthError(error)
             if isTransportError(error) { reconnect() }
             return false
         }
@@ -553,6 +672,7 @@ final class AppModel {
             }
             return true
         } catch {
+            _ = handleAuthError(error)
             if isTransportError(error) { reconnect() }
             return false
         }
@@ -581,6 +701,7 @@ final class AppModel {
             try await client.favoriteToggle(kind: kind, id: id, on: on)
             try await refreshFavoritesMirror()
         } catch {
+            _ = handleAuthError(error)
             // BUG-9: POST не ретраится — только reconnect() без повтора (BUG-9-C).
             if isTransportError(error) { reconnect() }
             log.append("app", "toggleFavorite → err \(L10n.message(for: error))")
@@ -599,6 +720,7 @@ final class AppModel {
         do {
             return try await client.upload(filename: filename, data: data)
         } catch {
+            _ = handleAuthError(error)
             if isTransportError(error) { reconnect() }
             return nil
         }
@@ -608,6 +730,7 @@ final class AppModel {
         do {
             return try await client.job(id: id)
         } catch {
+            _ = handleAuthError(error)
             return nil
         }
     }
@@ -654,6 +777,7 @@ final class AppModel {
         } catch is CancellationError {
             return
         } catch {
+            _ = handleAuthError(error)
             item.markFailed(L10n.importFailed)
         }
     }
