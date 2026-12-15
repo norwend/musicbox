@@ -217,7 +217,11 @@ final class AppModel {
             let result = try await client.changePassword(oldPassword: old, newPassword: new)
             token = result.token
             KeychainStore.save(result.token, for: Keys.token)
-            client = CoreClient(baseURL: baseURL, token: result.token, log: log)
+            let newClient = CoreClient(baseURL: baseURL, token: result.token, log: log)
+            client = newClient
+            // AUTH-followup (AUTH-7): будущие стримы/скробблы — с новым токеном;
+            // текущее воспроизведение не останавливаем.
+            player.updateAuth(client: newClient, token: result.token)
             passwordChangeError = nil
             return true
         } catch {
@@ -249,6 +253,7 @@ final class AppModel {
     /// AUTH-2/4: клиентские сообщения для смены пароля.
     private func changePasswordErrorMessage(for error: Error) -> String {
         if let mb = error as? MBCoreError {
+            if mb.message.contains("auth_not_configured") { return L10n.authNotConfigured }
             if mb.message.contains("invalid_password") { return L10n.passwordPolicy }
             if mb.message.contains("invalid_credentials") { return L10n.loginFailed }
             if mb.message.contains("invalid_request") { return L10n.errorInvalidArg }
