@@ -1,7 +1,7 @@
 /* test_xmpp_transport.cpp — самотест реального XMPP-транспорта без внешнего сервера.
  *
  * Сам тест .so не грузит: он поднимает mock-XMPP на 127.0.0.1:0, пишет декларативный
- * tests.txt (configure + notify) и запускает общий SDK-харнесс `mb_harness`, который
+ * tests.txt (configure + event) и запускает общий SDK-харнесс `mb_harness`, который
  * загружает собранный libxmpp_addon.so. Загрузка .so — только в mb_harness и ядре
  * (MOD-3-2); сам тест работает через процесс харнесса.
  *
@@ -326,9 +326,9 @@ int run(int argc, char** argv) {
         }
     };
     const std::string event =
-        R"({"type":"listen","activity":{"object":{"name":"Alpha","artist_credit":[{"name":"Test & Artist"}]}}})";
+        R"(listen.play {"track":{"title":"Alpha","artist":"Test & Artist"}})";
 
-    // 1. Успешный транспорт: mock-XMPP + harness (configure + notify).
+    // 1. Успешный транспорт: mock-XMPP + harness (configure + event).
     MockServer server;
     server.start();
     const std::string config = "{\"jid\":\"tester@localhost\",\"password\":\"secret\"," +
@@ -336,7 +336,7 @@ int run(int argc, char** argv) {
                                std::to_string(server.port()) + "}";
     const HarnessRun success = runHarness(
         harness, addon, "success",
-        "configure\t" + config + "\nnotify\t" + event + "\n");
+        "configure\t" + config + "\nevent\t" + event + "\n");
     server.join();
 
     check(success.exit_code == 0, "harness failed (success): " + success.output);
@@ -351,7 +351,7 @@ int run(int argc, char** argv) {
     const HarnessRun failed = runHarness(
         harness, addon, "error",
         "configure\t{\"jid\":\"tester@localhost\",\"password\":\"secret\",\"host\":\"127.0.0.1\",\"port\":1}\n"
-        "notify\t" + event + "\n");
+        "event\t" + event + "\n");
     check(failed.exit_code != 0, "harness should fail for unreachable port");
     check(failed.output.find("xmpp:") != std::string::npos,
           "error text does not contain 'xmpp:': " + failed.output);
@@ -359,7 +359,7 @@ int run(int argc, char** argv) {
     // 3. Лог-режим без кредов: stanza в лог, без сети, успех.
     const HarnessRun logged = runHarness(
         harness, addon, "logmode",
-        "configure\t{\"jid\":\"\",\"password\":\"\"}\nnotify\t" + event + "\n");
+        "configure\t{\"jid\":\"\",\"password\":\"\"}\nevent\t" + event + "\n");
     check(logged.exit_code == 0, "harness failed (log mode): " + logged.output);
     check(logged.output.find("xmpp tune:") != std::string::npos,
           "log mode does not contain 'xmpp tune:'");

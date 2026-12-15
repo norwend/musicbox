@@ -35,12 +35,13 @@ public:
 
     std::string manifest() const override {
         return R"({
-  "schema": 1,
-  "abi": 3,
+  "schema": 2,
+  "abi": 4,
   "id": "org.musicbox.bridge.telegram",
   "name": "Telegram bridge",
   "version": "0.1.0",
-  "capabilities": ["bridge.telegram"],
+  "events": ["listen.play", "listen.complete"],
+  "contributes": {},
   "formSchema": {
     "type": "object",
     "properties": {
@@ -65,23 +66,19 @@ public:
         chat_id_ = config.value("chat_id", chat_id_);
     }
 
-    // {"type":"listen","activity":{...}}
-    void notify(const std::string& event_json) override {
-        const json event = json::parse(event_json);
+    // PLUG-2/PLUG-8: события шины listen.play/listen.complete несут track.
+    void onEvent(const std::string& type, const std::string& data_json) override {
+        (void)type;
+        const json event = json::parse(data_json);
         if (token_.empty() || chat_id_.empty()) {
             throw std::runtime_error("telegram token/chat_id are not configured");
         }
 
         std::string text = "♪ MusicBox";
-        if (event.contains("activity") && event["activity"].contains("object") &&
-            event["activity"]["object"].is_object()) {
-            const auto& object = event["activity"]["object"];
-            const std::string name = object.value("name", "");
-            const std::string artist =
-                object.contains("artist_credit") && object["artist_credit"].is_array() &&
-                        !object["artist_credit"].empty()
-                    ? object["artist_credit"][0].value("name", "")
-                    : "";
+        if (event.contains("track") && event["track"].is_object()) {
+            const auto& track = event["track"];
+            const std::string name = track.value("title", "");
+            const std::string artist = track.value("artist", "");
             if (!name.empty()) text += ": " + name;
             if (!artist.empty()) text += " — " + artist;
         }

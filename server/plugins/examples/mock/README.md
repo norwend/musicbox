@@ -56,8 +56,9 @@ server/plugins/mb-addon.sh test my-source     # локальные тесты ч
 
 ## Заметки
 
-- Здесь только подмножество SDK из `docs/addons.md` §4: `metadataSearch` и `importSubmit`
-  (полная версия добавит `httpGet`, `httpRequest`, `scrobble`, `recommend`).
+- Пример на ABI v4 (`docs/specs/plugins-v4.md`): кроме конвейеров `metadataSearch` и
+  `importSubmit` показаны все четыре точки расширения (`feed`, `trackMenu`, `profileMenu`,
+  `serverMenu`), события `onEvent` и `action`; `httpGet`/`httpRequest` — в `Mb::Addon`.
 - `runtime: "shared"` — аддон загружается в процесс ядра (`dlopen`); для тяжёлых/опасных
   зависимостей предусмотрен `runtime: "process"` (TDLib уже живёт отдельным процессом).
 - Сборка в реальном проекте — тем же Nix-тулчейном, что и ядро (ABI-совместимость).

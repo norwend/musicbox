@@ -148,12 +148,13 @@ public:
 
     std::string manifest() const override {
         return R"json({
-  "schema": 1,
-  "abi": 3,
+  "schema": 2,
+  "abi": 4,
   "id": "org.musicbox.telegrambot",
   "name": "Telegram Bot",
   "version": "0.1.0",
-  "capabilities": ["bot.telegram"],
+  "events": ["listen.play", "listen.complete", "library.imported"],
+  "contributes": {},
   "formSchema": {
     "type": "object",
     "properties": {
@@ -224,14 +225,14 @@ public:
         log(0, running ? "telegrambot: stopped" : "telegrambot: idle at shutdown");
     }
 
-    /* События шины (listen/import/...) бот не рассылает: инлайн-поиск запрашивает
-       сам пользователь в Telegram. Метод зарегистрирован, чтобы события были
-       видны в логе, когда аддон включён. */
-    void notify(const std::string& event_json) override {
+    /* PLUG-2/PLUG-8: события шины (listen.play/listen.complete/library.imported)
+       бот не рассылает: инлайн-поиск запрашивает сам пользователь в Telegram.
+       Метод зарегистрирован, чтобы события были видны в логе, когда аддон включён. */
+    void onEvent(const std::string& type, const std::string& data_json) override {
         try {
-            const json event = json::parse(event_json);
-            if (!event.is_object()) return;
-            log(0, "telegrambot: bus event '" + event.value("type", std::string("unknown")) + "'");
+            const json data = json::parse(data_json);
+            if (!data.is_object()) return;
+            log(0, "telegrambot: bus event '" + type + "'");
         } catch (const std::exception&) {
             log(1, "telegrambot: bad event json");
         }
