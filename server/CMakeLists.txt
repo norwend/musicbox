@@ -56,6 +56,7 @@ target_sources(mb_modules PRIVATE
   src/mb.http_core_impl.cpp
   src/mb.http_media_impl.cpp
   src/mb.http_federation_impl.cpp
+  src/mb.http_plugins_impl.cpp
   src/mb.net_impl.cpp
   src/mb.cue_impl.cpp
   src/mb.auth_impl.cpp

@@ -236,7 +236,8 @@ void routeRequest(tcp::socket& sock, const http::request<http::string_body>& req
     }
 
     // Группы маршрутов не пересекаются; short-circuit фиксирует порядок проверок.
-    if (routeCore(ctx) || routeMedia(ctx) || routeFederationApi(ctx)) return;
+    if (routeCore(ctx) || routeMedia(ctx) || routePlugins(ctx) ||
+        routeFederationApi(ctx)) return;
 
     sendError(sock, req, http::status::not_found, "unknown endpoint");
 }
