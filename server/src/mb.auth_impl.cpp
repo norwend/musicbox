@@ -198,6 +198,40 @@ std::optional<ParsedHash> parseStoredHash(const std::string& stored) {
     return parsed;
 }
 
+// AUTH-3: срок сессии — 30 дней (фиксированный, без продления).
+constexpr std::int64_t kSessionTtlSeconds = 30LL * 24 * 60 * 60;
+
+bool constantTimeEqual(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    return a.empty() || CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
+}
+
+std::string sha256Hex(std::string_view data) {
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int length = 0;
+    if (EVP_Digest(data.data(), data.size(), digest, &length, EVP_sha256(), nullptr) != 1) {
+        throw std::runtime_error("sha256 failed: " + errorString());
+    }
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(length * 2);
+    for (unsigned int i = 0; i < length; ++i) {
+        out.push_back(hex[digest[i] >> 4]);
+        out.push_back(hex[digest[i] & 0x0F]);
+    }
+    return out;
+}
+
+std::string base64UrlNoPad(const std::vector<unsigned char>& data) {
+    std::string out = base64Encode(data);
+    while (!out.empty() && out.back() == '=') out.pop_back();
+    for (char& c : out) {
+        if (c == '+') c = '-';
+        else if (c == '/') c = '_';
+    }
+    return out;
+}
+
 }  // namespace
 
 namespace Mb::Auth {
@@ -260,6 +294,74 @@ bool validNewPassword(const std::string& password) {
         if ((byte & 0xC0) != 0x80) ++count;
     }
     return count >= 8 && count <= 128;
+}
+
+std::string generateToken() { return base64UrlNoPad(randomBytes(32)); }
+
+std::string tokenHash(const std::string& token) { return sha256Hex(token); }
+
+std::int64_t nowUnix() {
+    return std::chrono::duration_cast<std::chrono::seconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+std::int64_t sessionExpiresAt(std::int64_t now) { return now + kSessionTtlSeconds; }
+
+std::optional<std::string> bearerToken(std::string_view authorization_header) {
+    constexpr std::string_view scheme = "Bearer";
+    if (authorization_header.size() <= scheme.size() ||
+        authorization_header[scheme.size()] != ' ') {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < scheme.size(); ++i) {
+        const auto actual = static_cast<unsigned char>(authorization_header[i]);
+        const auto expected = static_cast<unsigned char>(scheme[i]);
+        if (std::tolower(actual) != std::tolower(expected)) return std::nullopt;
+    }
+    const auto token = authorization_header.substr(scheme.size() + 1);
+    if (token.empty()) return std::nullopt;
+    for (const char c : token) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') return std::nullopt;
+    }
+    return std::string(token);
+}
+
+AuthResult authenticateToken(const Mb::Config& cfg, Mb::Db& db, std::string_view token) {
+    AuthResult result;
+    result.token = std::string(token);
+    if (token.empty()) {
+        result.status = TokenStatus::missing_token;
+        return result;
+    }
+    if (constantTimeEqual(token, cfg.token)) {
+        result.status = TokenStatus::ok;
+        result.bootstrap = true;
+        return result;
+    }
+    const auto session = db.sessionByTokenHash(tokenHash(result.token));
+    if (!session || session->revoked) {
+        result.status = TokenStatus::invalid_token;
+        return result;
+    }
+    if (session->expires_at <= nowUnix()) {
+        result.status = TokenStatus::session_expired;
+        return result;
+    }
+    result.status = TokenStatus::ok;
+    result.user_id = session->user_id;
+    return result;
+}
+
+AuthResult authenticate(const Mb::Config& cfg, Mb::Db& db,
+                        std::string_view authorization_header) {
+    const auto token = bearerToken(authorization_header);
+    if (!token) {
+        AuthResult result;
+        result.status = TokenStatus::missing_token;
+        return result;
+    }
+    return authenticateToken(cfg, db, *token);
 }
 
 }  // namespace Mb::Auth
