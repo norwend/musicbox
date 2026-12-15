@@ -18,8 +18,7 @@ info:
     Пагинация: курсорная (`cursor`, `limit`, `next_cursor`).
 
     Маршруты, помеченные `x-plan`, ещё не реализованы в коде — это план по
-    `docs/specs/plugins-v4.md` (PLUG-4…PLUG-6) и
-    `docs/specs/ui-spec.md` §18 (API-1).
+    `docs/specs/ui-spec.md` §18 (API-1). Плагины v4 (PLUG-4…PLUG-6) реализованы.
 servers:
   - url: https://{host}
     description: Корень сервера (REST — под /api/v1, федерация и /ws — от корня)
@@ -450,7 +449,7 @@ paths:
     get:
       tags: [library]
       operationId: getRecommendations
-      summary: Рекомендации от провайдеров recommend
+      summary: "Рекомендации (совместимость: агрегатор feed-секций плагинов)"
       security: [{ BearerAuth: [] }]
       parameters:
         - name: track_id
@@ -690,12 +689,10 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/tracks/{id}/menu:
-    # план: PLUG-5 — в коде ещё не реализовано (фаза 6).
     get:
       tags: [plugins]
       operationId: getTrackMenu
-      x-plan: PLUG-5
-      summary: Меню трека от плагинов (план, PLUG-5)
+      summary: Меню трека от плагинов (PLUG-5)
       security: [{ BearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/id" }
@@ -723,6 +720,7 @@ paths:
                             type: { type: string, example: plugin_action }
                             action_id: { type: string }
         "401": { $ref: "#/components/responses/AuthError" }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /api/v1/artwork/{id}:
     get:
@@ -1164,14 +1162,12 @@ paths:
                     items: { $ref: "#/components/schemas/Pack" }
         "401": { $ref: "#/components/responses/AuthError" }
 
-  # ---- лента и меню плагинов (план: PLUG-4…PLUG-6, фаза 6) ----
+  # ---- лента и меню плагинов (PLUG-4…PLUG-6, реализовано) ----
   /api/v1/feed:
-    # план: PLUG-4 — в коде ещё не реализовано (фаза 6).
     get:
       tags: [plugins]
       operationId: getFeed
-      x-plan: PLUG-4
-      summary: Агрегированная лента (ядро + секции плагинов) (план, PLUG-4)
+      summary: Агрегированная лента (ядро + секции плагинов) (PLUG-4)
       security: [{ BearerAuth: [] }]
       responses:
         "200":
@@ -1194,12 +1190,10 @@ paths:
         "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/plugins/menu/profile:
-    # план: PLUG-6 — в коде ещё не реализовано (фаза 6).
     get:
       tags: [plugins]
       operationId: getPluginProfileMenu
-      x-plan: PLUG-6
-      summary: Пункты «Расширения» для профиля (план, PLUG-6)
+      summary: Пункты «Расширения» для профиля (PLUG-6)
       security: [{ BearerAuth: [] }]
       responses:
         "200":
@@ -1217,12 +1211,10 @@ paths:
         "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/plugins/menu/server:
-    # план: PLUG-6 — в коде ещё не реализовано (фаза 6).
     get:
       tags: [plugins]
       operationId: getPluginServerMenu
-      x-plan: PLUG-6
-      summary: Пункты «Расширения» для вкладки «Сервер» (план, PLUG-6)
+      summary: Пункты «Расширения» для вкладки «Сервер» (PLUG-6)
       security: [{ BearerAuth: [] }]
       responses:
         "200":
@@ -1240,12 +1232,10 @@ paths:
         "401": { $ref: "#/components/responses/AuthError" }
 
   /api/v1/plugins/{plugin_id}/actions/{action_id}:
-    # план: PLUG-5 — в коде ещё не реализовано (фаза 6).
     post:
       tags: [plugins]
       operationId: runPluginAction
-      x-plan: PLUG-5
-      summary: Выполнить действие пункта меню плагина (план, PLUG-5)
+      summary: Выполнить действие пункта меню плагина (PLUG-5)
       security: [{ BearerAuth: [] }]
       parameters:
         - name: plugin_id
@@ -1281,10 +1271,14 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/AuthError" }
         "404":
-          description: "unknown_action"
+          description: "unknown_action (плагин/действие отсутствует или ошибка плагина)"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string, example: unknown_action }
 
   # ---- WebSocket-шина ----
   /ws:
@@ -1958,7 +1952,10 @@ components:
         id: { type: string }
         name: { type: string }
         version: { type: string }
-        capabilities: { type: array, items: { type: string } }
+        capabilities:
+          type: array
+          items: { type: string }
+          description: "PLUG-8: информационный массив, производный от contributes+events"
         formSchema: { type: [object, "null"], additionalProperties: true }
         configSchema: { type: object, additionalProperties: true }
         config: { type: object, additionalProperties: true }
