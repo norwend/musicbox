@@ -1,7 +1,7 @@
 /* mb.lastfm.cppm — last.fm на ABI v4: скробблинг по событиям и секция ленты.
  *
- * onEvent(listen.play/listen.complete): track.scrobble с подписью api_sig
- *   (MD5 от отсортированных параметров + secret).
+ * onEvent: listen.play → track.updateNowPlaying, listen.complete → track.scrobble
+ *   (подпись api_sig — MD5 отсортированных параметров + secret).
  * feed(query): track.getSimilar для последнего прослушанного трека (seed из
  *   события) → секция ленты «Рекомендации last.fm» (PLUG-4/PLUG-8).
  * Креды приходят через configure() из конфига аддона в БД
@@ -74,8 +74,8 @@ public:
         session_ = config.value("session", session_);
     }
 
-    // PLUG-2/PLUG-8: listen.play и listen.complete → track.scrobble (API v4
-    // больше не знает scrobble-колбэка; доставка идёт через событие).
+    // PLUG-2/PLUG-8: listen.play → track.updateNowPlaying, listen.complete →
+    // track.scrobble (уточнено 2026-12-16: на трек только один скроббл).
     void onEvent(const std::string& type, const std::string& data_json) override {
         if (type != "listen.play" && type != "listen.complete") return;
         const json event = json::parse(data_json);
@@ -87,7 +87,8 @@ public:
             seed_artist_ = artist;
             seed_title_ = title;
         }
-        scrobble(event, track);
+        if (type == "listen.play") updateNowPlaying(track);
+        else scrobble(event, track);
     }
 
     // PLUG-4: секция «Рекомендации last.fm» для последнего прослушанного трека.
@@ -143,28 +144,9 @@ public:
     }
 
 private:
-    // event: {"track":{title,artist,album,...},"timestamp"?:...}
-    void scrobble(const json& event, const json& track) {
-        if (api_key_.empty() || api_secret_.empty() || session_.empty()) {
-            throw std::runtime_error("last.fm credentials are not configured");
-        }
-        const std::string artist = track.value("artist", "");
-        const std::string title = track.value("title", "");
-        if (artist.empty() || title.empty()) throw std::runtime_error("track has no artist/title");
-        std::int64_t timestamp = event.value("timestamp", static_cast<std::int64_t>(0));
-        if (timestamp <= 0) {
-            timestamp = std::chrono::duration_cast<std::chrono::seconds>(
-                            std::chrono::system_clock::now().time_since_epoch())
-                            .count();
-        }
-
-        std::map<std::string, std::string> params{{"method", "track.scrobble"},
-                                                  {"artist", artist},
-                                                  {"track", title},
-                                                  {"timestamp", std::to_string(timestamp)},
-                                                  {"api_key", api_key_},
-                                                  {"sk", session_},
-                                                  {"format", "json"}};
+    // Общий вызов write-метода last.fm с подписью api_sig (MD5 отсортированных
+    // параметров + secret); ошибки сервера/сети — исключением через ABI-мост.
+    void callApi(const std::map<std::string, std::string>& params) {
         std::string signature_base;
         std::string query;
         for (const auto& [name, value] : params) {
@@ -173,7 +155,6 @@ private:
             query += urlEncode(name) + "=" + urlEncode(value);
         }
         const std::string api_sig = Mb::kitMd5Hex(signature_base + api_secret_);
-
         const auto response =
             httpGet(endpoint_ + "/2.0/?" + query + "&api_sig=" + api_sig, "MusicBox/0.1");
         if (response.status != 200) {
@@ -183,6 +164,50 @@ private:
         if (document.contains("error")) {
             throw std::runtime_error("last.fm error: " + document.value("message", "unknown"));
         }
+    }
+
+    static void requireCredentials(const std::string& api_key, const std::string& secret,
+                                   const std::string& session) {
+        if (api_key.empty() || secret.empty() || session.empty()) {
+            throw std::runtime_error("last.fm credentials are not configured");
+        }
+    }
+
+    // listen.play: «сейчас играет» (без timestamp и без записи скроббла).
+    void updateNowPlaying(const json& track) {
+        requireCredentials(api_key_, api_secret_, session_);
+        const std::string artist = track.value("artist", "");
+        const std::string title = track.value("title", "");
+        if (artist.empty() || title.empty()) throw std::runtime_error("track has no artist/title");
+        const std::map<std::string, std::string> params{{"method", "track.updateNowPlaying"},
+                                                        {"artist", artist},
+                                                        {"track", title},
+                                                        {"api_key", api_key_},
+                                                        {"sk", session_},
+                                                        {"format", "json"}};
+        callApi(params);
+    }
+
+    // listen.complete: track.scrobble (timestamp — из события или текущее время).
+    void scrobble(const json& event, const json& track) {
+        requireCredentials(api_key_, api_secret_, session_);
+        const std::string artist = track.value("artist", "");
+        const std::string title = track.value("title", "");
+        if (artist.empty() || title.empty()) throw std::runtime_error("track has no artist/title");
+        std::int64_t timestamp = event.value("timestamp", static_cast<std::int64_t>(0));
+        if (timestamp <= 0) {
+            timestamp = std::chrono::duration_cast<std::chrono::seconds>(
+                            std::chrono::system_clock::now().time_since_epoch())
+                            .count();
+        }
+        const std::map<std::string, std::string> params{{"method", "track.scrobble"},
+                                                        {"artist", artist},
+                                                        {"track", title},
+                                                        {"timestamp", std::to_string(timestamp)},
+                                                        {"api_key", api_key_},
+                                                        {"sk", session_},
+                                                        {"format", "json"}};
+        callApi(params);
     }
 
     std::string endpoint_{"https://ws.audioscrobbler.com"};

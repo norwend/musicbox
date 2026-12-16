@@ -150,7 +150,7 @@ pid_t startServer(const Mb::Config& cfg, const std::filesystem::path& db_path,
     std::_Exit(1);
 }
 
-// Мини-HTTP-заглушка last.fm: считает вызовы track.scrobble/track.getSimilar.
+// Мини-HTTP-заглушка last.fm: считает вызовы track.updateNowPlaying/track.scrobble/track.getSimilar.
 class StubLastfm {
 public:
     StubLastfm() {
@@ -181,6 +181,7 @@ public:
     }
     int port() const { return port_; }
 
+    std::atomic<int> now_playing_calls{0};
     std::atomic<int> scrobble_calls{0};
     std::atomic<int> similar_calls{0};
 
@@ -199,7 +200,10 @@ private:
                 raw.append(buffer, static_cast<std::size_t>(got));
             }
             std::string payload;
-            if (raw.find("method=track.scrobble") != std::string::npos) {
+            if (raw.find("method=track.updateNowPlaying") != std::string::npos) {
+                ++now_playing_calls;
+                payload = R"({"nowplaying":{"artist":"Test Artist","track":"Alpha"}})";
+            } else if (raw.find("method=track.scrobble") != std::string::npos) {
                 ++scrobble_calls;
                 payload = R"({"scrobbles":{"@attr":{"accepted":1,"ignored":0}}})";
             } else if (raw.find("method=track.getSimilar") != std::string::npos) {
@@ -382,6 +386,14 @@ int main(int argc, char** argv) {
         sidecar["manifest"] = makeManifest("org.musicbox.test.old", {}, nlohmann::json::object(), 3);
         writePlugin(addon, plugins_dir, "old.so", sidecar);
     }
+    {
+        nlohmann::json sidecar;
+        nlohmann::json manifest =
+            makeManifest("org.musicbox.test.oldschema", {}, nlohmann::json::object());
+        manifest["schema"] = 1;
+        sidecar["manifest"] = manifest;
+        writePlugin(addon, plugins_dir, "oldschema.so", sidecar);
+    }
     // lastfm — настоящий модульный пример, собранный как тестовая зависимость.
     std::filesystem::copy_file(lastfm, plugins_dir / "org.musicbox.lastfm.so",
                                std::filesystem::copy_options::overwrite_existing, ec);
@@ -432,9 +444,12 @@ int main(int argc, char** argv) {
     CHECK(providersContains(providers.body, "org.musicbox.test.slow"));
     CHECK(providersContains(providers.body, "org.musicbox.lastfm"));
     CHECK(!providersContains(providers.body, "org.musicbox.test.old"));
+    CHECK(!providersContains(providers.body, "org.musicbox.test.oldschema"));
     {
         const auto log = readFile(log_path);
         CHECK(log.find("plugins: org.musicbox.test.old abi 3 unsupported (need 4)") !=
+              std::string::npos);
+        CHECK(log.find("plugins: org.musicbox.test.oldschema schema 1 unsupported (need 2)") !=
               std::string::npos);
     }
     {
@@ -485,19 +500,19 @@ int main(int argc, char** argv) {
     CHECK(unknown_plugin.status == 404);
     CHECK(unknown_plugin.body.find("\"error\":\"unknown_action\"") != std::string::npos);
 
-    // PLUG-4: /feed до событий: recent → recommendations → plugin:beta.
+    // PLUG-4: /feed до событий: recent → plugin:beta; ядровой recommendations нет.
     {
         const auto feed = request(port, "GET", "/api/v1/feed");
         CHECK(feed.status == 200);
         const auto document = nlohmann::json::parse(feed.body);
         const auto ids = sectionIds(document);
-        CHECK((ids == std::vector<std::string>{"recent", "recommendations",
+        CHECK((ids == std::vector<std::string>{"recent",
                                                "plugin:org.musicbox.test.beta"}));
         CHECK(feed.body.find("Beta Track") != std::string::npos);
         CHECK(feed.body.find("\"type\":\"weird\"") == std::string::npos);
         CHECK(feed.body.find("\"type\":\"text\"") != std::string::npos);
-        CHECK(feed.body.find("\"id\":\"recent\"") < feed.body.find("\"id\":\"recommendations\""));
-        CHECK(feed.body.find("\"id\":\"recommendations\"") <
+        CHECK(feed.body.find("\"id\":\"recommendations\"") == std::string::npos);
+        CHECK(feed.body.find("\"id\":\"recent\"") <
               feed.body.find("\"id\":\"plugin:org.musicbox.test.beta\""));
         CHECK(containsFile(log_path,
                            "plugins: org.musicbox.test.beta feed: skip unknown item type 'weird'"));
@@ -513,7 +528,7 @@ int main(int argc, char** argv) {
     CHECK(containsFile(log_path,
                        "plugins: org.musicbox.test.slow event track.liked slow"));
 
-    // PLUG-2: scrobble play → listen.play; lastfm (подписчик) скробблит через stub.
+    // PLUG-2/PLUG-8: scrobble play → listen.play; lastfm → updateNowPlaying, не scrobble.
     const auto scrobble = request(
         port, "POST", "/api/v1/tracks/" + std::to_string(track_id) + "/scrobble",
         nlohmann::json{{"event", "play"}, {"position", 0.0}, {"duration", 100.0}}.dump());
@@ -533,7 +548,8 @@ int main(int argc, char** argv) {
     }
     CHECK(containsFile(beta_events, "listen.play"));
     CHECK(readFile(alpha_events).find("listen.play") == std::string::npos);
-    CHECK(stub.scrobble_calls.load() >= 1);
+    CHECK(stub.now_playing_calls.load() >= 1);
+    CHECK(stub.scrobble_calls.load() == 0);
 
     // PLUG-4/PLUG-8: после listen.play у lastfm появляется seed → plugin:lastfm.
     {
@@ -541,11 +557,12 @@ int main(int argc, char** argv) {
         CHECK(feed.status == 200);
         const auto document = nlohmann::json::parse(feed.body);
         const auto ids = sectionIds(document);
-        CHECK((ids == std::vector<std::string>{"recent", "recommendations",
+        CHECK((ids == std::vector<std::string>{"recent",
                                                "plugin:org.musicbox.lastfm",
                                                "plugin:org.musicbox.test.beta"}));
         CHECK(feed.body.find("Рекомендации last.fm") != std::string::npos);
         CHECK(feed.body.find("Similar One") != std::string::npos);
+        CHECK(feed.body.find("\"id\":\"recommendations\"") == std::string::npos);
         CHECK(stub.similar_calls.load() >= 1);
     }
     // Совместимость: /recommendations агрегирует карточки из feed-секций.
@@ -557,6 +574,15 @@ int main(int argc, char** argv) {
         CHECK(recommendations.body.find("\"source\":\"lastfm\"") != std::string::npos);
         CHECK(recommendations.body.find("Similar One") != std::string::npos);
     }
+
+    // PLUG-2/PLUG-8: listen.complete → track.scrobble (один скроббл, без updateNowPlaying).
+    const int now_playing_before = stub.now_playing_calls.load();
+    const auto complete = request(
+        port, "POST", "/api/v1/tracks/" + std::to_string(track_id) + "/scrobble",
+        nlohmann::json{{"event", "complete"}, {"position", 100.0}, {"duration", 100.0}}.dump());
+    CHECK(complete.status == 202);
+    CHECK(stub.scrobble_calls.load() >= 1);
+    CHECK(stub.now_playing_calls.load() == now_playing_before);
 
     // PLUG-2: provider.enabled/disabled.
     const auto disable =

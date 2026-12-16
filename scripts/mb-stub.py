@@ -4,7 +4,7 @@
   python3 scripts/mb-stub.py <port> <root>
 
 Отдаёт файлы из <root> (MusicBrainz, CAA, LRCLIB) и отвечает на
-last.fm API (/2.0/): track.scrobble и track.getSimilar.
+last.fm API (/2.0/): track.updateNowPlaying, track.scrobble и track.getSimilar.
 """
 import json
 import sys
@@ -53,11 +53,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     def handle_lastfm(self, params):
         method = (params.get("method") or [""])[0]
+        artist = (params.get("artist") or [""])[0]
+        track = (params.get("track") or [""])[0]
+        if method in ("track.scrobble", "track.updateNowPlaying"):
+            # E2E проверяет, что play и complete дают разные вызовы last.fm.
+            print("LASTFM %s artist=%s track=%s" % (method, artist, track), flush=True)
         if method == "track.scrobble":
             payload = {"scrobbles": {"@attr": {"accepted": 1, "ignored": 0},
-                                     "scrobble": {"artist": (params.get("artist") or [""])[0],
-                                                  "track": (params.get("track") or [""])[0],
+                                     "scrobble": {"artist": artist,
+                                                  "track": track,
                                                   "timestamp": (params.get("timestamp") or [""])[0]}}}
+        elif method == "track.updateNowPlaying":
+            payload = {"nowplaying": {"artist": artist, "track": track}}
         elif method == "track.getSimilar":
             payload = {"similartracks": {"track": [
                 {"name": "Similar One", "artist": {"name": "Similar Artist"}},

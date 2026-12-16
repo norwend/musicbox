@@ -1171,7 +1171,7 @@ paths:
       security: [{ BearerAuth: [] }]
       responses:
         "200":
-          description: Секции ленты (recent, recommendations, plugin:*)
+          description: "Секции ленты (recent, plugin:*); ядровой секции recommendations нет"
           content:
             application/json:
               schema:

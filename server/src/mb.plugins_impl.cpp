@@ -245,6 +245,17 @@ struct Mb::PluginHost::Impl {
             return;
         }
 
+        // PLUG-1 (уточнено 2026-12-16): schema 2 обязательна наравне с abi 4.
+        int schema = 0;
+        if (manifest.contains("schema") && manifest["schema"].is_number_integer()) {
+            schema = manifest["schema"].get<int>();
+        }
+        if (schema != 2) {
+            Mb::logWarn("plugins: " + plugin->info.id + " schema " + std::to_string(schema) +
+                        " unsupported (need 2)");
+            return;
+        }
+
         // PLUG-1: events — список имён событий шины (пустой допустим).
         if (manifest.contains("events")) {
             if (!manifest["events"].is_array()) {
