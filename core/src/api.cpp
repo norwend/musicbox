@@ -618,6 +618,51 @@ std::expected<std::string, ApiError> ApiClient::scrobble(std::int64_t track_id,
     return response->body;
 }
 
+// PLUG-10: GET /api/v1/feed — агрегированная лента (ядро + секции плагинов).
+std::expected<std::string, ApiError> ApiClient::feed() {
+    auto response = get("/api/v1/feed");
+    if (!response) return std::unexpected(response.error());
+    return std::move(response->body);
+}
+
+// PLUG-10: GET /api/v1/tracks/{id}/menu.
+std::expected<std::string, ApiError> ApiClient::trackMenu(std::int64_t track_id) {
+    auto response = get("/api/v1/tracks/" + std::to_string(track_id) + "/menu");
+    if (!response) return std::unexpected(response.error());
+    return std::move(response->body);
+}
+
+// PLUG-10: GET /api/v1/plugins/menu/profile.
+std::expected<std::string, ApiError> ApiClient::profileMenu() {
+    auto response = get("/api/v1/plugins/menu/profile");
+    if (!response) return std::unexpected(response.error());
+    return std::move(response->body);
+}
+
+// PLUG-10: GET /api/v1/plugins/menu/server.
+std::expected<std::string, ApiError> ApiClient::serverMenu() {
+    auto response = get("/api/v1/plugins/menu/server");
+    if (!response) return std::unexpected(response.error());
+    return std::move(response->body);
+}
+
+// PLUG-10: POST /api/v1/plugins/{plugin_id}/actions/{action_id}.
+std::expected<std::string, ApiError> ApiClient::pluginAction(const std::string& plugin_id,
+                                                             const std::string& action_id,
+                                                             const std::string& payload_json) {
+    HttpRequest req;
+    req.method = "POST";
+    req.url = base_url_ + "/api/v1/plugins/" + urlEncode(plugin_id) + "/actions/" +
+              urlEncode(action_id);
+    if (!token_.empty()) req.headers["Authorization"] = "Bearer " + token_;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/json";
+    req.body = payload_json.empty() ? "{}" : payload_json;
+    auto response = send(req);
+    if (!response) return std::unexpected(response.error());
+    return std::move(response->body);
+}
+
 std::expected<std::string, ApiError> ApiClient::getBytes(std::string_view path) {
     HttpRequest req;
     req.url = base_url_ + std::string(path);

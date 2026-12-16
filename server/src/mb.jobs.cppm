@@ -58,7 +58,7 @@ public:
             persist(id, job);
             // Рестарт-пометка interrupted публикуется в шину, как обычный fail.
             if (job.status == "failed" && job.error == "interrupted by restart") {
-                EventBus::instance().publish("job", jobEvent(job));
+                publishJob(job);
             }
         }
     }
@@ -71,7 +71,7 @@ public:
         job.kind = kind;
         jobs_.emplace(id, job);
         persist(id, job);
-        EventBus::instance().publish("job", jobEvent(job));
+        publishJob(job);
         return id;
     }
 
@@ -80,7 +80,7 @@ public:
             job.status = "running";
             job.progress = progress;
         });
-        if (updated) EventBus::instance().publish("job", jobEvent(*updated));
+        if (updated) publishJob(*updated);
     }
 
     void appendLog(const std::string& id, std::string line) {
@@ -92,7 +92,7 @@ public:
     void updateProgress(const std::string& id, int progress) {
         const int clamped = std::clamp(progress, 0, 100);
         const auto updated = update(id, [&](Job& job) { job.progress = clamped; });
-        if (updated) EventBus::instance().publish("job", jobEvent(*updated));
+        if (updated) publishJob(*updated);
     }
 
     void finish(const std::string& id, std::string result_json) {
@@ -101,7 +101,7 @@ public:
             job.progress = 100;
             job.result_json = std::move(result_json);
         });
-        if (updated) EventBus::instance().publish("job", jobEvent(*updated));
+        if (updated) publishJob(*updated);
     }
 
     void fail(const std::string& id, std::string error) {
@@ -109,7 +109,7 @@ public:
             job.status = "failed";
             job.error = std::move(error);
         });
-        if (updated) EventBus::instance().publish("job", jobEvent(*updated));
+        if (updated) publishJob(*updated);
     }
 
     [[nodiscard]] std::optional<Job> get(const std::string& id) const {
@@ -166,6 +166,14 @@ private:
         }
         json.push_back('}');
         return json;
+    }
+
+    // PLUG-2: существующее событие job сохраняется; job.updated — то же
+    // изменение задачи в конверте {"job":{...}} для подписчиков манифеста.
+    static void publishJob(const Job& job) {
+        const std::string payload = jobEvent(job);
+        EventBus::instance().publish("job", payload);
+        EventBus::instance().publish("job.updated", "{\"job\":" + payload + "}");
     }
 
     void persist(const std::string& id, const Job& job) {

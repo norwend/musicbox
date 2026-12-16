@@ -101,6 +101,11 @@ final class AppModel {
     private(set) var searchResults: [Track] = []
     private(set) var packs: [Pack] = []
     private(set) var quotas: [Quota] = []
+    /// PLUG-9: секции ленты (/feed), пункты «Расширения» профиля/сервера.
+    private(set) var feedSections: [FeedSection] = []
+    private(set) var profileMenuItems: [PluginMenuItem] = []
+    private(set) var serverMenuItems: [PluginMenuItem] = []
+    private var trackMenuCache: [Int64: [PluginMenuItem]] = [:]
 
     // MARK: Состояния загрузки (per-resource)
     private(set) var albumsState: LoadState = .idle
@@ -123,6 +128,7 @@ final class AppModel {
     private(set) var searchState: LoadState = .idle
     private(set) var packsState: LoadState = .idle
     private(set) var quotasState: LoadState = .idle
+    private(set) var feedState: LoadState = .idle
 
     init() {
         let url = UserDefaults.standard.string(forKey: Keys.baseURL) ?? "http://127.0.0.1:18080"
@@ -322,6 +328,40 @@ final class AppModel {
         try await client.artworkFetch(artworkID: id, cacheDir: artworkCacheDir)
     }
 
+    /// PLUG-4-1: обложка по абсолютному URL из feed-карточки. Тот же дисковый
+    /// кэш, что и у mbcore (artworkCacheDir), имя файла — хэш URL.
+    func remoteArtworkImage(urlString: String) async -> UIImage? {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        let dir = artworkCacheDir
+        let path = dir + "/url-" + Self.cacheHash(urlString) + ".img"
+        if let cached = UIImage(contentsOfFile: path) { return cached }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse,
+               !(200...299).contains(http.statusCode) {
+                log.append("artwork", "url status \(http.statusCode) \(urlString)")
+                return nil
+            }
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+            return UIImage(data: data)
+        } catch {
+            log.append("artwork", "url fetch failed \(urlString): \(error)")
+            return nil
+        }
+    }
+
+    private static func cacheHash(_ value: String) -> String {
+        var hash: UInt64 = 1469598103934665603
+        for byte in value.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1099511628211
+        }
+        return String(hash, radix: 16)
+    }
+
     // MARK: Загрузка коллекций
 
     func loadAlbums() async {
@@ -489,6 +529,121 @@ final class AppModel {
         }
     }
 
+    // MARK: Плагины v4 (PLUG-9)
+
+    /// Один вызов /feed вместо playsRecent + recommendationsForLibrary.
+    /// Порядок секций сохраняется; неизвестные kind/type пропускаются с логом.
+    func loadFeed() async {
+        feedState = .loading
+        do {
+            let sections = try await retryOnTransport { try await client.feed() }
+            var accepted: [FeedSection] = []
+            for section in sections {
+                switch section.kind {
+                case "recent":
+                    let recent = section.recentItems
+                    if recent.isEmpty { continue }
+                    accepted.append(FeedSection(
+                        id: section.id, title: section.title, kind: section.kind,
+                        recentItems: recent, cards: []))
+                    // Совместимость AllRecentView: полный список берётся из
+                    // legacy /plays/recent, но свежий срез обновляем из /feed.
+                    recentPlays = recent
+                    recentPlaysState = .loaded
+                case "cards":
+                    var cards: [FeedCard] = []
+                    for card in section.cards {
+                        if card.type == "album" || card.type == "track" || card.type == "text" {
+                            cards.append(card)
+                        } else {
+                            log.append("feed", "skip unknown item type \(card.type)")
+                        }
+                    }
+                    if cards.isEmpty { continue }
+                    accepted.append(FeedSection(
+                        id: section.id, title: section.title, kind: section.kind,
+                        recentItems: [], cards: cards))
+                default:
+                    log.append("feed", "skip unknown section kind \(section.kind)")
+                }
+            }
+            feedSections = accepted
+            feedState = .loaded
+        } catch {
+            let message = L10n.message(for: error)
+            feedState = .failed(message)
+            log.append("app", "loadFeed → err \(message)")
+        }
+    }
+
+    /// Пункты «Дополнительно» для трека (PLUG-5); кэш по trackId.
+    func loadTrackMenu(trackId: Int64) async {
+        do {
+            let items = try await retryOnTransport {
+                try await client.trackMenu(trackId: trackId)
+            }
+            trackMenuCache[trackId] = items
+        } catch {
+            log.append("app", "loadTrackMenu → err \(L10n.message(for: error))")
+        }
+    }
+
+    func trackMenuItems(for trackId: Int64) -> [PluginMenuItem] {
+        trackMenuCache[trackId] ?? []
+    }
+
+    /// Секция «Расширения» профиля (PLUG-6).
+    func loadProfileMenu() async {
+        do {
+            profileMenuItems = try await retryOnTransport { try await client.profileMenu() }
+        } catch {
+            log.append("app", "loadProfileMenu → err \(L10n.message(for: error))")
+        }
+    }
+
+    /// Секция «Расширения» вкладки «Сервер» (PLUG-6).
+    func loadServerMenu() async {
+        do {
+            serverMenuItems = try await retryOnTransport { try await client.serverMenu() }
+        } catch {
+            log.append("app", "loadServerMenu → err \(L10n.message(for: error))")
+        }
+    }
+
+    /// Действие пункта меню плагина (PLUG-5-2): track → {"track":...}, иначе {}.
+    /// toast показываем тостом; navigate.type=url открываем системным браузером.
+    @discardableResult
+    func runPluginAction(pluginId: String, actionId: String,
+                         track: Track? = nil) async -> PluginActionResponse? {
+        let payload: String
+        if let track,
+           let data = try? JSONEncoder().encode(track),
+           let json = String(data: data, encoding: .utf8) {
+            payload = "{\"track\":\(json)}"
+        } else {
+            payload = "{}"
+        }
+        do {
+            let response = try await client.pluginAction(
+                pluginId: pluginId, actionId: actionId, payloadJSON: payload)
+            if let toast = response.toast, !toast.isEmpty {
+                showToast(toast)
+            }
+            if let navigate = response.navigate, navigate.type == "url",
+               let urlString = navigate.url, let url = URL(string: urlString),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "http" || scheme == "https" {
+                await UIApplication.shared.open(url)
+            }
+            return response
+        } catch {
+            _ = handleAuthError(error)
+            if isTransportError(error) { reconnect() }
+            log.append("app", "runPluginAction → err \(L10n.message(for: error))")
+            return nil
+        }
+    }
+
     // MARK: Воспроизведение
 
     /// Запуск трека из списка: играет мини-плеер, полный плеер не открывается (BUG-3).
@@ -510,6 +665,41 @@ final class AppModel {
             log.append("app", "play → err \(L10n.message(for: error))")
             log.append("player", "streamUrl failed \(error)")
             playbackError = L10n.message(for: error)
+        }
+    }
+
+    /// PLUG-9: воспроизведение альбома (feed-карточка album с album_id).
+    func play(albumDetail: AlbumDetail) async {
+        guard let first = albumDetail.tracks.first else { return }
+        await play(track: first, queue: albumDetail.tracks)
+    }
+
+    /// PLUG-9: трек по id из кэша tracks (или из свежего client.tracks()).
+    func playTrack(id: Int64) async -> Bool {
+        if let track = tracks.first(where: { $0.id == id }) {
+            await play(track: track)
+            return true
+        }
+        if tracksState != .loaded {
+            await loadTracks()
+        }
+        if let track = tracks.first(where: { $0.id == id }) {
+            await play(track: track)
+            return true
+        }
+        return false
+    }
+
+    /// PLUG-9: загрузка альбома по id и запуск его треков.
+    func playAlbum(id: Int64) async -> Bool {
+        do {
+            let detail = try await retryOnTransport { try await client.album(id: id) }
+            await play(albumDetail: detail)
+            return true
+        } catch {
+            _ = handleAuthError(error)
+            log.append("app", "playAlbum → err \(L10n.message(for: error))")
+            return false
         }
     }
 
@@ -802,6 +992,10 @@ final class AppModel {
         searchResults = []
         packs = []
         quotas = []
+        feedSections = []
+        profileMenuItems = []
+        serverMenuItems = []
+        trackMenuCache = [:]
 
         albumsState = .idle
         artistsState = .idle
@@ -815,5 +1009,6 @@ final class AppModel {
         searchState = .idle
         packsState = .idle
         quotasState = .idle
+        feedState = .idle
     }
 }

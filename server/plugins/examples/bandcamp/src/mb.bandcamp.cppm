@@ -393,12 +393,13 @@ public:
 
     std::string manifest() const override {
         return R"({
-  "schema": 1,
-  "abi": 3,
+  "schema": 2,
+  "abi": 4,
   "id": "org.musicbox.bandcamp",
   "name": "Bandcamp",
   "version": "0.1.0",
-  "capabilities": ["import.source"],
+  "events": [],
+  "contributes": {},
   "formSchema": {
     "type": "object",
     "properties": {

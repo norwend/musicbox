@@ -366,6 +366,69 @@ final class CoreClient: @unchecked Sendable {
         }.value
     }
 
+    // MARK: Плагины v4 (PLUG-9/PLUG-10)
+
+    /// Лента одним вызовом: GET /api/v1/feed → секции ядра и плагинов.
+    func feed() async throws -> [FeedSection] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("feed", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreFeed(handle, error)
+                }
+            }
+            return try JSONDecoder().decode(FeedResponse.self, from: data).sections
+        }.value
+    }
+
+    /// Пункты меню трека от плагинов: GET /api/v1/tracks/{id}/menu.
+    func trackMenu(trackId: Int64) async throws -> [PluginMenuItem] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("trackMenu", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreTrackMenu(handle, trackId, error)
+                }
+            }
+            return try JSONDecoder().decode(Items<PluginMenuItem>.self, from: data).items
+        }.value
+    }
+
+    /// Пункты «Расширения» профиля: GET /api/v1/plugins/menu/profile.
+    func profileMenu() async throws -> [PluginMenuItem] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("profileMenu", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreProfileMenu(handle, error)
+                }
+            }
+            return try JSONDecoder().decode(Items<PluginMenuItem>.self, from: data).items
+        }.value
+    }
+
+    /// Пункты «Расширения» сервера: GET /api/v1/plugins/menu/server.
+    func serverMenu() async throws -> [PluginMenuItem] {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("serverMenu", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcoreServerMenu(handle, error)
+                }
+            }
+            return try JSONDecoder().decode(Items<PluginMenuItem>.self, from: data).items
+        }.value
+    }
+
+    /// Действие пункта меню плагина: POST /plugins/{id}/actions/{aid}.
+    func pluginAction(pluginId: String, actionId: String,
+                      payloadJSON: String) async throws -> PluginActionResponse {
+        try await Task.detached(priority: .userInitiated) { [self] in
+            let data = try CoreClient.call("pluginAction", log: log) {
+                try CoreClient.jsonString(handle) { error in
+                    mbcorePluginAction(handle, pluginId, actionId, payloadJSON, error)
+                }
+            }
+            return try JSONDecoder().decode(PluginActionResponse.self, from: data)
+        }.value
+    }
+
     // MARK: Очередь / тексты / паки / квоты
 
     /// Наполняет очередь mbcore списком треков; возвращает число треков в очереди.

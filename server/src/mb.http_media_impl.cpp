@@ -1,6 +1,6 @@
 /* mb.http_media_impl.cpp — медиа-маршруты HTTP API: провайдеры, плейлисты,
  * избранное (favorites), история прослушиваний (plays/recent),
- * загрузка и импорт, фоновые задачи, scrobble, рекомендации, обогащение.
+ * загрузка и импорт, фоновые задачи, scrobble-события, обогащение.
  *
  * Implementation unit модуля mb.http; общие помощники — в партиции mb.http:shared.
  */
@@ -24,6 +24,7 @@ import mb.net;
 import mb.plugins;
 import mb.jobs;
 import mb.proc;
+import mb.events;
 import :shared;
 #include "mb.http_shared.hpp"
 
@@ -302,7 +303,7 @@ bool routeMedia(Ctx& ctx) {
             jobs.markRunning(job_id);
             try {
                 json merged = json::array();
-                for (const auto& provider_id : enabledProviderIds(plugins, "metadata.lookup")) {
+                for (const auto& provider_id : plugins.enabledWithMetadataSearch()) {
                     const auto result = plugins.metadataSearch(
                         provider_id,
                         makeObject({{"query", song.title + " " + song.artist}}).dump());
@@ -334,7 +335,7 @@ bool routeMedia(Ctx& ctx) {
                     merged[0]["external_id"].is_string() &&
                     !merged[0]["external_id"].get<std::string>().empty()) {
                     const std::string external_id = merged[0]["external_id"].get<std::string>();
-                    for (const auto& provider_id : enabledProviderIds(plugins, "metadata.artwork")) {
+                    for (const auto& provider_id : plugins.enabledWithMetadataFetch()) {
                         const auto cover = plugins.metadataFetch(
                             provider_id,
                             makeObject({{"kind", "cover"},
@@ -557,12 +558,23 @@ bool routeMedia(Ctx& ctx) {
         (req.method() == http::verb::post || req.method() == http::verb::delete_)) {
         const auto id = pathId(sock, req, seg[3]);
         if (!id) return true;
-        if (!database.playlist(*id)) {
+        const auto playlist = database.playlist(*id);
+        if (!playlist) {
             sendError(sock, req, http::status::not_found, "playlist not found");
             return true;
         }
-        if (req.method() == http::verb::post) database.addFavorite("playlist", *id);
+        const bool on = req.method() == http::verb::post;
+        if (on) database.addFavorite("playlist", *id);
         else database.removeFavorite("playlist", *id);
+        const json playlist_json = makeObject({{"id", playlist->id},
+                                               {"name", playlist->name},
+                                               {"description", playlist->description},
+                                               {"visibility", playlist->visibility},
+                                               {"track_count", playlist->track_count},
+                                               {"cover_url", nullptr},
+                                               {"shared", false}});
+        Mb::EventBus::instance().publish(on ? "playlist.liked" : "playlist.unliked",
+                                         makeObject({{"playlist", playlist_json}}).dump());
         sendEmpty(sock, req, http::status::no_content);
         return true;
     }
@@ -571,12 +583,16 @@ bool routeMedia(Ctx& ctx) {
         (req.method() == http::verb::post || req.method() == http::verb::delete_)) {
         const auto id = pathId(sock, req, seg[4]);
         if (!id) return true;
-        if (!database.album(*id)) {
+        const auto album = database.album(*id);
+        if (!album) {
             sendError(sock, req, http::status::not_found, "album not found");
             return true;
         }
-        if (req.method() == http::verb::post) database.addFavorite("album", *id);
+        const bool on = req.method() == http::verb::post;
+        if (on) database.addFavorite("album", *id);
         else database.removeFavorite("album", *id);
+        Mb::EventBus::instance().publish(on ? "album.liked" : "album.unliked",
+                                         makeObject({{"album", albumJson(*album)}}).dump());
         sendEmpty(sock, req, http::status::no_content);
         return true;
     }
@@ -740,12 +756,16 @@ bool routeMedia(Ctx& ctx) {
         (req.method() == http::verb::post || req.method() == http::verb::delete_)) {
         const auto id = pathId(sock, req, seg[3]);
         if (!id) return true;
-        if (!database.track(*id)) {
+        const auto track = database.track(*id);
+        if (!track) {
             sendError(sock, req, http::status::not_found, "track not found");
             return true;
         }
-        if (req.method() == http::verb::post) database.addFavorite("track", *id);
+        const bool on = req.method() == http::verb::post;
+        if (on) database.addFavorite("track", *id);
         else database.removeFavorite("track", *id);
+        Mb::EventBus::instance().publish(on ? "track.liked" : "track.unliked",
+                                         makeObject({{"track", trackJson(*track)}}).dump());
         sendEmpty(sock, req, http::status::no_content);
         return true;
     }
@@ -775,92 +795,36 @@ bool routeMedia(Ctx& ctx) {
         if ((event == "play" && position <= 1) || event == "complete") {
             database.recordPlay(*id, static_cast<int>(position));
         }
-        const bool eligible =
-            event == "complete" || (duration > 0 && position >= duration * 0.5);
-        if (!eligible) {
+        // PLUG-2: listen.play/listen.complete — по текущим scrobble-точкам.
+        // Ядро не знает про скробблеры: событие получают подписчики манифеста.
+        std::optional<std::string> event_name;
+        if (event == "play") event_name = "listen.play";
+        else if (event == "complete") event_name = "listen.complete";
+        if (!event_name) {
             sendJson(sock, req, http::status::accepted,
                      makeObject({{"scrobbled", false}}));
             return true;
         }
-        json payload;
-        payload["event"] = event;
-        payload["timestamp"] =
-            static_cast<std::int64_t>(std::time(nullptr));
-        payload["position"] = position;
-        payload["track"] = makeObject({{"id", track->id},
-                                       {"title", track->title},
-                                       {"artist", track->artist},
-                                       {"album", track->album}});
-
+        json data;
+        data["track"] = trackJson(*track);
+        if (*event_name == "listen.play") {
+            data["position"] = 0.0;
+            data["duration"] = 0.0;
+        } else {
+            data["position"] = position;
+            data["duration"] = duration;
+        }
+        Mb::EventBus::instance().publish(*event_name, data.dump());
         json providers = json::array();
-        json errors = json::array();
-        for (const auto& provider_id : enabledProviderIds(plugins, "scrobble")) {
-            std::string error;
-            if (plugins.scrobble(provider_id, payload.dump(), error)) {
-                providers.push_back(provider_id);
-            } else {
-                errors.push_back(provider_id + ": " + error);
-            }
+        for (const auto& provider_id : plugins.eventSubscribers(*event_name)) {
+            providers.push_back(provider_id);
         }
         sendJson(sock, req, http::status::accepted,
                  makeObject({{"scrobbled", !providers.empty()},
                              {"providers", providers},
-                             {"errors", errors}}));
+                             {"errors", json::array()}}));
         return true;
     }
-
-    if (seg.size() == 3 && seg[2] == "recommendations" && req.method() == http::verb::get) {
-        const auto track_id_param = queryParam(r.query, "track_id");
-        if (!track_id_param) {
-            sendError(sock, req, http::status::bad_request, "track_id is required");
-            return true;
-        }
-        std::int64_t track_id = 0;
-        try {
-            track_id = std::stoll(*track_id_param);
-        } catch (const std::exception&) {
-            sendError(sock, req, http::status::bad_request, "bad track_id");
-            return true;
-        }
-        const auto track = database.track(track_id);
-        if (!track) {
-            sendError(sock, req, http::status::not_found, "track not found");
-            return true;
-        }
-        int limit = 5;
-        if (const auto quota = queryParam(r.query, "limit")) {
-            try {
-                limit = std::clamp(std::stoi(*quota), 1, 50);
-            } catch (const std::exception&) {
-                // оставляем дефолт
-            }
-        }
-        const json query =
-            makeObject({{"track", makeObject({{"artist", track->artist},
-                                              {"title", track->title}})},
-                        {"limit", limit}});
-        json cards = json::array();
-        json errors = json::array();
-        for (const auto& provider_id : enabledProviderIds(plugins, "recommend")) {
-            const auto result = plugins.recommend(provider_id, query.dump());
-            if (!result) {
-                errors.push_back(provider_id + ": " + result.error());
-                continue;
-            }
-            try {
-                const json document = json::parse(*result);
-                if (document.contains("cards") && document["cards"].is_array()) {
-                    for (const auto& card : document["cards"]) cards.push_back(card);
-                }
-            } catch (const std::exception&) {
-                errors.push_back(provider_id + ": bad JSON");
-            }
-        }
-        sendJson(sock, req, http::status::ok,
-                 makeObject({{"items", cards}, {"errors", errors}}));
-        return true;
-    }
-
     if (seg.size() == 3 && seg[2] == "upload" && req.method() == http::verb::post) {
         const auto ctype = req.find(http::field::content_type);
         if (ctype == req.end()) {
@@ -902,6 +866,9 @@ bool routeMedia(Ctx& ctx) {
                 jobs.finish(job_id, makeObject({{"saved", saved},
                                                 {"saved_bytes", saved_bytes},
                                                 {"imported", stats.added}}).dump());
+                Mb::EventBus::instance().publish(
+                    "library.imported",
+                    makeObject({{"imported", stats.added}, {"job_id", job_id}}).dump());
             } catch (const std::exception& e) {
                 jobs.fail(job_id, std::string("upload failed: ") + e.what());
             } catch (...) {
@@ -955,6 +922,9 @@ bool routeMedia(Ctx& ctx) {
                 merged["imported"] = stats.added;
                 merged["staging"] = staging.string();
                 jobs.finish(job_id, merged.dump());
+                Mb::EventBus::instance().publish(
+                    "library.imported",
+                    makeObject({{"imported", stats.added}, {"job_id", job_id}}).dump());
             } catch (const std::exception& e) {
                 jobs.fail(job_id, std::string("import failed: ") + e.what());
             } catch (...) {

@@ -1,6 +1,14 @@
 import SwiftUI
 import UIKit
 
+/// PLUG-5: SF Symbol пункта плагина; неизвестное/пустое имя → `ellipsis.circle`.
+func pluginSymbolName(_ name: String?) -> String {
+    guard let name, !name.isEmpty, UIImage(systemName: name) != nil else {
+        return "ellipsis.circle"
+    }
+    return name
+}
+
 // MARK: - Кнопка избранного (тап-таргет ≥44 pt + VoiceOver)
 
 struct FavoriteButton: View {
@@ -376,6 +384,10 @@ struct TrackMenuButton: View {
     @State private var showInfo = false
     @State private var showAddToPlaylist = false
 
+    private var pluginItems: [PluginMenuItem] {
+        model.trackMenuItems(for: track.id)
+    }
+
     var body: some View {
         Menu {
             Button {
@@ -403,13 +415,36 @@ struct TrackMenuButton: View {
             } label: {
                 Label(L10n.addToPlaylist, systemImage: "text.badge.plus")
             }
-            Divider()
-            // «Дополнительно» (UIX-10-1 п.7) заполнится в фазе PLUG; пока пункт скрыт.
+            // «Дополнительно» (UIX-10-1 п.7, PLUG-5): подменю пунктов плагинов;
+            // пока пунктов нет — пункт скрывается целиком.
+            if !pluginItems.isEmpty {
+                Divider()
+                Menu {
+                    ForEach(pluginItems) { item in
+                        Button {
+                            Task {
+                                _ = await model.runPluginAction(
+                                    pluginId: item.plugin,
+                                    actionId: item.action.actionId,
+                                    track: track)
+                            }
+                        } label: {
+                            Label(item.title, systemImage: pluginSymbolName(item.symbol))
+                        }
+                    }
+                } label: {
+                    Label(L10n.more, systemImage: "ellipsis.circle")
+                }
+            }
         } label: {
             Image(systemName: "ellipsis")
                 .font(font)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded {
+                    // PLUG-9: меню трека подгружается при открытии.
+                    Task { await model.loadTrackMenu(trackId: track.id) }
+                })
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L10n.more)

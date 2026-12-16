@@ -2,8 +2,9 @@
  *
  * Потокобезопасный синглтон: издатели шлют готовые JSON-сообщения вида
  * {"type":"...","data":<json>}, подписчики получают их строкой. Колбэки
- * вызываются ПОД мьютексом шины и обязаны быть быстрыми — только положить
- * сообщение в свою очередь, без блокировок и вложенных вызовов шины.
+ * вызываются ПОД мьютексом шины (рекурсивным: событие из колбэка штатно, PLUG-3)
+ * и обязаны быть быстрыми — только положить сообщение в свою очередь или
+ * вернуться < 1 c (правило доставки событий плагинам).
  */
 export module mb.events;
 
@@ -46,13 +47,17 @@ public:
         message += data_json;
         message.push_back('}');
         std::lock_guard lock(mu_);
-        for (const auto& [_, callback] : subscribers_) callback(message);
+        // Снимок подписчиков: колбэк может подписаться/отписаться (в т.ч. сам),
+        // не инвалидируя итератор; мьютекс рекурсивный и удерживается на время
+        // вызова (WS-сессия не исчезнет, пока её колбэк выполняется).
+        const auto snapshot = subscribers_;
+        for (const auto& [_, callback] : snapshot) callback(message);
     }
 
 private:
     EventBus() = default;
 
-    std::mutex mu_;
+    std::recursive_mutex mu_;
     std::unordered_map<std::uint64_t, std::function<void(std::string_view)>> subscribers_;
     std::uint64_t next_id_ = 0;
 };

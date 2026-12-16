@@ -12,6 +12,7 @@ import mb.watch;
 import std;
 import mb.db;
 import mb.library;
+import mb.events;
 
 namespace {
 
@@ -122,6 +123,11 @@ void Mb::startWatchWorker(Mb::Db& db, const std::vector<std::filesystem::path>& 
                 dirty = false;
                 try {
                     const Mb::ScanStats stats = Mb::scan(db, roots, split_dir);
+                    // PLUG-2: library.scan_done — завершён скан по watch.
+                    std::string data = "{\"added\":" + std::to_string(stats.added) +
+                                       ",\"skipped\":" + std::to_string(stats.skipped) +
+                                       ",\"failed\":" + std::to_string(stats.failed) + "}";
+                    Mb::EventBus::instance().publish("library.scan_done", data);
                     std::println(std::cerr,
                                  "[watch] scan: {} files, {} added, {} skipped, {} failed",
                                  stats.files, stats.added, stats.skipped, stats.failed);

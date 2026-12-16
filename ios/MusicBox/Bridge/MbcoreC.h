@@ -29,6 +29,13 @@ char* mbcoreRecommendationsForLibrary(MbcoreClient* client, int limit, char** ou
 char* mbcoreArtworkFetch(MbcoreClient* client, const char* artwork_id, const char* cache_dir, char** out_err); // {"path","cached"} — диск с кэшем, Bearer внутри mbcore
 char* mbcoreScrobble(MbcoreClient* client, int64_t track_id, const char* event, double position, double duration, char** out_err); // {"scrobbled","providers","errors"} или NULL+err
 
+/* PLUG-10: плагины v4 — лента, меню, действия (JSON или NULL+err): */
+char* mbcoreFeed(MbcoreClient* client, char** out_err);                                     // {"sections":[...]}
+char* mbcoreTrackMenu(MbcoreClient* client, int64_t track_id, char** out_err);              // {"items":[...]}
+char* mbcoreProfileMenu(MbcoreClient* client, char** out_err);                              // {"items":[...]}
+char* mbcoreServerMenu(MbcoreClient* client, char** out_err);                               // {"items":[...]}
+char* mbcorePluginAction(MbcoreClient* client, const char* plugin_id, const char* action_id, const char* payload_json, char** out_err); // {"toast":...}/{"navigate":...}/{} или NULL+err
+
 /* Очередь (next/previous), тексты, паки, квоты (capi.h, extern "C"): */
 char* mbcoreQueueSetTracks(MbcoreClient* client, const char* tracks_json, char** out_err); // {"count":N}; tracks_json — массив Track
 char* mbcoreQueueInsertNext(MbcoreClient* client, const char* track_json, char** out_err); // {"count":N}; вставить трек после текущего (API-2)

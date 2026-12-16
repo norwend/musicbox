@@ -30,12 +30,13 @@ public:
 
     std::string manifest() const override {
         return R"({
-  "schema": 1,
-  "abi": 3,
+  "schema": 2,
+  "abi": 4,
   "id": "org.musicbox.lrclib",
   "name": "LRCLIB",
   "version": "0.1.0",
-  "capabilities": ["metadata.lyrics"],
+  "events": [],
+  "contributes": {},
   "formSchema": {"type": "object", "properties": {"endpoint": {"type": "string"}}},
   "permissions": ["network"],
   "runtime": "shared",

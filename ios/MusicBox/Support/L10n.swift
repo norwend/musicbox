@@ -100,6 +100,7 @@ enum L10n {
     static var xmpp: String { String(localized: "XMPP") }
     static var profile: String { String(localized: "Profile") }
     static var addons: String { String(localized: "Add-ons") }
+    static var extensions: String { String(localized: "Extensions") }
     static var addMusic: String { String(localized: "Add Music") }
     static var getTracks: String { String(localized: "Get Tracks from Elsewhere") }
     static var serverSection: String { String(localized: "Server") }

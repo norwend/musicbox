@@ -1149,6 +1149,156 @@ void testCapiPlaylistTracks() {
     mbcoreClientDestroy(client);
 }
 
+
+// PLUG-10: feed/menu/profileMenu/serverMenu/pluginAction — FakeHttp.
+void testApiPluginsV4() {
+    MBCore::FakeHttpClient fake({
+        {"http://x/api/v1/feed",
+         jsonResponse(R"({"sections":[{"id":"recent","title":"Недавнее","kind":"recent","items":[]}]})")},
+        {"http://x/api/v1/tracks/42/menu",
+         jsonResponse(R"({"items":[{"plugin":"org.example.p","id":"share","title":"Share","action":{"type":"plugin_action","action_id":"share"}}]})")},
+        {"http://x/api/v1/plugins/menu/profile",
+         jsonResponse(R"({"items":[{"plugin":"org.example.p","id":"p1","title":"Profile"}]})")},
+        {"http://x/api/v1/plugins/menu/server",
+         jsonResponse(R"({"items":[{"plugin":"org.example.p","id":"s1","title":"Server"}]})")},
+    });
+    fake.methodResponse("POST", "http://x/api/v1/plugins/org.example.p/actions/share",
+                        jsonResponse(R"({"toast":"done"})"));
+    MBCore::ApiClient api(fake, "http://x", "tok");
+
+    auto feed = api.feed();
+    CHECK(feed.has_value());
+    if (feed) CHECK(feed->find("\"sections\"") != std::string::npos);
+    CHECK(fake.last.method == "GET");
+    CHECK(fake.last.url == "http://x/api/v1/feed");
+    CHECK(fake.last.headers.contains("Authorization"));
+
+    auto menu = api.trackMenu(42);
+    CHECK(menu.has_value());
+    if (menu) CHECK(menu->find("\"plugin\":\"org.example.p\"") != std::string::npos);
+    CHECK(fake.last.url == "http://x/api/v1/tracks/42/menu");
+
+    auto profile = api.profileMenu();
+    CHECK(profile.has_value());
+    if (profile) CHECK(profile->find("\"p1\"") != std::string::npos);
+    CHECK(fake.last.url == "http://x/api/v1/plugins/menu/profile");
+
+    auto server = api.serverMenu();
+    CHECK(server.has_value());
+    if (server) CHECK(server->find("\"s1\"") != std::string::npos);
+    CHECK(fake.last.url == "http://x/api/v1/plugins/menu/server");
+
+    auto action = api.pluginAction("org.example.p", "share", R"({"track":{"id":1}})");
+    CHECK(action.has_value());
+    if (action) CHECK(action->find("\"toast\":\"done\"") != std::string::npos);
+    CHECK(fake.last.method == "POST");
+    CHECK(fake.last.url == "http://x/api/v1/plugins/org.example.p/actions/share");
+    CHECK(fake.last.body == R"({"track":{"id":1}})");
+    CHECK(fake.last.headers.contains("Content-Type"));
+
+    // 404 unknown_action → ошибка со статусом и телом.
+    fake.methodResponse("POST", "http://x/api/v1/plugins/org.example.p/actions/missing",
+                        jsonResponse(R"({"error":"unknown_action"})", 404));
+    auto missing = api.pluginAction("org.example.p", "missing", "{}");
+    CHECK(!missing.has_value());
+    if (!missing) {
+        CHECK(missing.error().status == 404);
+        CHECK(missing.error().message.find("unknown_action") != std::string::npos);
+    }
+
+    // Пустой payload → "{}".
+    fake.methodResponse("POST", "http://x/api/v1/plugins/org.example.p/actions/share",
+                        jsonResponse(R"({"toast":"done"})"));
+    auto empty_payload = api.pluginAction("org.example.p", "share", "");
+    CHECK(empty_payload.has_value());
+    CHECK(fake.last.body == "{}");
+}
+
+// PLUG-10: C-API новых функций через мини-HTTP-сервер.
+void testCapiPluginsV4() {
+    std::string action_request;
+    MiniServer server([&](const std::string& request) -> std::pair<int, std::string> {
+        if (request.find("Bearer good-token") == std::string::npos) {
+            return {401, R"({"error":"bad token"})"};
+        }
+        if (request.starts_with("GET /api/v1/feed ")) {
+            return {200, R"({"sections":[{"id":"plugin:org.example.p","title":"P","kind":"cards","items":[]}]})"};
+        }
+        if (request.starts_with("GET /api/v1/tracks/42/menu ")) {
+            return {200, R"({"items":[{"plugin":"org.example.p","id":"share","title":"Share","action":{"type":"plugin_action","action_id":"share"}}]})"};
+        }
+        if (request.starts_with("GET /api/v1/plugins/menu/profile ")) {
+            return {200, R"({"items":[{"plugin":"org.example.p","id":"p1","title":"Profile"}]})"};
+        }
+        if (request.starts_with("GET /api/v1/plugins/menu/server ")) {
+            return {200, R"({"items":[{"plugin":"org.example.p","id":"s1","title":"Server"}]})"};
+        }
+        if (request.starts_with("POST /api/v1/plugins/org.example.p/actions/share ")) {
+            action_request = request;
+            return {200, R"({"toast":"done"})"};
+        }
+        if (request.starts_with("POST /api/v1/plugins/org.example.p/actions/missing ")) {
+            return {404, R"({"error":"unknown_action"})"};
+        }
+        return {404, R"({"error":"not found"})"};
+    });
+    const std::string base = "http://127.0.0.1:" + std::to_string(server.port()) + "/";
+    MbcoreClient* client = mbcoreClientCreate(base.c_str(), "good-token");
+    CHECK(client != nullptr);
+    char* err = nullptr;
+
+    char* feed = mbcoreFeed(client, &err);
+    CHECK(feed != nullptr);
+    CHECK(err == nullptr);
+    if (feed) {
+        CHECK(std::string(feed).find("plugin:org.example.p") != std::string::npos);
+        mbFree(feed);
+    }
+
+    char* menu = mbcoreTrackMenu(client, 42, &err);
+    CHECK(menu != nullptr);
+    CHECK(err == nullptr);
+    if (menu) {
+        CHECK(std::string(menu).find("share") != std::string::npos);
+        mbFree(menu);
+    }
+
+    char* profile = mbcoreProfileMenu(client, &err);
+    CHECK(profile != nullptr);
+    if (profile) {
+        CHECK(std::string(profile).find("p1") != std::string::npos);
+        mbFree(profile);
+    }
+    char* server_menu = mbcoreServerMenu(client, &err);
+    CHECK(server_menu != nullptr);
+    if (server_menu) {
+        CHECK(std::string(server_menu).find("s1") != std::string::npos);
+        mbFree(server_menu);
+    }
+
+    char* action = mbcorePluginAction(client, "org.example.p", "share",
+                                      R"({"track":{"id":7}})", &err);
+    CHECK(action != nullptr);
+    CHECK(err == nullptr);
+    if (action) {
+        CHECK(std::string(action).find("\"toast\":\"done\"") != std::string::npos);
+        mbFree(action);
+    }
+    CHECK(action_request.find("\"track\":{\"id\":7}") != std::string::npos);
+
+    char* missing = mbcorePluginAction(client, "org.example.p", "missing", "{}", &err);
+    CHECK(missing == nullptr);
+    CHECK(err != nullptr);
+    if (err) { mbFree(err); err = nullptr; }
+
+    // NULL-аргументы → NULL+out_err.
+    CHECK(mbcorePluginAction(nullptr, "p", "a", "{}", &err) == nullptr);
+    CHECK(err != nullptr);
+    if (err) mbFree(err);
+
+    mbcoreClientDestroy(client);
+}
+
 }  // namespace
 
 int main() {
@@ -1169,6 +1319,8 @@ int main() {
     testCapiPlaylistDetail();
     testCapiPlaylistCreate();
     testCapiPlaylistTracks();
+    testApiPluginsV4();
+    testCapiPluginsV4();
 
     if (g_failures == 0) {
         std::cout << "mbcore-mvp-tests: all checks passed\n";

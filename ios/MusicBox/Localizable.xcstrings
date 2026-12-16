@@ -884,6 +884,11 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Сменить" } },
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Сменить" } }
       }
+    },
+    "Extensions" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Расширения" } }
+      }
     }
   },
   "version" : "1.0"

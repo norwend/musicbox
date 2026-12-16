@@ -22,6 +22,7 @@ import mb.jobs;
 import mb.net;
 import mb.proc;
 import mb.auth;
+import mb.events;
 import :shared;
 #include "mb.http_shared.hpp"
 
@@ -279,7 +280,7 @@ bool enrichmentMissing(const std::string& value) {
            value == "Unknown";
 }
 
-// Нормализованный кандидат из ответа metadata.lookup-провайдера (generic-контракт:
+// Нормализованный кандидат из ответа провайдера метаданных (generic-контракт:
 // ядро не знает форму данных конкретного провайдера — только эти поля).
 struct EnrichCandidate {
     std::string id;          // непрозрачный идентификатор кандидата у провайдера
@@ -287,7 +288,7 @@ struct EnrichCandidate {
     std::string artist;
     std::string album;
     std::string genre;
-    std::string external_id;  // непрозрачный ключ для metadata.artwork (не MBID ядра)
+    std::string external_id;  // непрозрачный ключ для провайдера обложек (не MBID ядра)
     int year = 0;
 };
 
@@ -345,10 +346,10 @@ std::string enrichQuery(const Mb::TrackRow& track) {
 std::optional<EnrichCandidate> lookupTrackMetadata(Mb::PluginHost& plugins, Mb::JobStore& jobs,
                                                    const std::string& job_id,
                                                    const Mb::TrackRow& track) {
-    const auto providers = enabledProviderIds(plugins, "metadata.lookup");
+    const auto providers = plugins.enabledWithMetadataSearch();
     if (providers.empty()) {
         jobs.appendLog(job_id, "track " + std::to_string(track.id) +
-                                   ": нет включённых metadata.lookup-провайдеров");
+                                   ": нет включённых провайдеров метаданных");
         return std::nullopt;
     }
     const std::string query = enrichQuery(track);
@@ -372,7 +373,7 @@ std::optional<EnrichCandidate> lookupTrackMetadata(Mb::PluginHost& plugins, Mb::
     return std::nullopt;
 }
 
-// Обложка альбома по внешнему идентификатору через metadata.artwork; байты
+// Обложка альбома по внешнему идентификатору через провайдера обложек; байты
 // скачивает ядро и кладёт в data/art/<album_id>.jpg (как POST /tracks/{id}/enrich).
 bool fetchCoverForTrack(Mb::PluginHost& plugins, Mb::Db& database, Mb::JobStore& jobs,
                         const std::string& job_id, const Mb::TrackRow& track,
@@ -381,7 +382,7 @@ bool fetchCoverForTrack(Mb::PluginHost& plugins, Mb::Db& database, Mb::JobStore&
     if (external_id.empty()) return false;
     const auto album = database.album(track.album_id);
     if (!album || !album->cover_path.empty()) return false;  // существующую не трогаем
-    for (const auto& provider_id : enabledProviderIds(plugins, "metadata.artwork")) {
+    for (const auto& provider_id : plugins.enabledWithMetadataFetch()) {
         const auto result = plugins.metadataFetch(
             provider_id,
             makeObject({{"kind", "cover"}, {"external_id", external_id}}).dump());
@@ -414,11 +415,11 @@ bool fetchCoverForTrack(Mb::PluginHost& plugins, Mb::Db& database, Mb::JobStore&
     return false;
 }
 
-// Текст песни через metadata.lyrics; сохраняем в track_lyrics, чтобы
+// Текст песни через провайдера текстов; сохраняем в track_lyrics, чтобы
 // GET /tracks/{id}/lyrics не ходил к провайдеру повторно.
 bool fetchLyricsForTrack(Mb::PluginHost& plugins, Mb::Db& database, Mb::JobStore& jobs,
                          const std::string& job_id, const Mb::TrackRow& track) {
-    const auto providers = enabledProviderIds(plugins, "metadata.lyrics");
+    const auto providers = plugins.enabledWithMetadataFetch();
     if (providers.empty()) return false;
     for (const auto& provider_id : providers) {
         const auto result = plugins.metadataFetch(
@@ -830,6 +831,13 @@ bool routeCore(Ctx& ctx) {
                 jobs.markRunning(job_id);
                 try {
                     const auto stats = Mb::scan(database, roots, split);
+                    // PLUG-2: library.scan_done — завершён ручной скан.
+                    Mb::EventBus::instance().publish(
+                        "library.scan_done",
+                        makeObject({{"added", stats.added},
+                                    {"skipped", stats.skipped},
+                                    {"failed", stats.failed}})
+                            .dump());
                     jobs.finish(job_id,
                                 makeObject({{"files", stats.files},
                                             {"added", stats.added},
@@ -970,7 +978,7 @@ bool routeCore(Ctx& ctx) {
             return true;
         }
         std::optional<json> lyrics;
-        for (const auto& provider_id : enabledProviderIds(plugins, "metadata.lyrics")) {
+        for (const auto& provider_id : plugins.enabledWithMetadataFetch()) {
             const auto result = plugins.metadataFetch(
                 provider_id,
                 makeObject({{"kind", "lyrics"},
@@ -979,8 +987,14 @@ bool routeCore(Ctx& ctx) {
                             {"album", track->album}}).dump());
             if (!result) continue;
             try {
-                lyrics = json::parse(*result);
-                break;
+                const json document = json::parse(*result);
+                // Провайдеры обложек отвечают cover_url без текста — пропускаем
+                // и идём к следующему (capabilities метаданных удалены из ядра).
+                if (!jsonString(document, "plain").empty() ||
+                    !jsonString(document, "synced").empty()) {
+                    lyrics = document;
+                    break;
+                }
             } catch (const std::exception&) {
                 // мусор от провайдера — пробуем следующий
             }

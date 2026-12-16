@@ -365,12 +365,13 @@ std::string XmppBridge::id() const { return "org.musicbox.bridge.xmpp"; }
 
 std::string XmppBridge::manifest() const {
     return R"({
-  "schema": 1,
-  "abi": 3,
+  "schema": 2,
+  "abi": 4,
   "id": "org.musicbox.bridge.xmpp",
   "name": "XMPP bridge",
   "version": "0.2.0",
-  "capabilities": ["bridge.xmpp"],
+  "events": ["listen.play", "listen.complete"],
+  "contributes": {},
   "formSchema": {
     "type": "object",
     "properties": {
@@ -404,44 +405,20 @@ void XmppBridge::configure(const std::string& config_json) {
     }
 }
 
-// {"type":"listen","activity":{...},"credentials":{"xmpp":{jid,password,host,port?}}}
-void XmppBridge::notify(const std::string& event_json) {
-    const json event = json::parse(event_json);
+// PLUG-2/PLUG-8: события шины listen.play/listen.complete несут track.
+void XmppBridge::onEvent(const std::string& type, const std::string& data_json) {
+    (void)type;
+    const json event = json::parse(data_json);
     std::string artist;
     std::string title;
-    if (event.contains("activity") && event["activity"].contains("object") &&
-        event["activity"]["object"].is_object()) {
-        const auto& object = event["activity"]["object"];
-        title = object.value("name", "");
-        if (object.contains("artist_credit") && object["artist_credit"].is_array() &&
-            !object["artist_credit"].empty()) {
-            artist = object["artist_credit"][0].value("name", "");
-        }
+    if (event.contains("track") && event["track"].is_object()) {
+        const auto& track = event["track"];
+        title = track.value("title", "");
+        artist = track.value("artist", "");
     }
     if (title.empty()) return;
 
-    // Креды из события (если ядро их передало) приоритетнее сохранённого конфига.
     Credentials creds{jid_, password_, host_, port_};
-    if (event.contains("credentials") && event["credentials"].is_object() &&
-        event["credentials"].contains("xmpp") &&
-        event["credentials"]["xmpp"].is_object()) {
-        const auto& xmpp = event["credentials"]["xmpp"];
-        if (xmpp.contains("jid") && xmpp["jid"].is_string() &&
-            !xmpp["jid"].get<std::string>().empty()) {
-            creds.jid = xmpp["jid"].get<std::string>();
-        }
-        if (xmpp.contains("password") && xmpp["password"].is_string() &&
-            !xmpp["password"].get<std::string>().empty()) {
-            creds.password = xmpp["password"].get<std::string>();
-        }
-        if (xmpp.contains("host") && xmpp["host"].is_string() &&
-            !xmpp["host"].get<std::string>().empty()) {
-            creds.host = xmpp["host"].get<std::string>();
-        }
-        if (xmpp.contains("port") && xmpp["port"].is_number_integer()) {
-            creds.port = xmpp["port"].get<int>();
-        }
-    }
     if (creds.host.empty()) creds.host = jidDomain(creds.jid);
     if (creds.port <= 0 || creds.port > 65535) creds.port = 5222;
 

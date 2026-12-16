@@ -91,10 +91,6 @@ json providerJson(const Mb::PluginInfo& p);
 
 json jobJson(const Mb::Job& job);
 
-// id включённых провайдеров заданной capability в порядке реестра аддонов.
-std::vector<std::string> enabledProviderIds(Mb::PluginHost& plugins,
-                                            const std::string& capability);
-
 // Контекст обработки одного запроса: сокет, запрос, разобранный путь и сервисы.
 struct Ctx {
     tcp::socket& sock;

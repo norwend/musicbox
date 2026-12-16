@@ -47,8 +47,8 @@ public:
     // Креды аддона из конфига в БД; пустые jid/password → лог-режим (test/mode).
     void configure(const std::string& config_json) override;
 
-    // {"type":"listen","activity":{...},"credentials":{"xmpp":{jid,password,host,port?}}}
-    void notify(const std::string& event_json) override;
+    // PLUG-2/PLUG-8: событие шины listen.play/listen.complete (data: {"track":{...}}).
+    void onEvent(const std::string& type, const std::string& data_json) override;
 
 private:
     std::string jid_;

@@ -158,6 +158,17 @@ public:
     std::expected<std::string, ApiError> scrobble(std::int64_t track_id, const std::string& event,
                                                   double position, double duration);
 
+    // PLUG-10: точки расширения плагинов v4. Методы возвращают JSON-ответ
+    // сервера как есть ({"sections":...}, {"items":...}, {"toast":...}) —
+    // декодирование в клиенте; ошибки — ApiError (в т.ч. 404 unknown_action).
+    [[nodiscard]] std::expected<std::string, ApiError> feed();
+    [[nodiscard]] std::expected<std::string, ApiError> trackMenu(std::int64_t track_id);
+    [[nodiscard]] std::expected<std::string, ApiError> profileMenu();
+    [[nodiscard]] std::expected<std::string, ApiError> serverMenu();
+    [[nodiscard]] std::expected<std::string, ApiError> pluginAction(const std::string& plugin_id,
+                                                                    const std::string& action_id,
+                                                                    const std::string& payload_json);
+
     // Сырое тело GET (Accept: */*) — для обложек и бинарных медиа.
     std::expected<std::string, ApiError> getBytes(std::string_view path);
 

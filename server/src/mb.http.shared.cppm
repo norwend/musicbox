@@ -30,6 +30,7 @@ struct Ctx;
 // Порядок вызова задаёт routeRequest в mb.http_impl.cpp.
 bool routeCore(Ctx& ctx);              // healthz, library, search, stream, artwork, lyrics, packs
 bool routeMedia(Ctx& ctx);             // providers, playlists, upload/import, jobs, scrobble, enrich
+bool routePlugins(Ctx& ctx);           // feed, track menu, plugin menus/actions, legacy recommendations
 bool routeFederationPublic(Ctx& ctx);  // webfinger, actor, nodeinfo, inbox (без Bearer)
 bool routeFederationApi(Ctx& ctx);     // /api/v1/federation/*: settings, publish, quotas, gc; профиль
 
