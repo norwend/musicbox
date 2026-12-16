@@ -82,16 +82,12 @@ void appendPluginItems(json& target, const std::string& plugin_id, const json& d
 }
 
 // Секция ленты плагина; bool false — секции нет/пустая.
-bool buildPluginSection(const Mb::PluginInfo& plugin, const json& document,
-                        json& section, json& recommendation_items) {
+bool buildPluginSection(const Mb::PluginInfo& plugin, const json& document, json& section) {
     if (!document.is_object()) return false;
     const std::string title = stringField(document, "title");
     if (!document.contains("items") || !document["items"].is_array()) return false;
     const json items = filterFeedItems(plugin.id, document["items"]);
     if (items.empty()) return false;
-    for (const auto& item : items) {
-        if (stringField(item, "type") == "track") recommendation_items.push_back(item);
-    }
     section = makeObject({{"id", "plugin:" + plugin.id},
                           {"title", title.empty() ? plugin.name : title},
                           {"kind", "cards"},
@@ -142,8 +138,8 @@ bool routePlugins(Ctx& ctx) {
         }
 
         // Секции плагинов в порядке регистрации (list() отсортирован по id).
+        // Ядровой секции recommendations в /feed нет (PLUG-4-2, уточнено 2026-12-16).
         json plugin_sections = json::array();
-        json recommendation_items = json::array();
         const std::string query = makeObject({{"limit", 10}}).dump();
         for (const auto& plugin : plugins.list()) {
             if (!plugin.enabled || !plugin.contributes.feed) continue;
@@ -161,18 +157,9 @@ bool routePlugins(Ctx& ctx) {
                 continue;
             }
             json section;
-            if (buildPluginSection(plugin, document, section, recommendation_items)) {
+            if (buildPluginSection(plugin, document, section)) {
                 plugin_sections.push_back(std::move(section));
             }
-        }
-
-        // recommendations — ядровая секция, агрегирующая track-карточки feed
-        // (перенос текущей recommend-логики в ленту, PLUG-8).
-        if (!recommendation_items.empty()) {
-            sections.push_back(makeObject({{"id", "recommendations"},
-                                           {"title", "Рекомендации"},
-                                           {"kind", "cards"},
-                                           {"items", recommendation_items}}));
         }
         for (auto& section : plugin_sections) sections.push_back(std::move(section));
         sendJson(sock, req, http::status::ok, makeObject({{"sections", sections}}));

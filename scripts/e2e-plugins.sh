@@ -328,6 +328,9 @@ case "$SCROBBLE" in *'"scrobbled":true'*) ;;
     *) echo "FAIL: scrobble not accepted"; exit 1 ;; esac
 case "$SCROBBLE" in *'org.musicbox.lastfm'*) ;;
     *) echo "FAIL: scrobble provider missing"; exit 1 ;; esac
+for _ in $(seq 1 50); do grep -q 'LASTFM track.scrobble' build/mb-stub.log 2>/dev/null && break; sleep 0.1; done
+grep -q 'LASTFM track.scrobble artist=Test Artist track=Alpha' build/mb-stub.log 2>/dev/null \
+    || { echo "FAIL: lastfm complete did not call track.scrobble"; tail -5 build/mb-stub.log; exit 1; }
 RECS=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/recommendations?track_id=$ALPHA_ID&limit=3")
 echo "$RECS"
 case "$RECS" in *'"source":"lastfm"'*) ;;
@@ -472,10 +475,17 @@ FAVORITES2=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/favorites")
 case "$FAVORITES2" in
     *'Alpha'*) echo "$FAVORITES2"; echo "FAIL: Alpha still favorited after DELETE"; exit 1 ;;
 esac
+SCROBBLES_BEFORE=$(grep -c 'LASTFM track.scrobble' build/mb-stub.log || true)
 SCROB_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$TOKEN" \
     -H 'Content-Type: application/json' -d '{"event":"play","position":0,"duration":4}' \
     "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/scrobble")
 [ "$SCROB_CODE" = "202" ] || { echo "FAIL: scrobble play ($SCROB_CODE)"; exit 1; }
+for _ in $(seq 1 50); do grep -q 'LASTFM track.updateNowPlaying' build/mb-stub.log 2>/dev/null && break; sleep 0.1; done
+grep -q 'LASTFM track.updateNowPlaying artist=Test Artist track=Alpha' build/mb-stub.log 2>/dev/null \
+    || { echo "FAIL: lastfm play did not call track.updateNowPlaying"; tail -5 build/mb-stub.log; exit 1; }
+SCROBBLES_AFTER=$(grep -c 'LASTFM track.scrobble' build/mb-stub.log || true)
+[ "$SCROBBLES_BEFORE" = "$SCROBBLES_AFTER" ] \
+    || { echo "FAIL: listen.play must not scrobble (scrobbles $SCROBBLES_BEFORE -> $SCROBBLES_AFTER)"; exit 1; }
 RECENT=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/plays/recent")
 echo "$RECENT"
 case "$RECENT" in
@@ -578,6 +588,10 @@ echo "$FEED"
 case "$FEED" in *'"id":"plugin:org.musicbox.example.mock"'*) ;; *) echo "FAIL: /feed has no mock plugin section"; exit 1 ;; esac
 case "$FEED" in *'"id":"recent"'*) ;; *) echo "FAIL: /feed has no recent section"; exit 1 ;; esac
 case "$FEED" in *'"kind":"cards"'*) ;; *) echo "FAIL: /feed has no cards section"; exit 1 ;; esac
+case "$FEED" in
+    *'"id":"recommendations"'*) echo "FAIL: /feed must not contain core recommendations section"; exit 1 ;;
+    *) ;;
+esac
 MENU=$(curl -s -H "$TOKEN" "http://127.0.0.1:$PORT/api/v1/tracks/$ALPHA_ID/menu")
 echo "$MENU"
 case "$MENU" in *'"plugin":"org.musicbox.example.mock"'*) ;; *) echo "$MENU"; echo "FAIL: track menu has no mock item"; exit 1 ;; esac
